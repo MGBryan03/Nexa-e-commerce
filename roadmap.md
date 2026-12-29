@@ -186,3 +186,9 @@
 - [x] Entregadores com login vinculado sem admin, atribuição/reatribuição/sequência manual, área /entregador só com as próprias entregas
 - [x] Iniciar/maps link/ocorrência/tentativa frustrada, código de recebimento com hash/validade/tentativas, confirmação manual com motivo, eventos imutáveis
 - [ ] Aplicar `0018` em ambiente identificado com backup/restore/homologação (produção só autorização separada)
+
+# Fase 28 — Painel Administrativo 2.0 (código entregue, sem migration nova)
+> Contrato em `docs/FASE28-ADMIN-2.md`.
+- [x] Shell menu lateral recolhível/drawer mobile, registry 17 módulos, deep-link ?modulo=, indisponíveis desabilitados com motivo sem UI falsa, admin.tsx fino, Produtos extraído
+- [x] Dashboard real período/comparação/drilldown/alertas, confirmada vs recebido vs pendente honesto sem 0015, entregas do dia/atrasadas, estoque crítico/esgotado, export CSV
+- [x] Configurações sem duplicar (marca leitura + atalhos fonte oficial), primitivas admin-ui/admin-export

@@ -346,6 +346,23 @@ export const registerActualWeightSchema = z
   })
   .strip();
 
+/**
+ * Fase 28 — dashboard: período fechado (1, 7 ou 30 dias). Estrito:
+ * campo extra é rejeitado (não descartado) e qualquer outro valor de
+ * `days` falha. Ausente = 7 dias (compatibilidade com a chamada
+ * antiga sem input).
+ */
+export const adminDashboardSchema = z
+  .object({
+    days: z
+      .union([z.literal(1), z.literal(7), z.literal(30)], {
+        errorMap: () => ({ message: "Período deve ser 1, 7 ou 30 dias." }),
+      })
+      .default(7),
+  })
+  .strict();
+export type AdminDashboardInput = z.output<typeof adminDashboardSchema>;
+
 /** Mostra só a primeira mensagem de validação, em português, sem detalhes internos. */
 export function parseOrThrow<T extends z.ZodTypeAny>(schema: T, data: unknown): z.output<T> {
   const r = schema.safeParse(data);

@@ -2,13 +2,21 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables, TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
-import { LOW_STOCK_LIMIT } from "@/lib/admin";
 import {
   authorityBlock,
   isMissingIntegrationMigrationError,
   type IntegrationConnectionLike,
 } from "@/lib/integration-schemas";
 import {
+  ACTIVE_ORDER_STATUSES,
+  buildAdminDashboard,
+  dashboardWindows,
+  isMissingPaymentTableError,
+  localDateString,
+  type DashboardPaymentRow,
+} from "@/lib/admin-dashboard-core";
+import {
+  adminDashboardSchema,
   bulkEditProductsSchema,
   deleteVariantSchema,
   duplicateProductSchema,
@@ -96,78 +104,161 @@ export const checkIsAdmin = createServerFn({ method: "GET" })
     return { isAdmin: !!data };
   });
 
+/**
+ * Fase 28 — dashboard real: período (1/7/30 dias) × anterior
+ * equivalente, faturamento confirmado, recebido × pendente (só com
+ * registro em payment_transactions/0015; sem ela, null + flag),
+ * entregas do dia/atrasadas, estoque crítico/esgotado e alertas.
+ * Agregação pura em admin-dashboard-core.ts; aqui só leitura sob
+ * RLS como admin (sem service role). Campos legados preservados.
+ */
+const DASHBOARD_ORDERS_LIMIT = 20000;
+
 export const getAdminDashboard = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d?: { days?: 1 | 7 | 30 }) => parseOrThrow(adminDashboardSchema, d ?? {}))
+  .handler(async ({ context, data }) => {
     const db = context.supabase;
     await assertAdmin(db, context.userId);
     const now = new Date();
-    const dayStart = new Date(now);
-    dayStart.setHours(0, 0, 0, 0);
-    const weekStart = new Date(dayStart);
-    weekStart.setDate(weekStart.getDate() - 6);
+    const { previousStart, weekStart } = dashboardWindows(data.days, now);
+    const fetchFrom = previousStart < weekStart ? previousStart : weekStart;
+    const today = localDateString(now);
 
-    const [orders, low] = await Promise.all([
+    const [orders, products, statusRows, deliveriesToday, overdue] = await Promise.all([
       db
         .from("orders")
         .select("id, status, total, created_at")
-        .gte("created_at", weekStart.toISOString())
-        .limit(5000),
+        .gte("created_at", fetchFrom.toISOString())
+        .order("created_at", { ascending: false })
+        .limit(DASHBOARD_ORDERS_LIMIT),
       db
         .from("products")
-        .select("id, name, stock")
+        .select("id, name, stock, min_stock")
         .not("stock", "is", null)
-        .lte("stock", LOW_STOCK_LIMIT)
         .eq("active", true)
         .order("stock")
-        .limit(20),
+        .limit(5000),
+      db
+        .from("orders")
+        .select("status, created_at")
+        .in("status", [...ACTIVE_ORDER_STATUSES])
+        .limit(5000),
+      db
+        .from("orders")
+        .select("id, status, delivery_date")
+        .eq("delivery_date", today)
+        .neq("status", "cancelled")
+        .limit(5000),
+      db
+        .from("orders")
+        .select("id, status, delivery_date")
+        .lt("delivery_date", today)
+        .in("status", [...ACTIVE_ORDER_STATUSES])
+        .limit(5000),
     ]);
     if (orders.error) dbFail("dashboard", orders.error, "Não foi possível carregar o resumo.");
+    if (products.error)
+      dbFail("dashboardStock", products.error, "Não foi possível carregar o resumo.");
+    const orderRows = orders.data ?? [];
 
-    const valid = (orders.data ?? []).filter((o) => o.status !== "cancelled");
-    const sum = (list: typeof valid) => list.reduce((s, o) => s + Number(o.total), 0);
-    const today = valid.filter((o) => new Date(o.created_at) >= dayStart);
-
-    const { data: statusRows } = await db
-      .from("orders")
-      .select("status")
-      .in("status", [
-        "pending_confirmation",
-        "confirmed",
-        "preparing",
-        "ready_for_delivery",
-        "out_for_delivery",
-      ])
-      .limit(5000);
-    const counts: Record<string, number> = {};
-    for (const r of statusRows ?? []) counts[r.status] = (counts[r.status] ?? 0) + 1;
-
-    const ids = valid.map((o) => o.id);
-    const top: Record<string, { name: string; qty: number }> = {};
-    if (ids.length) {
-      const { data: items } = await db
+    // Itens da semana (topProducts legado), como antes.
+    const weekIds = orderRows
+      .filter((o) => o.status !== "cancelled" && new Date(o.created_at) >= weekStart)
+      .map((o) => o.id)
+      .slice(0, 1000);
+    let items: { order_id: string; product_id: string; product_name: string; quantity: number }[] =
+      [];
+    if (weekIds.length) {
+      const res = await db
         .from("order_items")
-        .select("product_id, product_name, quantity")
-        .in("order_id", ids.slice(0, 1000));
-      for (const i of items ?? []) {
-        const t = (top[i.product_id] ??= { name: i.product_name, qty: 0 });
-        t.qty += i.quantity;
-      }
+        .select("order_id, product_id, product_name, quantity")
+        .in("order_id", weekIds);
+      if (res.error)
+        console.error("[admin] dashboardItems", res.error.code ?? "", res.error.message ?? "");
+      items = res.data ?? [];
     }
 
-    return {
-      salesToday: sum(today),
-      ordersToday: today.length,
-      salesWeek: sum(valid),
-      ordersWeek: valid.length,
-      avgTicket: valid.length ? sum(valid) / valid.length : 0,
-      counts,
-      topProducts: Object.entries(top)
-        .map(([id, v]) => ({ id, ...v }))
-        .sort((a, b) => b.qty - a.qty)
-        .slice(0, 10),
-      lowStock: low.data ?? [],
-    };
+    // Recebido × pendente: payment_transactions (0015) pode não estar
+    // aplicada — nesse caso payments=null e o core devolve null+flag,
+    // nunca um recebido inventado. Tabela fora dos types gerados:
+    // leitura "loose" no mesmo padrão das integrações (Fase 21).
+    const confirmedIds = orderRows
+      .filter(
+        (o) =>
+          new Date(o.created_at) >= previousStart &&
+          [
+            "confirmed",
+            "preparing",
+            "ready_for_delivery",
+            "out_for_delivery",
+            "delivered",
+          ].includes(o.status),
+      )
+      .map((o) => o.id);
+    let payments: DashboardPaymentRow[] | null = [];
+    if (confirmedIds.length) {
+      const looseDb = db as unknown as {
+        from: (table: string) => {
+          select: (columns: string) => {
+            in: (
+              column: string,
+              values: string[],
+            ) => PromiseLike<{
+              data: DashboardPaymentRow[] | null;
+              error: { code?: string; message?: string } | null;
+            }>;
+          };
+        };
+      };
+      const rows: DashboardPaymentRow[] = [];
+      for (let i = 0; i < confirmedIds.length; i += 400) {
+        const res = await looseDb
+          .from("payment_transactions")
+          .select("order_id, status, amount_cents, refunded_cents, sandbox")
+          .in("order_id", confirmedIds.slice(i, i + 400));
+        if (res.error) {
+          if (!isMissingPaymentTableError(res.error))
+            console.error(
+              "[admin] dashboardPayments",
+              res.error.code ?? "",
+              res.error.message ?? "",
+            );
+          payments = null;
+          break;
+        }
+        rows.push(...(res.data ?? []));
+      }
+      if (payments) payments = rows;
+    } else {
+      // Sem pedidos confirmados ainda assim é preciso saber se a 0015
+      // existe para não afirmar "disponível" sem base: sonda mínima.
+      const looseDb = db as unknown as {
+        from: (table: string) => {
+          select: (columns: string) => {
+            limit: (n: number) => PromiseLike<{
+              data: unknown[] | null;
+              error: { code?: string; message?: string } | null;
+            }>;
+          };
+        };
+      };
+      const probe = await looseDb.from("payment_transactions").select("id").limit(1);
+      if (probe.error) payments = null;
+    }
+
+    return buildAdminDashboard({
+      days: data.days,
+      now,
+      orders: orderRows,
+      items,
+      products: products.data ?? [],
+      payments,
+      deliveriesToday: deliveriesToday.data ?? [],
+      overdueDeliveries: overdue.data ?? [],
+      statusRows: statusRows.data ?? [],
+      ordersTruncated: orderRows.length >= DASHBOARD_ORDERS_LIMIT,
+    });
   });
 
 export const listAdminProducts = createServerFn({ method: "GET" })
