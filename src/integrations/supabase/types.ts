@@ -649,6 +649,7 @@ export type Database = {
           created_at: string;
           customer_name: string;
           customer_phone: string;
+          delivered_at: string | null;
           delivery_address: string;
           delivery_date: string;
           delivery_fee: number;
@@ -658,6 +659,7 @@ export type Database = {
           idempotency_key: string;
           internal_notes: string | null;
           notes: string | null;
+          operational_status: string | null;
           order_number: string;
           payment_method: string | null;
           status: string;
@@ -681,6 +683,7 @@ export type Database = {
           idempotency_key: string;
           internal_notes?: string | null;
           notes?: string | null;
+          operational_status?: string | null;
           order_number?: string;
           payment_method?: string | null;
           status?: string;
@@ -694,6 +697,7 @@ export type Database = {
           created_at?: string;
           customer_name?: string;
           customer_phone?: string;
+          delivered_at?: string | null;
           delivery_address?: string;
           delivery_date?: string;
           delivery_fee?: number;
@@ -736,29 +740,145 @@ export type Database = {
           },
         ];
       };
+      // Fase 31 (migration 0022): adicionado manualmente até a próxima
+      // regeneração dos tipos; regenerar sobrescreve sem perda.
+      pantry_events: {
+        Row: {
+          client_key: string;
+          created_at: string;
+          id: string;
+          item_id: string | null;
+          kind: string;
+          name_snapshot: string | null;
+          note: string | null;
+          occurred_at: string;
+          order_id: string | null;
+          product_id: string | null;
+          qty_after: number | null;
+          qty_delta: number;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          client_key: string;
+          created_at?: string;
+          id?: string;
+          item_id?: string | null;
+          kind: string;
+          name_snapshot?: string | null;
+          note?: string | null;
+          occurred_at?: string;
+          order_id?: string | null;
+          product_id?: string | null;
+          qty_after?: number | null;
+          qty_delta: number;
+          user_id: string;
+        };
+        Update: {
+          client_key?: string;
+          created_at?: string;
+          id?: string;
+          item_id?: string | null;
+          kind?: string;
+          name_snapshot?: string | null;
+          note?: string | null;
+          occurred_at?: string;
+          order_id?: string | null;
+          product_id?: string | null;
+          qty_after?: number | null;
+          qty_delta?: number;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pantry_events_item_id_fkey";
+            columns: ["item_id"];
+            isOneToOne: false;
+            referencedRelation: "pantry_items";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pantry_events_order_id_fkey";
+            columns: ["order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pantry_events_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      // Fase 31 (migration 0022): pantry_items expandida manualmente.
       pantry_items: {
         Row: {
+          acquired_on: string | null;
+          archived_at: string | null;
+          category: string;
+          client_key: string;
+          consumption_frequency_days: number | null;
           created_at: string;
-          product_id: string;
+          expires_on: string | null;
+          id: string;
+          informed_at: string | null;
+          manual_name: string | null;
+          min_qty: number | null;
+          name_snapshot: string | null;
+          notes: string | null;
+          opened_on: string | null;
+          product_id: string | null;
           qty: number;
           source: string;
+          unit: string;
           updated_at: string;
           user_id: string;
         };
         ComputedFields: never;
         Insert: {
+          acquired_on?: string | null;
+          archived_at?: string | null;
+          category?: string;
+          client_key: string;
+          consumption_frequency_days?: number | null;
           created_at?: string;
-          product_id: string;
+          expires_on?: string | null;
+          id?: string;
+          informed_at?: string | null;
+          manual_name?: string | null;
+          min_qty?: number | null;
+          name_snapshot?: string | null;
+          notes?: string | null;
+          opened_on?: string | null;
+          product_id?: string | null;
           qty?: number;
           source?: string;
+          unit?: string;
           updated_at?: string;
           user_id: string;
         };
         Update: {
+          acquired_on?: string | null;
+          archived_at?: string | null;
+          category?: string;
+          client_key?: string;
+          consumption_frequency_days?: number | null;
           created_at?: string;
-          product_id?: string;
+          expires_on?: string | null;
+          id?: string;
+          informed_at?: string | null;
+          manual_name?: string | null;
+          min_qty?: number | null;
+          name_snapshot?: string | null;
+          notes?: string | null;
+          opened_on?: string | null;
+          product_id?: string | null;
           qty?: number;
           source?: string;
+          unit?: string;
           updated_at?: string;
           user_id?: string;
         };
@@ -774,6 +894,96 @@ export type Database = {
             foreignKeyName: "pantry_items_user_id_fkey";
             columns: ["user_id"];
             isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      // Fase 31 (migration 0022): manual até a próxima regeneração.
+      pantry_order_imports: {
+        Row: {
+          id: string;
+          imported_at: string;
+          items_count: number;
+          order_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: string;
+          imported_at?: string;
+          items_count?: number;
+          order_id: string;
+          user_id: string;
+        };
+        Update: {
+          id?: string;
+          imported_at?: string;
+          items_count?: number;
+          order_id?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pantry_order_imports_order_id_fkey";
+            columns: ["order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pantry_order_imports_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      // Fase 31 (migration 0022): manual até a próxima regeneração.
+      pantry_preferences: {
+        Row: {
+          alerts_enabled: boolean;
+          created_at: string;
+          default_category: string;
+          expiry_alerts: boolean;
+          expiry_warning_days: number;
+          low_stock_alerts: boolean;
+          repurchase_alerts: boolean;
+          running_out_warning_days: number;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          alerts_enabled?: boolean;
+          created_at?: string;
+          default_category?: string;
+          expiry_alerts?: boolean;
+          expiry_warning_days?: number;
+          low_stock_alerts?: boolean;
+          repurchase_alerts?: boolean;
+          running_out_warning_days?: number;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          alerts_enabled?: boolean;
+          created_at?: string;
+          default_category?: string;
+          expiry_alerts?: boolean;
+          expiry_warning_days?: number;
+          low_stock_alerts?: boolean;
+          repurchase_alerts?: boolean;
+          running_out_warning_days?: number;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pantry_preferences_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: true;
             referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
@@ -1432,6 +1642,11 @@ export type Database = {
         };
         Returns: boolean;
       };
+      // Fase 31 (migration 0022): manual até a próxima regeneração.
+      import_delivered_order_to_pantry: {
+        Args: { _order_id: string };
+        Returns: Json;
+      };
       loyalty_balance: {
         Args: { _user_id: string };
         Returns: {
@@ -1457,6 +1672,11 @@ export type Database = {
       order_status_transition_ok: {
         Args: { _from: string; _to: string };
         Returns: boolean;
+      };
+      // Fase 31 (migration 0022): manual até a próxima regeneração.
+      pantry_apply_change: {
+        Args: { _item_id: string; _kind: string; _note?: string; _qty: number };
+        Returns: Json;
       };
       place_order: {
         Args: {

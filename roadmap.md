@@ -206,3 +206,11 @@
 - [x] Compartilhamento só com conta: token devolvido uma vez, banco guarda só sha256, RPC `get_shared_list` sem PII (nome+itens), revogar/rotacionar mata o link, arquivada não é exposta
 - [x] Visitante no aparelho com merge idempotente ao entrar (client_key, quantidade = maior valor nunca soma, consentimento OR, aparelho só limpa após gravar); indisponível sempre visível/rotulado e relatório nomeado do que ficou fora do carrinho
 - [x] `0021` provada descartável e aplicada gslydyfzyzukxkpjzhxx; RLS/share/revogação provados, merge repetido nos testes
+
+# Fase 31 — Minha Despensa 2.0 (código entregue, migration 0022 aplicada no projeto novo)
+> Contrato em `docs/FASE31-MINHA-DESPENSA-2.md`.
+- [x] Categorias domésticas, item produto/manual, qtd fracionada informada, unidade/mínimo/datas informadas/frequência/obs, arquivar
+- [x] Consumo/ajuste/reposição com eventos; estimado só de consumo/frequência informada, compra não prova existência, dados insuficientes explícito
+- [x] Alertas configuráveis acabando/mínimo/validade informada/recompra sem envio simulado; recomendações/receitas desligáveis
+- [x] Pedido entregue importa uma vez (RPC idempotente), listas/favoritos/recorrências/receitas integrados, reposição e selecionados ao carrinho com relatório
+- [x] RLS dono, visitante merge idempotente, exportar/excluir; `0022` descartável + aplicada gslydyfzyzukxkpjzhxx com smoke

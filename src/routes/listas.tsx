@@ -98,7 +98,16 @@ function ListasPage() {
   const importPantry = () =>
     void create(
       "Minha despensa",
-      pantry.entries.map((e) => ({ productId: e.productId, quantity: e.qty })),
+      pantry.entries
+        .filter((e) => !e.archivedAt)
+        .map((e) =>
+          e.productId
+            ? { productId: e.productId, quantity: Math.max(1, Math.ceil(e.qty)) }
+            : {
+                manualName: e.manualName ?? e.nameSnapshot ?? "Item da despensa",
+                quantity: Math.max(1, Math.ceil(e.qty)),
+              },
+        ),
       `Lista criada a partir da despensa (${pantry.entries.length} itens)`,
     );
 
