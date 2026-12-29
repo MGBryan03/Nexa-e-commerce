@@ -1,0 +1,62 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1792462688878,
+      "tag": "0000_fase5_contas_e_catalogo",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792581320473,
+      "tag": "0001_fase6_recorrencia_fidelidade_notificacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793580261656,
+      "tag": "0002_atualizacao_zip_pedidos_entrega_admin_despensa",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1793786042573,
+      "tag": "0003_fase10_endurecimento_permissoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1793786720787,
+      "tag": "0004_best_sellers_aggregate",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1793992257332,
+      "tag": "0005_product_images_storage_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1793992274853,
+      "tag": "0006_product_images_admin_select",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796382959243,
+      "tag": "0007_catalog_professional_fields",
+      "breakpoints": true
+    }
+  ]
+}

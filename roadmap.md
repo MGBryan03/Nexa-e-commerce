@@ -1,0 +1,80 @@
+# Roadmap — Fase 5 (integração real)
+
+- [x] Etapa 1: Contas (cadastro, login, logout, recuperação de senha, Google, perfil, endereços)
+- [x] Etapa 1: Produtos, categorias, preços e estoque no servidor (catálogo lido do banco)
+- [ ] Etapa 2: Pedidos e itens persistidos, totais recalculados no servidor, slots com capacidade
+- [ ] Etapa 3: Minha Despensa ligada à conta e assinaturas recorrentes
+- [ ] Etapa 4: Cashback/pontos com histórico auditável
+- [ ] Etapa 5: Notificações externas (depende de credenciais)
+
+# Fase 6 — Recorrência e fidelização
+- [x] Recorrências: escolha no card/gaveta, gerenciar (pausar, retomar, cancelar), sem disparo automático
+- [x] Pontos/cashback: saldo, histórico, regras e simulação; regras em configuração única; saldo só alterado pelo servidor
+- [x] Notificações: preferências por evento e histórico (sem envio externo simulado)
+- [x] Testes de frequências, regras de benefício e estados de assinatura
+- [ ] Execução real das recorrências e crédito de pontos (depende de pedidos confirmados no servidor — Etapa 2 da Fase 5)
+- [ ] Envio externo de notificações (depende de serviço de e-mail/WhatsApp conectado)
+
+# Fase 7 — Modo escuro e polimento
+- [x] Modo escuro com cores da marca, botão no cabeçalho, preferência salva e do sistema, sem piscar
+- [x] Microinterações (adicionar, filtros, carregamento, erros de formulário) e respeito a "menos movimento"
+- [x] Revisão de celular/tablet/desktop e acessibilidade (foco visível, rótulos)
+- [x] Auditoria: tipos, testes, compilação e verificação de código
+
+# Fase Zero — lacunas da auditoria (01/11/2026)
+- [ ] Pedidos no servidor (tabela de pedidos/itens, total recalculado no servidor); hoje o pedido só vai pelo WhatsApp e fica salvo no navegador
+- [ ] Minha Despensa ligada à conta (hoje lê só o último pedido salvo no navegador)
+- [ ] Faixas de entrega com capacidade real (hoje demonstrativas)
+- [ ] Área administrativa (produtos, estoque, pedidos, número do WhatsApp) e primeiro administrador
+- [ ] Controle de estoque: nenhum produto tem estoque informado
+- [ ] Botões Lista de compras, Favoritos e campo CEP do cabeçalho sem função
+- [ ] Execução das recorrências, crédito de pontos e envio de notificações (dependem dos pedidos no servidor)
+- [ ] Rótulos acessíveis nos campos de busca, CEP e busca de receitas
+- [ ] Formatação de código (aviso de lint em `catalog.functions.ts`); restringir execução da função de cadastro
+
+- [x] Migrate store to Lovable Cloud (schema, 210 products, accounts)
+- [x] Phase 1: catalog single source, typed domain, product photos with fallback
+- [ ] Add real product photo links (waiting on photos from owner)
+- [x] Phase 2: resilient cart, account sync, cart warnings
+- [ ] Verify cart sync with a real signed-in shopper (no accounts exist yet)
+- [x] Phase 3: orders saved on the server, server-side totals/stock/slot capacity, no duplicates, WhatsApp summary
+- [ ] Minha Despensa / order history from the account (still reads the last order saved in the browser)
+- [x] Phase 4: delivery settings in database (CEP regions, minimum, fee, free threshold, slots, weekdays, capacity, holidays), server-validated with last-slot lock
+- [ ] Real served regions, minimum order, slot capacity and closure dates (placeholders set; waiting on owner)
+- [ ] Admin screen to edit delivery settings (editable today in the backend tables)
+
+# Fase 6 (spec) — Painel administrativo
+- [x] /admin: visão geral, produtos/departamentos, pedidos (status, filtros, detalhes, notas internas); validação no servidor + RLS
+- [ ] Primeiro administrador (aguarda o usuário criar a conta)
+- [ ] Envio de fotos direto do computador (espaços públicos de arquivos bloqueados no workspace; hoje aceita link https)
+
+# Fase 7 (spec) — Minha Despensa e recompra
+- [x] Despensa salva na conta (visitante no aparelho, unida ao entrar); recompra, preços, indisponíveis, quantidades; alertas; salvar a partir de catálogo, receitas, recorrências e pedidos
+- [ ] Alerta de validade (aguarda a loja cadastrar validade dos produtos)
+
+# Fase 9 — Receitas e recomendações
+- [x] Tempo, dificuldade, rendimento, quantidades por porção, modo de preparo (passos marcáveis)
+- [x] Ingredientes com preço atual, estoque, esgotado/indisponível/não vendido; seleção individual e adicionar ao carrinho com quantidade correta
+- [x] Recomendações enxutas: até 4 produtos indicados e disponíveis, receitas só com ingrediente em comum; custo estimado na lista de receitas
+- [ ] Fotos reais das receitas (hoje ilustração)
+
+# Fase 10 — Segurança e robustez
+- [x] Revisão das regras de acesso (perfis, endereços, pedidos, produtos, recorrências, pontos, avisos); permissões por coluna; funções internas fora da API
+- [x] Validação estrita no servidor do painel (campos extras descartados, preços, estoque, status, IDs); erros sem dados internos
+- [x] Falhas isoladas em catálogo, carrinho, checkout, receitas, despensa e conta; telas de erro em português
+- [x] Fotos dos produtos públicas por natureza (aviso marcado como intencional)
+
+# Fase 15 — auditoria e consolidação
+- [x] Chave anti-duplicidade do pedido mantida após recarregar a página
+- [x] Botões Lista de compras e Favoritos ocultos até existirem
+- [ ] Demais itens da Fase 15 (testes de concorrência/permissões, estoque desconhecido, entrega demonstrativa, README)
+- [ ] Atualizar foto na loja logo após salvar no admin e até 5 fotos por produto
+- [x] Auditoria pós-Fase 15: resumo do WhatsApp usa itens gravados no servidor; lint sem erros
+- [ ] Testes de pedidos simultâneos, isolamento entre clientes e permissões admin (precisam de contas de teste)
+
+# Fase 17 — catálogo profissional
+- [ ] Cadastro ampliado, fotos (até 5), catálogo atualizado ao salvar, página de produto
+- [ ] Pesquisa/filtros/paginação, duplicação e arquivamento, CSV com prévia/validação
+- [ ] Custo privado e validações de acesso
+- [ ] Venda fracionada + peso efetivamente separado + aprovação: tolerância zero escolhida pela dona
+- [ ] Variações, testes e documentação

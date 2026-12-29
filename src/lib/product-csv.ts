@@ -1,0 +1,70 @@
+import { productInputSchema } from "@/lib/admin-schemas";
+import type { ProductInput } from "@/lib/admin.functions";
+
+export const CSV_FIELDS = ["id", "sku", "name", "brand", "category_slug", "price", "old_price", "unit", "stock", "status", "slug", "ean", "manufacturer", "short_description", "description", "net_content", "ingredients", "nutrition", "allergens", "origin", "storage_info", "notes"] as const;
+
+/** RFC4180: aceita campos entre aspas, aspas duplicadas e quebras de linha. */
+export function readCSV(text: string): string[][] {
+  const source = text.replace(/^\uFEFF/, "");
+  const delimiter = source.split(/\r?\n/)[0]?.includes(";") ? ";" : ",";
+  const rows: string[][] = []; let row: string[] = []; let value = ""; let quoted = false;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (c === '"') {
+      if (quoted && source[i + 1] === '"') { value += '"'; i++; } else quoted = !quoted;
+    } else if (c === delimiter && !quoted) { row.push(value); value = ""; }
+    else if ((c === "\n" || c === "\r") && !quoted) {
+      if (c === "\r" && source[i + 1] === "\n") i++;
+      row.push(value); if (row.some((v) => v.trim())) rows.push(row); row = []; value = "";
+    } else value += c;
+  }
+  if (quoted) throw new Error("Aspas não fechadas no CSV.");
+  row.push(value); if (row.some((v) => v.trim())) rows.push(row);
+  return rows;
+}
+
+export function previewCSV(text: string, existing: ProductInput[]) {
+  const errors: string[] = []; const products: ProductInput[] = []; const actions: string[] = [];
+  let rows: string[][];
+  try { rows = readCSV(text); } catch (e) { return { errors: [e instanceof Error ? e.message : "CSV inválido."], products, actions }; }
+  const header = rows.shift()?.map((v) => v.trim()) ?? [];
+  if (!header.includes("id") && !header.includes("sku")) return { errors: ["Inclua a coluna id ou sku."], products, actions };
+  if (new Set(header).size !== header.length) errors.push("Colunas duplicadas.");
+  if (rows.length > 500) errors.push("Importe no máximo 500 produtos por arquivo.");
+  const seen = new Set<string>(); const seenSKU = new Set<string>();
+  rows.forEach((values, i) => {
+    if (values.length !== header.length) { errors.push(`Linha ${i + 2}: número incorreto de colunas.`); return; }
+    const raw = Object.fromEntries(header.map((k, n) => [k, values[n]?.trim() ?? ""]));
+    const byId = existing.find((p) => p.id === raw["id"]);
+    const bySku = raw["sku"] ? existing.find((p) => p.sku === raw["sku"]) : undefined;
+    if (byId && bySku && byId.id !== bySku.id) { errors.push(`Linha ${i + 2}: ID e SKU apontam para produtos diferentes.`); return; }
+    const old = byId ?? bySku;
+    const id = old?.id ?? raw["id"];
+    if (!id) { errors.push(`Linha ${i + 2}: novo produto precisa de id.`); return; }
+    if (old && raw["id"] && raw["id"] !== old.id) { errors.push(`Linha ${i + 2}: ID não corresponde ao SKU.`); return; }
+    if (seen.has(id) || (raw["sku"] && seenSKU.has(raw["sku"]))) { errors.push(`Linha ${i + 2}: produto duplicado.`); return; }
+    seen.add(id); if (raw["sku"]) seenSKU.add(raw["sku"]);
+    const row: Record<string, unknown> = { ...old, id, active: true, featured: old?.featured ?? false, emoji: old?.emoji ?? "", image_url: old?.image_url ?? null, stock: old?.stock ?? null, old_price: old?.old_price ?? null };
+    for (const key of CSV_FIELDS) {
+      if (!header.includes(key) || key === "id") continue;
+      const v = raw[key] ?? "";
+      row[key] = ["price", "old_price", "stock"].includes(key) ? (v === "" ? null : Number(v.replace(",", "."))) : v || null;
+    }
+    if (row["status"] == null) row["status"] = old?.status ?? "inactive";
+    row["active"] = row["status"] === "active";
+    const parsed = productInputSchema.safeParse(row);
+    if (!parsed.success) errors.push(`Linha ${i + 2}: ${parsed.error.issues.map((e) => `${e.path.join(".")}: ${e.message}`).join("; ")}`);
+    else { products.push(Object.fromEntries(Object.entries(parsed.data).filter(([,v]) => v !== undefined)) as ProductInput); actions.push(old ? "Atualizar" : "Criar"); }
+  });
+  return { errors, products, actions };
+}
+
+/** Neutraliza fórmulas para exportações abertas em planilhas. */
+export function exportCSV(products: ProductInput[]): string {
+  const cell = (v: unknown) => {
+    let s = v == null ? "" : String(v);
+    if (/^[=+@-]/.test(s)) s = `'${s}`;
+    return `"${s.replaceAll('"', '""')}"`;
+  };
+  return "\uFEFF" + [CSV_FIELDS.join(","), ...products.map((p) => CSV_FIELDS.map((k) => cell(p[k])).join(","))].join("\r\n");
+}

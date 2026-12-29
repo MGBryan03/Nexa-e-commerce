@@ -1,0 +1,143 @@
+import { Link } from "@tanstack/react-router";
+import { PantryButton } from "./PantryButton";
+import { useEffect, useState } from "react";
+import { Check, ChevronDown, Minus, Plus } from "lucide-react";
+import { getComplements } from "@/data/complements";
+import { Complements } from "./Complements";
+import { ProductImage } from "./ProductImage";
+import { RecurrenceButton } from "./RecurrenceDialog";
+import { dietFilters, formatBRL, isAvailable, type Product } from "@/data/products";
+import { useCart } from "@/lib/cart";
+import { useCatalog } from "@/lib/catalog";
+
+export function ProductCard({ product }: { product: Product }) {
+  const { add, setDrawerOpen, items, setQty } = useCart();
+  const inCart = items.find((i) => i.product.id === product.id)?.qty ?? 0;
+  const [showMore, setShowMore] = useState(false);
+  const [added, setAdded] = useState(0);
+  useEffect(() => {
+    if (!added) return;
+    const t = window.setTimeout(() => setAdded(0), 1200);
+    return () => window.clearTimeout(t);
+  }, [added]);
+  const { byId } = useCatalog();
+  const complements = getComplements(product.id, byId);
+  const available = isAvailable(product);
+  const discount = product.oldPrice
+    ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100)
+    : 0;
+
+  return (
+    <article className="group relative flex flex-col rounded-xl border border-border bg-card p-3 transition-shadow hover:shadow-[var(--shadow-card)]">
+      {discount > 0 && (
+        <span className="absolute left-3 top-3 z-10 rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground shadow-sm">
+          -{discount}%
+        </span>
+      )}
+      <ProductImage product={product} />
+      <p className="mt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        {product.brand}
+      </p>
+      <h3 className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug text-foreground">
+        {product.slug ? <Link to="/produto/$slug" params={{ slug: product.slug }} className="hover:text-primary">{product.name}</Link> : product.name}
+      </h3>
+      {dietFilters.some((f) => product[f.key] === true) && (
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {dietFilters
+            .filter((f) => product[f.key] === true)
+            .map((f) => (
+              <span
+                key={f.key}
+                className="rounded-full border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+              >
+                {f.short}
+              </span>
+            ))}
+        </div>
+      )}
+      <div className="mt-auto pt-3">
+        {product.oldPrice && (
+          <p className="text-xs text-muted-foreground line-through">
+            {formatBRL(product.oldPrice)}
+          </p>
+        )}
+        <p className="text-lg font-bold text-primary">
+          {formatBRL(product.price)}
+          <span className="ml-1 text-xs font-normal text-muted-foreground">/{product.unit}</span>
+        </p>
+        {available && inCart > 0 ? (
+          <div className="mt-2 grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] items-center rounded-lg border border-primary">
+            <button
+              type="button"
+              onClick={() => setQty(product.id, inCart - 1)}
+              aria-label={`Diminuir ${product.name}`}
+              className="flex size-11 items-center justify-center rounded-l-lg text-primary hover:bg-accent"
+            >
+              <Minus className="size-4" />
+            </button>
+            <span className="text-center text-sm font-bold text-foreground" aria-live="polite">
+              {inCart} no carrinho
+            </span>
+            <button
+              type="button"
+              onClick={() => add(product)}
+              aria-label={`Aumentar ${product.name}`}
+              className="flex size-11 items-center justify-center rounded-r-lg text-primary hover:bg-accent"
+            >
+              <Plus className="size-4" />
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => {
+              add(product);
+              setAdded((n) => n + 1);
+              setDrawerOpen(true);
+            }}
+            disabled={!available}
+            aria-label={
+              available ? `Adicionar ${product.name} ao carrinho` : `${product.name} esgotado`
+            }
+            className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary-dark active:scale-95 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:active:scale-100"
+          >
+            {available ? (
+              added ? (
+                <span key={added} className="animate-mm-pop flex items-center gap-1.5">
+                  <Check className="size-4" /> Adicionado
+                </span>
+              ) : (
+                <>
+                  <Plus className="size-4" /> Adicionar
+                </>
+              )
+            ) : (
+              "Esgotado"
+            )}
+          </button>
+        )}
+        {available && <RecurrenceButton product={product} />}
+        <PantryButton productId={product.id} source="catalog" className="mt-1.5 w-full" />
+        {complements.length > 0 && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowMore((v) => !v)}
+              aria-expanded={showMore}
+              className="mt-2 flex w-full items-center justify-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary"
+            >
+              Combina com
+              <ChevronDown
+                className={`size-3.5 transition-transform motion-reduce:transition-none ${showMore ? "rotate-180" : ""}`}
+              />
+            </button>
+            {showMore && (
+              <div className="mt-2 border-t border-border pt-2">
+                <Complements items={complements} title="Complete sua compra" />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </article>
+  );
+}

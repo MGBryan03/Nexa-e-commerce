@@ -1,0 +1,198 @@
+import { useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { checkIsAdmin } from "@/lib/admin.functions";
+import { LayoutDashboard, MapPin, Menu, ShoppingCart, User, X } from "lucide-react";
+import { Logo } from "./Logo";
+import { SearchBox } from "./SearchBox";
+import { useCart } from "@/lib/cart";
+import { useCatalog } from "@/lib/catalog";
+import { useAuth } from "@/lib/auth";
+import { ThemeToggle } from "./ThemeToggle";
+
+export function Header({
+  query,
+  onQueryChange,
+}: {
+  query?: string;
+  onQueryChange?: (v: string) => void;
+}) {
+  const { count, setDrawerOpen } = useCart();
+  const { categories } = useCatalog();
+  const { user } = useAuth();
+  const checkAdmin = useServerFn(checkIsAdmin);
+  const admin = useQuery({
+    queryKey: ["admin", "role", user?.id],
+    queryFn: () => checkAdmin(),
+    enabled: !!user,
+  });
+  const firstName = (
+    user?.user_metadata?.["full_name"] ??
+    user?.user_metadata?.["name"] ??
+    ""
+  ).split(" ")[0];
+  const [open, setOpen] = useState(false);
+  const [cep, setCep] = useState("");
+
+  return (
+    <header className="sticky top-0 z-50">
+      <div className="bg-ink text-ink-foreground">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-1.5 text-xs">
+          <p className="truncate">Compre online no Mercado Matos — entrega rápida na sua casa.</p>
+          <p className="hidden sm:block">Atendimento: (11) 9 7171-4178</p>
+        </div>
+      </div>
+
+      <div className="bg-primary text-primary-foreground">
+        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3">
+          <button
+            className="rounded-md p-3 hover:bg-primary-dark sm:p-2 lg:hidden"
+            aria-label={open ? "Fechar menu" : "Abrir menu"}
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+          >
+            {open ? <X className="size-5" /> : <Menu className="size-5" />}
+          </button>
+
+          <Logo className="h-8 sm:h-10" />
+
+          <SearchBox
+            value={query ?? ""}
+            onChange={(v) => onQueryChange?.(v)}
+            placeholder="Buscar produtos no Mercado Matos"
+            className="hidden flex-1 md:block"
+            inputClassName="h-11 border border-transparent focus:border-ink"
+          />
+
+          <div className="ml-auto flex items-center gap-1">
+            <label className="hidden items-center gap-2 rounded-full bg-primary-dark px-3 py-2 text-xs xl:flex">
+              <MapPin className="size-4" />
+              <input
+                value={cep}
+                onChange={(e) => setCep(e.target.value)}
+                placeholder="Informar CEP"
+                aria-label="Informar CEP para entrega"
+                className="w-24 bg-transparent outline-none placeholder:text-primary-foreground/70"
+              />
+            </label>
+            <ThemeToggle />
+            {admin.data?.isAdmin && (
+              <Link
+                to="/admin"
+                className="flex items-center gap-1.5 rounded-md p-3 hover:bg-primary-dark sm:p-2"
+                aria-label="Painel administrativo"
+              >
+                <LayoutDashboard className="size-5" />
+                <span className="hidden text-xs font-semibold lg:inline">Painel</span>
+              </Link>
+            )}
+            <Link
+              to="/conta"
+              className="flex items-center gap-1.5 rounded-md p-3 hover:bg-primary-dark sm:p-2"
+              aria-label={user ? `Minha conta (${user.email})` : "Entrar na minha conta"}
+            >
+              <User className="size-5" />
+              <span className="hidden max-w-24 truncate text-xs font-semibold lg:inline">
+                {user ? (firstName ? `Olá, ${firstName}` : "Minha conta") : "Entrar"}
+              </span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="relative rounded-md p-3 hover:bg-primary-dark sm:p-2"
+              aria-label={`Abrir carrinho (${count} itens)`}
+            >
+              <ShoppingCart className="size-5" />
+              {count > 0 && (
+                <span
+                  key={count}
+                  className="animate-mm-pop absolute -right-0.5 -top-0.5 grid size-5 place-items-center rounded-full bg-ink text-[10px] font-bold text-ink-foreground"
+                >
+                  {count}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="px-4 pb-3 md:hidden" data-mobile-search>
+          <SearchBox
+            value={query ?? ""}
+            onChange={(v) => onQueryChange?.(v)}
+            placeholder="Buscar produtos"
+            inputClassName="h-10"
+          />
+        </div>
+      </div>
+
+      <nav className="hidden bg-ink text-ink-foreground lg:block">
+        <div className="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4">
+          <span className="mr-2 flex items-center gap-2 py-2.5 text-sm font-semibold">
+            <Menu className="size-4" /> Departamentos
+          </span>
+          <Link
+            to="/receitas"
+            className="whitespace-nowrap rounded-md px-3 py-2.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+          >
+            Receitas
+          </Link>
+          {categories.map((c) => (
+            <a
+              key={c.slug}
+              href={`/#${c.slug}`}
+              className="whitespace-nowrap rounded-md px-3 py-2.5 text-sm text-ink-foreground/85 transition-colors hover:bg-primary hover:text-primary-foreground"
+            >
+              {c.name}
+            </a>
+          ))}
+        </div>
+      </nav>
+
+      {open && (
+        <nav className="border-b border-border bg-card lg:hidden">
+          <div className="grid grid-cols-2 gap-1 p-3">
+            {categories.map((c) => (
+              <a
+                key={c.slug}
+                href={`/#${c.slug}`}
+                onClick={() => setOpen(false)}
+                className="rounded-md px-3 py-3 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground"
+              >
+                {c.emoji} {c.name}
+              </a>
+            ))}
+            <Link
+              to="/receitas"
+              onClick={() => setOpen(false)}
+              className="rounded-md px-3 py-3 text-sm font-medium"
+            >
+              🍳 Receitas
+            </Link>
+            <Link
+              to="/minha-despensa"
+              onClick={() => setOpen(false)}
+              className="rounded-md px-3 py-3 text-sm font-medium"
+            >
+              Minha Despensa
+            </Link>
+            <Link
+              to="/sobre"
+              onClick={() => setOpen(false)}
+              className="rounded-md px-3 py-3 text-sm font-medium"
+            >
+              Sobre nós
+            </Link>
+            <Link
+              to="/conta"
+              onClick={() => setOpen(false)}
+              className="rounded-md px-3 py-3 text-sm font-medium"
+            >
+              Minha conta
+            </Link>
+          </div>
+        </nav>
+      )}
+    </header>
+  );
+}

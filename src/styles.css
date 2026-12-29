@@ -1,0 +1,292 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design system definition.
+ *
+ * The @theme inline block maps CSS custom properties to Tailwind utility
+ * classes (e.g. --color-primary -> bg-primary, text-primary).
+ *
+ * The :root and .dark blocks define the actual color values using oklch.
+ * All colors MUST use oklch format.
+ *
+ * To add a new semantic color:
+ * 1. Add the variable to :root (light value) and .dark (dark value)
+ * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ */
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-ink: var(--ink);
+  --color-ink-foreground: var(--ink-foreground);
+  --color-primary-dark: var(--primary-dark);
+  --color-success: var(--success);
+  --color-background: var(--background);
+
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --radius: 0.5rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.22 0.005 285);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.005 285);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.22 0.005 285);
+  /* Vermelho Mercado Matos */
+  --primary: oklch(0.55 0.235 27.5);
+  --primary-foreground: oklch(1 0 0);
+  --primary-dark: oklch(0.47 0.21 27.5);
+  /* Preto fosco */
+  --ink: oklch(0.23 0.006 285);
+  --ink-foreground: oklch(0.98 0 0);
+  --secondary: oklch(0.23 0.006 285);
+  --secondary-foreground: oklch(0.98 0 0);
+  --muted: oklch(0.968 0.003 285);
+  --muted-foreground: oklch(0.5 0.006 285);
+  --accent: oklch(0.96 0.03 27.5);
+  --accent-foreground: oklch(0.47 0.21 27.5);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(0.984 0.003 247.858);
+  --border: oklch(0.918 0.004 285);
+  --input: oklch(0.918 0.004 285);
+  --ring: oklch(0.55 0.235 27.5);
+  --success: oklch(0.6 0.15 150);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 6%), 0 8px 24px -12px oklch(0 0 0 / 18%);
+  --gradient-primary: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: oklch(0.984 0.003 247.858);
+  --sidebar-foreground: oklch(0.129 0.042 264.695);
+  --sidebar-primary: oklch(0.55 0.235 27.5);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.968 0.007 247.896);
+  --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
+  --sidebar-border: oklch(0.929 0.013 255.508);
+  --sidebar-ring: oklch(0.704 0.04 256.788);
+}
+
+.dark {
+  /* Modo escuro Mercado Matos: preto fosco + vermelho da marca + texto branco */
+  --background: oklch(0.15 0.005 285);
+  --foreground: oklch(0.96 0.003 285);
+  --card: oklch(0.19 0.006 285);
+  --card-foreground: oklch(0.96 0.003 285);
+  --popover: oklch(0.19 0.006 285);
+  --popover-foreground: oklch(0.96 0.003 285);
+  --primary: oklch(0.59 0.225 27.5);
+  --primary-foreground: oklch(1 0 0);
+  --primary-dark: oklch(0.5 0.2 27.5);
+  --ink: oklch(0.11 0.004 285);
+  --ink-foreground: oklch(0.97 0 0);
+  --secondary: oklch(0.11 0.004 285);
+  --secondary-foreground: oklch(0.97 0 0);
+  --muted: oklch(0.24 0.006 285);
+  --muted-foreground: oklch(0.74 0.008 285);
+  --accent: oklch(0.27 0.06 27.5);
+  --accent-foreground: oklch(0.86 0.08 27.5);
+  --destructive: oklch(0.66 0.2 25);
+  --destructive-foreground: oklch(0.15 0.005 285);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 18%);
+  --ring: oklch(0.66 0.2 27.5);
+  --success: oklch(0.7 0.15 150);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 40%), 0 8px 24px -12px oklch(0 0 0 / 60%);
+  --chart-1: oklch(0.66 0.2 27.5);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.7 0.02 285);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.19 0.006 285);
+  --sidebar-foreground: oklch(0.96 0.003 285);
+  --sidebar-primary: oklch(0.59 0.225 27.5);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.24 0.006 285);
+  --sidebar-accent-foreground: oklch(0.96 0.003 285);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.66 0.2 27.5);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes mm-celebrate {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes mm-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@utility animate-mm-celebrate {
+  animation: mm-celebrate 0.6s ease-out 2;
+}
+@utility animate-mm-pop {
+  animation: mm-pop 0.4s ease-out;
+}
+@keyframes mm-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@utility animate-mm-in {
+  animation: mm-in 0.2s ease-out;
+}
+@keyframes mm-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+@utility animate-mm-shake {
+  animation: mm-shake 0.25s ease-in-out 2;
+}
+
+/* Quem prefere menos movimento: sem animações nem transições (inclui gaveta e diálogos). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Moldura das fotos de produto: proporção fixa, enquadramento consistente e fallback da marca. */
+@layer components {
+  .product-frame {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background-color: var(--color-muted);
+  }
+  .product-frame-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    padding: 0.5rem;
+    transition: opacity 200ms ease;
+  }
+  .product-frame-shimmer {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 30%, color-mix(in oklch, var(--color-background) 60%, transparent) 50%, transparent 70%);
+    background-size: 200% 100%;
+    animation: product-shimmer 1.2s linear infinite;
+  }
+  .product-frame-fallback {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: radial-gradient(circle at 30% 20%, color-mix(in oklch, var(--color-primary) 12%, transparent), transparent 60%), var(--color-muted);
+  }
+}
+@keyframes product-shimmer {
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .product-frame-shimmer { animation: none; }
+}
+
+@layer components {
+  .cart-notice {
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-border);
+    background-color: color-mix(in oklch, var(--color-primary) 6%, var(--color-card));
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8125rem;
+  }
+}

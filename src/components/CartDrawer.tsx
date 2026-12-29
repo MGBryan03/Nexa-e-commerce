@@ -1,0 +1,156 @@
+import { useMemo } from "react";
+import { Link } from "@tanstack/react-router";
+import { Minus, Plus, Trash2 } from "lucide-react";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { formatBRL, type Product } from "@/data/products";
+import { getComplements } from "@/data/complements";
+import { useCart } from "@/lib/cart";
+import { useCatalog } from "@/lib/catalog";
+import { calcDelivery } from "@/lib/shipping";
+import { useDeliveryConfig } from "@/lib/catalog";
+import { ProductImage } from "./ProductImage";
+import { FreeShippingBar } from "./FreeShippingBar";
+import { Complements } from "./Complements";
+import { CartNotices } from "./CartNotices";
+import { ShoppingBasket } from "lucide-react";
+
+export function CartDrawer() {
+  const { items, setQty, remove, subtotal, count, drawerOpen, setDrawerOpen } = useCart();
+  const delivery = calcDelivery(subtotal, useDeliveryConfig());
+  const { byId } = useCatalog();
+
+  const suggestions = useMemo(() => {
+    const inCart = new Set(items.map((i) => i.product.id));
+    const seen = new Map<string, Product>();
+    for (const i of items)
+      for (const c of getComplements(i.product.id, byId)) if (!inCart.has(c.id)) seen.set(c.id, c);
+    return [...seen.values()].slice(0, 3);
+  }, [items, byId]);
+
+  return (
+    <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
+        <SheetHeader className="border-b border-border p-4">
+          <SheetTitle>Meu carrinho ({count})</SheetTitle>
+          <SheetDescription>
+            Mercado Matos — suas compras de forma rápida e prática.
+          </SheetDescription>
+        </SheetHeader>
+
+        {items.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+            <div className="w-full text-left">
+              <CartNotices />
+            </div>
+            <span className="grid size-16 place-items-center rounded-full bg-muted">
+              <ShoppingBasket className="size-8 text-primary" />
+            </span>
+            <p className="font-semibold">Seu carrinho está vazio</p>
+            <p className="text-sm text-muted-foreground">
+              Que tal começar pelas ofertas da semana?
+            </p>
+            <button
+              onClick={() => setDrawerOpen(false)}
+              className="rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary-dark"
+            >
+              Continuar comprando
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              <FreeShippingBar subtotal={subtotal} />
+              <CartNotices />
+              <ul className="space-y-2">
+                {items.map(({ product, qty }) => (
+                  <li
+                    key={product.id}
+                    className="flex items-center gap-3 rounded-xl border border-border p-2"
+                  >
+                    <div className="size-12 shrink-0">
+                      <ProductImage product={product} compact />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{product.name}</p>
+                      <p className="text-sm font-bold text-primary">
+                        {formatBRL(product.price * qty)}
+                        {qty > 1 && (
+                          <span className="ml-1 text-xs font-normal text-muted-foreground">
+                            {qty} × {formatBRL(product.price)}
+                          </span>
+                        )}
+                      </p>
+                      <div className="mt-1 flex w-fit items-center rounded-md border border-border">
+                        <button
+                          onClick={() => setQty(product.id, qty - 1)}
+                          className="p-1.5 hover:text-primary"
+                          aria-label={`Diminuir ${product.name}`}
+                        >
+                          <Minus className="size-3.5" />
+                        </button>
+                        <span className="w-6 text-center text-xs font-semibold" aria-live="polite">
+                          {qty}
+                        </span>
+                        <button
+                          onClick={() => setQty(product.id, qty + 1)}
+                          className="p-1.5 hover:text-primary"
+                          aria-label={`Aumentar ${product.name}`}
+                        >
+                          <Plus className="size-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => remove(product.id)}
+                      className="p-2 text-muted-foreground hover:text-primary"
+                      aria-label={`Remover ${product.name}`}
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <Complements items={suggestions} />
+            </div>
+
+            <div className="space-y-2 border-t border-border p-4">
+              <dl className="space-y-1 text-sm">
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">Subtotal</dt>
+                  <dd className="font-medium">{formatBRL(subtotal)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">Entrega</dt>
+                  <dd className="font-medium">{delivery === 0 ? "Grátis" : formatBRL(delivery)}</dd>
+                </div>
+                <div className="flex justify-between text-base">
+                  <dt className="font-semibold">Total</dt>
+                  <dd className="font-bold text-primary">{formatBRL(subtotal + delivery)}</dd>
+                </div>
+              </dl>
+              <Link
+                to="/carrinho"
+                onClick={() => setDrawerOpen(false)}
+                className="block rounded-lg bg-primary px-4 py-3 text-center text-sm font-semibold text-primary-foreground hover:bg-primary-dark"
+              >
+                Ver carrinho e finalizar
+              </Link>
+              <button
+                onClick={() => setDrawerOpen(false)}
+                className="w-full rounded-lg border border-border px-4 py-2.5 text-sm text-foreground hover:bg-muted"
+              >
+                Continuar comprando
+              </button>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
