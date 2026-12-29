@@ -1,16 +1,21 @@
 /**
- * Registry dos módulos do painel administrativo (Fase 28).
+ * Registry dos módulos do painel administrativo (Fase 28 + RBAC Fase 29).
  *
- * Fonte única da navegação do /admin: ordem, rótulos e disponibilidade.
- * Módulo disponível aponta para um painel real (`panel`); módulo
- * indisponível NÃO tem painel — aparece desabilitado na shell com selo
- * "Indisponível" e o motivo, sem UI falsa nem clique. Quando um módulo
- * ganhar painel de verdade, basta trocar `available`/`panel` aqui e
- * ligar o componente no switch de src/routes/admin.tsx.
+ * Fonte única da navegação do /admin: ordem, rótulos, disponibilidade e
+ * a permissão exigida para abrir cada módulo (`requiredPermission`,
+ * de `src/lib/rbac-core.ts`). Módulo disponível aponta para um painel
+ * real (`panel`); módulo indisponível NÃO tem painel — aparece
+ * desabilitado na shell com selo "Indisponível" e o motivo, sem UI
+ * falsa nem clique. Quando um módulo ganhar painel de verdade, basta
+ * trocar `available`/`panel` aqui e ligar o componente no switch de
+ * src/routes/admin.tsx.
  *
  * Este arquivo é puro (sem React) para ser testável e para o deep-link
- * `?modulo=` validar a chave contra o registry.
+ * `?modulo=` validar a chave contra o registry. Esconder módulo sem
+ * permissão é só navegação: quem impõe acesso é o servidor/RLS.
  */
+
+import { hasPermission, type Permission } from "./rbac-core";
 
 export type AdminModuleKey =
   | "visao-geral"
@@ -42,6 +47,8 @@ export type AdminPanelId =
   | "payments"
   | "media"
   | "integrations"
+  | "rbac"
+  | "audit"
   | "config";
 
 export interface AdminModuleDef {
@@ -50,6 +57,8 @@ export interface AdminModuleDef {
   available: boolean;
   /** Painel real do módulo; `null` quando indisponível (sem componente). */
   panel: AdminPanelId | null;
+  /** Permissão RBAC exigida para abrir o módulo (Fase 29). */
+  requiredPermission: Permission;
   /** Motivo curto exibido junto ao selo "Indisponível". Só nos indisponíveis. */
   unavailableReason?: string;
   /** Seção inicial quando o painel tem seções (Produtos x Categorias). */
@@ -57,13 +66,26 @@ export interface AdminModuleDef {
 }
 
 export const ADMIN_MODULES: readonly AdminModuleDef[] = [
-  { key: "visao-geral", label: "Visão geral", available: true, panel: "dashboard" },
-  { key: "pedidos", label: "Pedidos", available: true, panel: "orders" },
+  {
+    key: "visao-geral",
+    label: "Visão geral",
+    available: true,
+    panel: "dashboard",
+    requiredPermission: "dashboard.view",
+  },
+  {
+    key: "pedidos",
+    label: "Pedidos",
+    available: true,
+    panel: "orders",
+    requiredPermission: "orders.view",
+  },
   {
     key: "produtos",
     label: "Produtos",
     available: true,
     panel: "products",
+    requiredPermission: "products.view",
     initialSection: "products",
   },
   {
@@ -71,32 +93,66 @@ export const ADMIN_MODULES: readonly AdminModuleDef[] = [
     label: "Departamentos e categorias",
     available: true,
     panel: "products",
+    requiredPermission: "categories.view",
     initialSection: "categories",
   },
-  { key: "estoque", label: "Estoque", available: true, panel: "stock" },
+  {
+    key: "estoque",
+    label: "Estoque",
+    available: true,
+    panel: "stock",
+    requiredPermission: "stock.view",
+  },
   {
     key: "clientes",
     label: "Clientes",
     available: false,
     panel: null,
+    requiredPermission: "customers.view",
     unavailableReason: "Ainda sem painel de clientes.",
   },
-  { key: "promocoes", label: "Promoções", available: true, panel: "promotions" },
-  { key: "entregas", label: "Entregas", available: true, panel: "logistics" },
-  { key: "financeiro", label: "Financeiro", available: true, panel: "payments" },
+  {
+    key: "promocoes",
+    label: "Promoções",
+    available: true,
+    panel: "promotions",
+    requiredPermission: "campaigns.view",
+  },
+  {
+    key: "entregas",
+    label: "Entregas",
+    available: true,
+    panel: "logistics",
+    requiredPermission: "deliveries.view",
+  },
+  {
+    key: "financeiro",
+    label: "Financeiro",
+    available: true,
+    panel: "payments",
+    requiredPermission: "payments.view",
+  },
   {
     key: "fidelidade-recorrencias",
     label: "Fidelidade e recorrências",
     available: false,
     panel: null,
+    requiredPermission: "customers.view",
     unavailableReason: "Regras ativas na loja, ainda sem painel de gestão.",
   },
-  { key: "midia", label: "Mídia", available: true, panel: "media" },
+  {
+    key: "midia",
+    label: "Mídia",
+    available: true,
+    panel: "media",
+    requiredPermission: "media.view",
+  },
   {
     key: "notificacoes",
     label: "Notificações",
     available: false,
     panel: null,
+    requiredPermission: "settings.view",
     unavailableReason: "Avisos hoje são só dentro da conta do cliente.",
   },
   {
@@ -104,24 +160,37 @@ export const ADMIN_MODULES: readonly AdminModuleDef[] = [
     label: "Relatórios",
     available: false,
     panel: null,
+    requiredPermission: "dashboard.export",
     unavailableReason: "Ainda sem relatórios dedicados.",
   },
-  { key: "integracoes", label: "Integrações", available: true, panel: "integrations" },
+  {
+    key: "integracoes",
+    label: "Integrações",
+    available: true,
+    panel: "integrations",
+    requiredPermission: "integrations.view",
+  },
   {
     key: "funcionarios-permissoes",
     label: "Funcionários e permissões",
-    available: false,
-    panel: null,
-    unavailableReason: "Acesso hoje é só de administrador.",
+    available: true,
+    panel: "rbac",
+    requiredPermission: "employees.view",
   },
   {
     key: "logs-auditoria",
     label: "Logs e auditoria",
-    available: false,
-    panel: null,
-    unavailableReason: "Ainda sem tela de auditoria.",
+    available: true,
+    panel: "audit",
+    requiredPermission: "audit.view",
   },
-  { key: "configuracoes", label: "Configurações", available: true, panel: "config" },
+  {
+    key: "configuracoes",
+    label: "Configurações",
+    available: true,
+    panel: "config",
+    requiredPermission: "settings.view",
+  },
 ];
 
 export const DEFAULT_ADMIN_MODULE: AdminModuleKey = "visao-geral";
@@ -138,11 +207,47 @@ export function getAdminModule(key: AdminModuleKey): AdminModuleDef {
 }
 
 /**
- * Resolve uma chave qualquer (deep-link `?modulo=`, onNavigate de painel)
- * para um módulo navegável: chave inválida OU módulo indisponível caem no
- * padrão (Visão geral), nunca numa tela vazia/falsa.
+ * O conjunto de permissões abre este módulo? Exige módulo disponível E
+ * a `requiredPermission` dele. Sem permissões informadas → `false`
+ * (fail-closed); o fallback legado sem RBAC vive só em
+ * `resolveAdminModule` sem o segundo argumento.
  */
-export function resolveAdminModule(value: unknown): AdminModuleKey {
-  if (!isAdminModuleKey(value)) return DEFAULT_ADMIN_MODULE;
-  return getAdminModule(value).available ? value : DEFAULT_ADMIN_MODULE;
+export function canAccessAdminModule(
+  module: AdminModuleKey | AdminModuleDef,
+  permissions: Iterable<string> | null | undefined,
+): boolean {
+  const def = typeof module === "string" ? getAdminModule(module) : module;
+  return def.available && hasPermission(permissions, def.requiredPermission);
+}
+
+/** Módulos disponíveis que o conjunto de permissões abre, na ordem da navegação. */
+export function accessibleAdminModules(
+  permissions: Iterable<string> | null | undefined,
+): AdminModuleDef[] {
+  return ADMIN_MODULES.filter((module) => canAccessAdminModule(module, permissions));
+}
+
+/**
+ * Resolve uma chave qualquer (deep-link `?modulo=`, onNavigate de painel)
+ * para um módulo navegável, nunca uma tela vazia/falsa:
+ *
+ * - Com `permissions`: chave válida, disponível e permitida resolve para
+ *   ela mesma; chave inválida, indisponível ou SEM permissão cai no
+ *   primeiro módulo permitido (ordem da navegação) — ex.: entregador
+ *   pedindo `financeiro` cai em `entregas`. Sem nenhum módulo permitido,
+ *   cai no padrão (`visao-geral`); abrir ou não continua sendo decisão
+ *   de `canAccessAdminModule`/servidor, que negam sem a permissão.
+ * - Sem `permissions` (legado, pré-RBAC): comportamento da Fase 28 —
+ *   inválida/indisponível cai no padrão, sem filtrar por permissão.
+ */
+export function resolveAdminModule(
+  value: unknown,
+  permissions?: Iterable<string> | null,
+): AdminModuleKey {
+  if (permissions === undefined) {
+    if (!isAdminModuleKey(value)) return DEFAULT_ADMIN_MODULE;
+    return getAdminModule(value).available ? value : DEFAULT_ADMIN_MODULE;
+  }
+  if (isAdminModuleKey(value) && canAccessAdminModule(value, permissions)) return value;
+  return accessibleAdminModules(permissions)[0]?.key ?? DEFAULT_ADMIN_MODULE;
 }

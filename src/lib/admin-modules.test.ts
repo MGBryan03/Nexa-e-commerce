@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   ADMIN_MODULES,
   DEFAULT_ADMIN_MODULE,
+  accessibleAdminModules,
+  canAccessAdminModule,
   getAdminModule,
   isAdminModuleKey,
   resolveAdminModule,
+  type AdminModuleKey,
 } from "./admin-modules";
+import { isPermission, permissionsForRole } from "./rbac-core";
 
 const EXPECTED_ORDER = [
   "visao-geral",
@@ -27,14 +31,8 @@ const EXPECTED_ORDER = [
   "configuracoes",
 ];
 
-const UNAVAILABLE = [
-  "clientes",
-  "fidelidade-recorrencias",
-  "notificacoes",
-  "relatorios",
-  "funcionarios-permissoes",
-  "logs-auditoria",
-];
+// Fase 29: funcionários/permissões e logs/auditoria ganharam painel real.
+const UNAVAILABLE = ["clientes", "fidelidade-recorrencias", "notificacoes", "relatorios"];
 
 describe("registry de módulos do admin", () => {
   it("mantém a ordem combinada da navegação", () => {
@@ -69,13 +67,51 @@ describe("registry de módulos do admin", () => {
     expect(getAdminModule("departamentos-categorias").initialSection).toBe("categories");
   });
 
-  it("chave válida disponível resolve para ela mesma", () => {
+  it("funcionários e logs estão disponíveis nos painéis rbac/audit (Fase 29)", () => {
+    expect(getAdminModule("funcionarios-permissoes")).toMatchObject({
+      available: true,
+      panel: "rbac",
+      requiredPermission: "employees.view",
+    });
+    expect(getAdminModule("logs-auditoria")).toMatchObject({
+      available: true,
+      panel: "audit",
+      requiredPermission: "audit.view",
+    });
+    expect(resolveAdminModule("funcionarios-permissoes")).toBe("funcionarios-permissoes");
+    expect(resolveAdminModule("logs-auditoria")).toBe("logs-auditoria");
+  });
+
+  it("todo módulo declara requiredPermission válida do RBAC", () => {
+    const expected: Partial<Record<AdminModuleKey, string>> = {
+      "visao-geral": "dashboard.view",
+      pedidos: "orders.view",
+      produtos: "products.view",
+      "departamentos-categorias": "categories.view",
+      estoque: "stock.view",
+      clientes: "customers.view",
+      promocoes: "campaigns.view",
+      entregas: "deliveries.view",
+      financeiro: "payments.view",
+      midia: "media.view",
+      integracoes: "integrations.view",
+      "funcionarios-permissoes": "employees.view",
+      "logs-auditoria": "audit.view",
+      configuracoes: "settings.view",
+    };
+    for (const m of ADMIN_MODULES) {
+      expect(isPermission(m.requiredPermission), m.key).toBe(true);
+      if (expected[m.key]) expect(m.requiredPermission).toBe(expected[m.key]);
+    }
+  });
+
+  it("chave válida disponível resolve para ela mesma (legado, sem permissões)", () => {
     expect(resolveAdminModule("pedidos")).toBe("pedidos");
     expect(resolveAdminModule("configuracoes")).toBe("configuracoes");
     expect(isAdminModuleKey("estoque")).toBe(true);
   });
 
-  it("chave inválida cai no módulo padrão", () => {
+  it("chave inválida cai no módulo padrão (legado, sem permissões)", () => {
     for (const bad of ["", "dash", "produtos ", "PRODUTOS", null, undefined, 42, {}, []]) {
       expect(resolveAdminModule(bad)).toBe(DEFAULT_ADMIN_MODULE);
       expect(isAdminModuleKey(bad)).toBe(false);
@@ -87,5 +123,83 @@ describe("registry de módulos do admin", () => {
       expect(isAdminModuleKey(key)).toBe(true);
       expect(resolveAdminModule(key)).toBe(DEFAULT_ADMIN_MODULE);
     }
+  });
+});
+
+describe("acesso por permissão (Fase 29)", () => {
+  it("canAccessAdminModule exige módulo disponível + requiredPermission", () => {
+    const gerente = permissionsForRole("gerente");
+    expect(canAccessAdminModule("pedidos", gerente)).toBe(true);
+    expect(canAccessAdminModule(getAdminModule("financeiro"), gerente)).toBe(true);
+    expect(canAccessAdminModule("integracoes", gerente)).toBe(true);
+    // Indisponível não abre nem com a permissão (sem tela falsa).
+    expect(canAccessAdminModule("clientes", permissionsForRole("proprietario"))).toBe(false);
+    expect(canAccessAdminModule("relatorios", permissionsForRole("proprietario"))).toBe(false);
+  });
+
+  it("canAccessAdminModule é fail-closed sem permissão", () => {
+    expect(canAccessAdminModule("visao-geral", [])).toBe(false);
+    expect(canAccessAdminModule("visao-geral", null)).toBe(false);
+    expect(canAccessAdminModule("visao-geral", undefined)).toBe(false);
+    expect(canAccessAdminModule("financeiro", permissionsForRole("entregador"))).toBe(false);
+    expect(canAccessAdminModule("funcionarios-permissoes", permissionsForRole("marketing"))).toBe(
+      false,
+    );
+    expect(canAccessAdminModule("logs-auditoria", permissionsForRole("atendimento"))).toBe(false);
+  });
+
+  it("accessibleAdminModules lista só o que o cargo abre, na ordem da navegação", () => {
+    expect(accessibleAdminModules(permissionsForRole("entregador")).map((m) => m.key)).toEqual([
+      "entregas",
+    ]);
+    expect(accessibleAdminModules(permissionsForRole("estoquista")).map((m) => m.key)).toEqual([
+      "produtos",
+      "estoque",
+    ]);
+    expect(accessibleAdminModules([])).toEqual([]);
+    const proprietario = accessibleAdminModules(permissionsForRole("proprietario")).map(
+      (m) => m.key,
+    );
+    expect(proprietario).toContain("funcionarios-permissoes");
+    expect(proprietario).toContain("logs-auditoria");
+    expect(proprietario).not.toContain("clientes");
+  });
+
+  it("rota permitida resolve para ela mesma com permissões", () => {
+    expect(resolveAdminModule("entregas", permissionsForRole("entregador"))).toBe("entregas");
+    expect(resolveAdminModule("financeiro", permissionsForRole("financeiro"))).toBe("financeiro");
+    expect(resolveAdminModule("promocoes", permissionsForRole("marketing"))).toBe("promocoes");
+    expect(resolveAdminModule("funcionarios-permissoes", permissionsForRole("gerente"))).toBe(
+      "funcionarios-permissoes",
+    );
+    expect(resolveAdminModule("logs-auditoria", permissionsForRole("administrador"))).toBe(
+      "logs-auditoria",
+    );
+  });
+
+  it("rota sem permissão cai no primeiro módulo permitido, não no padrão cego", () => {
+    // Entregador não tem dashboard.view: padrão seria tela negada.
+    expect(resolveAdminModule("financeiro", permissionsForRole("entregador"))).toBe("entregas");
+    expect(resolveAdminModule("visao-geral", permissionsForRole("entregador"))).toBe("entregas");
+    expect(resolveAdminModule("configuracoes", permissionsForRole("estoquista"))).toBe("produtos");
+    expect(resolveAdminModule("funcionarios-permissoes", permissionsForRole("separador"))).toBe(
+      "pedidos",
+    );
+    expect(resolveAdminModule("logs-auditoria", permissionsForRole("marketing"))).toBe(
+      "visao-geral",
+    );
+  });
+
+  it("chave inválida ou indisponível com permissões cai no primeiro permitido", () => {
+    expect(resolveAdminModule("nao-existe", permissionsForRole("entregador"))).toBe("entregas");
+    expect(resolveAdminModule(null, permissionsForRole("estoquista"))).toBe("produtos");
+    expect(resolveAdminModule("clientes", permissionsForRole("proprietario"))).toBe("visao-geral");
+    expect(resolveAdminModule("relatorios", permissionsForRole("financeiro"))).toBe("visao-geral");
+  });
+
+  it("sem nenhum módulo permitido cai no padrão, mas o acesso continua negado", () => {
+    expect(resolveAdminModule("pedidos", [])).toBe(DEFAULT_ADMIN_MODULE);
+    expect(resolveAdminModule("pedidos", null)).toBe(DEFAULT_ADMIN_MODULE);
+    expect(canAccessAdminModule(DEFAULT_ADMIN_MODULE, [])).toBe(false);
   });
 });

@@ -192,3 +192,9 @@
 - [x] Shell menu lateral recolhível/drawer mobile, registry 17 módulos, deep-link ?modulo=, indisponíveis desabilitados com motivo sem UI falsa, admin.tsx fino, Produtos extraído
 - [x] Dashboard real período/comparação/drilldown/alertas, confirmada vs recebido vs pendente honesto sem 0015, entregas do dia/atrasadas, estoque crítico/esgotado, export CSV
 - [x] Configurações sem duplicar (marca leitura + atalhos fonte oficial), primitivas admin-ui/admin-export
+
+# Fase 29 — RBAC e funcionários (código entregue, migration não aplicada)
+> Contrato em `docs/FASE29-RBAC.md`.
+- [x] Matriz 17 recursos × 8 ações, 9 cargos menor privilégio + personalizados, anti-elevação subconjunto, último proprietário protegido
+- [x] Painel Funcionários/Logs, convite token hash, ativar/desativar/revogar, auditoria imutável, UI/servidor/RLS/storage
+- [ ] Aplicar `0019` na fila de homologação 0008–0019 (produção só autorização separada); até lá admin legado mantém acesso e mutação RBAC é erro honesto

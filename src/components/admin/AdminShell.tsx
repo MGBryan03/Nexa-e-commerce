@@ -1,9 +1,11 @@
 import {
   ADMIN_MODULES,
+  canAccessAdminModule,
   getAdminModule,
   type AdminModuleDef,
   type AdminModuleKey,
 } from "@/lib/admin-modules";
+import { hasPermission } from "@/lib/rbac-core";
 import {
   BadgePercent,
   BarChart3,
@@ -31,11 +33,18 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 
 /**
- * Shell do painel administrativo (Fase 28): sidebar recolhível no desktop
- * (estado persistido em localStorage) e drawer acessível no mobile.
- * A navegação vem do registry (src/lib/admin-modules.ts); módulo
- * indisponível aparece desabilitado, com selo "Indisponível" e motivo,
- * sem clique e sem UI falsa.
+ * Shell do painel administrativo (Fase 28 + RBAC Fase 29): sidebar
+ * recolhível no desktop (estado persistido em localStorage) e drawer
+ * acessível no mobile. A navegação vem do registry
+ * (src/lib/admin-modules.ts); módulo indisponível aparece desabilitado,
+ * com selo "Indisponível" e motivo, sem clique e sem UI falsa.
+ *
+ * Com `permissions` (acesso efetivo de getMyAccess), a shell só mostra
+ * módulo disponível que a permissão abre; indisponível só aparece para
+ * quem teria a permissão dele (admin legado/proprietário seguem vendo
+ * o mapa inteiro, como na Fase 28). Esconder é só navegação — quem
+ * impõe acesso é o servidor/RLS. Sem `permissions`, comportamento
+ * legado: mostra tudo.
  */
 
 const COLLAPSED_KEY = "nexxa-admin-shell-collapsed";
@@ -119,21 +128,32 @@ function ModuleItem({
   );
 }
 
+function visibleModules(permissions?: readonly string[]): readonly AdminModuleDef[] {
+  if (!permissions) return ADMIN_MODULES;
+  return ADMIN_MODULES.filter((m) =>
+    m.available
+      ? canAccessAdminModule(m, permissions)
+      : hasPermission(permissions, m.requiredPermission),
+  );
+}
+
 function ModuleNav({
   active,
   collapsed,
   onNavigate,
   label,
+  permissions,
 }: {
   active: AdminModuleKey;
   collapsed: boolean;
   onNavigate: (module: AdminModuleKey) => void;
   label: string;
+  permissions?: readonly string[] | undefined;
 }) {
   return (
     <nav aria-label={label}>
       <ul className="space-y-1">
-        {ADMIN_MODULES.map((m) => (
+        {visibleModules(permissions).map((m) => (
           <li key={m.key}>
             <ModuleItem
               module={m}
@@ -151,10 +171,13 @@ function ModuleNav({
 export function AdminShell({
   active,
   onNavigate,
+  permissions,
   children,
 }: {
   active: AdminModuleKey;
   onNavigate: (module: AdminModuleKey) => void;
+  /** Acesso efetivo (getMyAccess); ausente = legado, mostra tudo. */
+  permissions?: readonly string[] | undefined;
   children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -223,6 +246,7 @@ export function AdminShell({
           collapsed={collapsed}
           onNavigate={onNavigate}
           label="Módulos do painel administrativo"
+          permissions={permissions}
         />
       </aside>
 
@@ -281,6 +305,7 @@ export function AdminShell({
               collapsed={false}
               onNavigate={navigateFromDrawer}
               label="Módulos do painel administrativo"
+              permissions={permissions}
             />
           </div>
         </div>

@@ -15,6 +15,7 @@ import {
   localDateString,
   type DashboardPaymentRow,
 } from "@/lib/admin-dashboard-core";
+import { assertPermission } from "@/lib/rbac-server";
 import {
   adminDashboardSchema,
   bulkEditProductsSchema,
@@ -119,7 +120,12 @@ export const getAdminDashboard = createServerFn({ method: "GET" })
   .inputValidator((d?: { days?: 1 | 7 | 30 }) => parseOrThrow(adminDashboardSchema, d ?? {}))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    // Fase 29 (gradual): dashboard já exige dashboard.view no servidor,
+    // com fallback do admin legado sem a migration 0019. Os demais
+    // domínios seguem em assertAdmin até a RLS de cada tabela aceitar
+    // has_permission — trocar tudo de uma vez trancaria funcionários
+    // fora de telas cuja RLS ainda é só has_role(admin).
+    await assertPermission(db, context.userId, "dashboard.view");
     const now = new Date();
     const { previousStart, weekStart } = dashboardWindows(data.days, now);
     const fetchFrom = previousStart < weekStart ? previousStart : weekStart;
