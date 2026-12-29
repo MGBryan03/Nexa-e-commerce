@@ -171,3 +171,11 @@
 - [x] Separação por departamento (solicitado/separado/estoque/EAN/obs, barcode, impressão), substituições reais nas 3 preferências com autorização do cliente e aprovação financeira da diferença, peso real com aprovação
 - [x] Responsáveis/prioridade/notas internas só equipe/histórico auditável imutável
 - [ ] Aplicar `0016` em ambiente identificado com backup/restore/homologação (produção só autorização separada); até lá painel mapeia legado e estado novo sem RPC é erro honesto
+
+# Fase 26 — Meus Pedidos (código entregue, migration não aplicada)
+> Contrato em `docs/FASE26-MEUS-PEDIDOS.md`.
+- [x] Rota /meus-pedidos andamento/histórico/filtros, detalhe timeline real polling, comprovante, recompra preços atuais
+- [x] Substituição aprovar/recusar, info confirmar/corrigir, cancelamento solicitação, avaliação pós-entrega, contato loja
+- [x] Privacidade dono RLS/RPC, visitante token hash 90d revogável, sem notas internas; duplicidade local removida, despensa distinta
+- [x] Notificações centro in-app; sem WhatsApp/e-mail/push não configurado
+- [ ] Aplicar `0017` em ambiente identificado com backup/restore/homologação (produção só autorização separada)

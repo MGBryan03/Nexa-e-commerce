@@ -1436,7 +1436,13 @@ export function CheckoutScheduler({
           {receipt.guestToken && (
             <p className="rounded-md border border-border p-3">
               Guarde seu código de acompanhamento:{" "}
-              <strong className="break-all">{receipt.guestToken}</strong>
+              <strong className="break-all">{receipt.guestToken}</strong>{" "}
+              <a
+                className="font-semibold underline"
+                href={`/meus-pedidos?token=${encodeURIComponent(receipt.guestToken)}`}
+              >
+                Acompanhar pedido
+              </a>
             </p>
           )}
           <a

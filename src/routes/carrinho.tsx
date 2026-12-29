@@ -110,7 +110,13 @@ function CarrinhoPage() {
             {sent.guestToken && (
               <p className="mt-2 rounded-lg border border-primary/30 bg-background p-3 text-foreground">
                 Guarde seu código de acompanhamento:{" "}
-                <strong className="break-all">{sent.guestToken}</strong>
+                <strong className="break-all">{sent.guestToken}</strong>{" "}
+                <a
+                  className="font-semibold underline"
+                  href={`/meus-pedidos?token=${encodeURIComponent(sent.guestToken)}`}
+                >
+                  Acompanhar pedido
+                </a>
               </p>
             )}
             <div className="mt-3 flex flex-wrap gap-2">

@@ -57,10 +57,19 @@ function ContaPage() {
               Repita compras anteriores
             </span>
           </Link>
-          {[
-            { icon: Clock, label: "Histórico de pedidos" },
-            { icon: Truck, label: "Preferências de entrega" },
-          ].map((i) => (
+          <Link
+            to="/meus-pedidos"
+            search={{ filtro: "andamento" }}
+            className="rounded-xl border border-border bg-card p-4 text-sm font-semibold hover:border-primary"
+          >
+            <Clock className="mb-2 size-5 text-primary" /> Meus pedidos
+            <span className="mt-1 block text-xs font-normal text-muted-foreground">
+              {user
+                ? "Andamento, histórico, recompra e avaliação"
+                : "Entre ou acompanhe com o código do pedido"}
+            </span>
+          </Link>
+          {[{ icon: Truck, label: "Preferências de entrega" }].map((i) => (
             <div
               key={i.label}
               className="rounded-xl border border-dashed border-border bg-card p-4 text-sm font-semibold opacity-70"
