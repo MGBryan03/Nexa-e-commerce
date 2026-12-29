@@ -74,7 +74,7 @@
   --card-foreground: oklch(0.22 0.005 285);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.22 0.005 285);
-  /* Vermelho Mercado Matos */
+  /* Cor principal da marca */
   --primary: oklch(0.55 0.235 27.5);
   --primary-foreground: oklch(1 0 0);
   --primary-dark: oklch(0.47 0.21 27.5);
@@ -111,7 +111,7 @@
 }
 
 .dark {
-  /* Modo escuro Mercado Matos: preto fosco + vermelho da marca + texto branco */
+  /* Modo escuro da marca: preto fosco + vermelho da marca + texto branco */
   --background: oklch(0.15 0.005 285);
   --foreground: oklch(0.96 0.003 285);
   --card: oklch(0.19 0.006 285);
@@ -262,7 +262,12 @@
   .product-frame-shimmer {
     position: absolute;
     inset: 0;
-    background: linear-gradient(100deg, transparent 30%, color-mix(in oklch, var(--color-background) 60%, transparent) 50%, transparent 70%);
+    background: linear-gradient(
+      100deg,
+      transparent 30%,
+      color-mix(in oklch, var(--color-background) 60%, transparent) 50%,
+      transparent 70%
+    );
     background-size: 200% 100%;
     animation: product-shimmer 1.2s linear infinite;
   }
@@ -271,14 +276,24 @@
     inset: 0;
     display: grid;
     place-items: center;
-    background: radial-gradient(circle at 30% 20%, color-mix(in oklch, var(--color-primary) 12%, transparent), transparent 60%), var(--color-muted);
+    background:
+      radial-gradient(
+        circle at 30% 20%,
+        color-mix(in oklch, var(--color-primary) 12%, transparent),
+        transparent 60%
+      ),
+      var(--color-muted);
   }
 }
 @keyframes product-shimmer {
-  to { background-position: -200% 0; }
+  to {
+    background-position: -200% 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .product-frame-shimmer { animation: none; }
+  .product-frame-shimmer {
+    animation: none;
+  }
 }
 
 @layer components {

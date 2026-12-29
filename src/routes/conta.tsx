@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { STORE_NAME } from "@/config/store";
 import { Loading } from "@/components/Loading";
 import { Archive, Clock, Truck } from "lucide-react";
 import { Header } from "@/components/Header";
@@ -13,14 +14,13 @@ export const Route = createFileRoute("/conta")({
   head: () => ({
     meta: [
       { name: "robots", content: "noindex, nofollow" },
-      { title: "Minha conta | Mercado Matos" },
+      { title: `Minha conta | ${STORE_NAME}` },
       {
         name: "description",
-        content:
-          "Entre ou crie sua conta no Mercado Matos e salve seus dados e endereços de entrega.",
+        content: `Entre ou crie sua conta na loja ${STORE_NAME} e salve seus dados e endereços de entrega.`,
       },
-      { property: "og:title", content: "Minha conta | Mercado Matos" },
-      { property: "og:description", content: "Entre na sua conta do Mercado Matos." },
+      { property: "og:title", content: `Minha conta | ${STORE_NAME}` },
+      { property: "og:description", content: `Entre na sua conta da loja ${STORE_NAME}.` },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

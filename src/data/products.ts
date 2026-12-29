@@ -11,7 +11,22 @@ export type Product = {
   imageUrl?: string;
   slug?: string;
   images?: string[];
-  details?: Partial<Record<"manufacturer" | "subcategory" | "short_description" | "description" | "net_content" | "ingredients" | "nutrition" | "allergens" | "origin" | "storage_info" | "notes", string>>;
+  details?: Partial<
+    Record<
+      | "manufacturer"
+      | "subcategory"
+      | "short_description"
+      | "description"
+      | "net_content"
+      | "ingredients"
+      | "nutrition"
+      | "allergens"
+      | "origin"
+      | "storage_info"
+      | "notes",
+      string
+    >
+  >;
   packQty?: number;
   relatedIds?: string[];
   /** Atributos alimentares: true = verificado; ausente = desconhecido. */
@@ -22,9 +37,76 @@ export type Product = {
   highProtein?: boolean;
   /** Estoque: null/ausente = não controlado; 0 = esgotado. */
   stock?: number | null;
+  /**
+   * Fase 17 (catálogo profissional / white-label) — todos opcionais:
+   * ausente = venda por unidade, como antes. Leitura tolerante a
+   * snake_case em `@/lib/product-sale`.
+   */
+  subcategory?: string | undefined;
+  categoryName?: string | undefined;
+  storeId?: string | undefined;
+  sku?: string | undefined;
+  ean?: string | undefined;
+  externalId?: string | undefined;
+  /** Peso líquido da embalagem / volume, valor+unidade e convertidos. */
+  weightValue?: number | undefined;
+  weightUnit?: "mg" | "g" | "kg" | undefined;
+  weightGrams?: number | undefined;
+  volumeValue?: number | undefined;
+  volumeUnit?: "ml" | "l" | undefined;
+  volumeMl?: number | undefined;
+  /** "weight" = venda fracionada por peso; ausente/"unit" = por unidade. */
+  saleMode?: SaleMode | undefined;
+  /** Preço por kg no modo peso (ausente = usa `price` como preço/kg). */
+  pricePerKg?: number | undefined;
+  /** Incremento de peso selecionável (g); padrão 100 g. */
+  weightStepGrams?: number | undefined;
+  minIncrementGrams?: number | undefined;
+  /** Peso padrão/mínimo selecionável (g). */
+  defaultGrams?: number | undefined;
+  minWeightGrams?: number | undefined;
+  maxWeightGrams?: number | undefined;
+  /** Tolerância de peso sem confirmação (%); padrão 0. */
+  weightTolerancePercent?: number | undefined;
+  variants?: ProductVariant[] | undefined;
 };
 
-export type Category = { slug: string; name: string; emoji: string };
+export type SaleMode = "unit" | "weight";
+
+/** Variação do produto (embalagem/tamanho) com preço e estoque próprios. */
+export type ProductVariant = {
+  id: string;
+  name: string;
+  price?: number | undefined;
+  oldPrice?: number | undefined;
+  pricePerKg?: number | undefined;
+  stock?: number | null | undefined;
+  minStock?: number | undefined;
+  sku?: string | undefined;
+  ean?: string | undefined;
+  packaging?: string | undefined;
+  sizeLabel?: string | undefined;
+  imageUrl?: string | undefined;
+  status?: "active" | "inactive" | "archived" | undefined;
+  active?: boolean | undefined;
+  externalId?: string | undefined;
+  weightGrams?: number | undefined;
+  volumeMl?: number | undefined;
+};
+
+/** Marca da loja (tenant white-label) vinda da tabela `stores`. */
+export type StoreBranding = {
+  id: string;
+  slug: string;
+  name: string;
+  logoUrl?: string | undefined;
+  primaryColor?: string | undefined;
+  contactWhatsapp?: string | undefined;
+  contactEmail?: string | undefined;
+  address?: string | undefined;
+};
+
+export type Category = { slug: string; name: string; emoji: string; storeId?: string };
 
 /** Produto pode ser adicionado ao carrinho? */
 export const isAvailable = (p: Product) => p.stock == null || p.stock > 0;

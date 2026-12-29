@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { STORE_NAME } from "@/config/store";
 import { ProductImage } from "@/components/ProductImage";
 import { CartNotices } from "@/components/CartNotices";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -11,6 +12,8 @@ import { useDeliveryConfig } from "@/lib/catalog";
 import { FreeShippingBar } from "@/components/FreeShippingBar";
 import { useCart } from "@/lib/cart";
 import { CheckoutScheduler, type PlacedOrder } from "@/components/CheckoutScheduler";
+import { cartLineKey } from "@/lib/cart-core";
+import { formatGrams, getWeightConfig } from "@/lib/product-sale";
 import { routeError } from "@/components/RouteError";
 import { SectionBoundary } from "@/components/SectionBoundary";
 
@@ -18,15 +21,15 @@ export const Route = createFileRoute("/carrinho")({
   head: () => ({
     meta: [
       { name: "robots", content: "noindex, nofollow" },
-      { title: "Carrinho e checkout | Mercado Matos" },
+      { title: `Carrinho e checkout | ${STORE_NAME}` },
       {
         name: "description",
-        content: "Confira seus produtos e finalize o pedido pelo WhatsApp no Mercado Matos.",
+        content: `Confira seus produtos e finalize o pedido pelo WhatsApp na loja ${STORE_NAME}.`,
       },
-      { property: "og:title", content: "Carrinho e checkout | Mercado Matos" },
+      { property: "og:title", content: `Carrinho e checkout | ${STORE_NAME}` },
       {
         property: "og:description",
-        content: "Finalize suas compras do Mercado Matos em poucos cliques.",
+        content: `Finalize suas compras da loja ${STORE_NAME} em poucos cliques.`,
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -86,49 +89,74 @@ function CarrinhoPage() {
             <div className="min-w-0 space-y-3">
               <FreeShippingBar subtotal={subtotal} />
               <ul className="space-y-3">
-                {items.map(({ product, qty }) => (
-                  <li
-                    key={product.id}
-                    className="flex flex-wrap items-center gap-3 rounded-xl sm:flex-nowrap sm:gap-4 border border-border bg-card p-3"
-                  >
-                    <div className="size-16 shrink-0 overflow-hidden rounded-lg" aria-hidden>
-                      <ProductImage product={product} compact />
-                    </div>
-                    <div className="min-w-0 flex-1 basis-[calc(100%-5rem)] sm:basis-auto">
-                      <p className="truncate text-sm font-medium text-foreground">{product.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {product.brand} · {formatBRL(product.price)}/{product.unit}
-                      </p>
-                    </div>
-                    <div className="ml-auto flex items-center gap-2 rounded-lg border border-border sm:ml-0">
-                      <button
-                        onClick={() => setQty(product.id, qty - 1)}
-                        className="grid size-11 place-items-center text-foreground hover:text-primary sm:size-9"
-                        aria-label="Diminuir quantidade"
-                      >
-                        <Minus className="size-4" />
-                      </button>
-                      <span className="w-6 text-center text-sm font-semibold">{qty}</span>
-                      <button
-                        onClick={() => setQty(product.id, qty + 1)}
-                        className="grid size-11 place-items-center text-foreground hover:text-primary sm:size-9"
-                        aria-label="Aumentar quantidade"
-                      >
-                        <Plus className="size-4" />
-                      </button>
-                    </div>
-                    <p className="w-24 text-right text-sm font-bold text-primary">
-                      {formatBRL(product.price * qty)}
-                    </p>
-                    <button
-                      onClick={() => remove(product.id)}
-                      className="grid size-11 place-items-center text-muted-foreground hover:text-primary sm:size-9"
-                      aria-label="Remover produto"
+                {items.map((item) => {
+                  const { product, qty, variant, variantId, saleMode } = item;
+                  const cfg = saleMode === "weight" ? getWeightConfig(product, variant) : null;
+                  return (
+                    <li
+                      key={cartLineKey({ id: product.id, variantId, saleMode })}
+                      className="flex flex-wrap items-center gap-3 rounded-xl sm:flex-nowrap sm:gap-4 border border-border bg-card p-3"
                     >
-                      <Trash2 className="size-4" />
-                    </button>
-                  </li>
-                ))}
+                      <div className="size-16 shrink-0 overflow-hidden rounded-lg" aria-hidden>
+                        <ProductImage product={product} compact />
+                      </div>
+                      <div className="min-w-0 flex-1 basis-[calc(100%-5rem)] sm:basis-auto">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {product.name}
+                          {variant && (
+                            <span className="text-muted-foreground"> · {variant.name}</span>
+                          )}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {cfg
+                            ? `${product.brand} · ${formatBRL(item.unitPrice)}/kg · peso estimado, valor final pelo peso separado`
+                            : `${product.brand} · ${formatBRL(item.unitPrice)}/${product.unit}`}
+                        </p>
+                      </div>
+                      <div className="ml-auto flex items-center gap-2 rounded-lg border border-border sm:ml-0">
+                        <button
+                          onClick={() => setQty(product.id, qty - 1, variantId, saleMode)}
+                          className="grid size-11 place-items-center text-foreground hover:text-primary sm:size-9"
+                          aria-label={
+                            cfg ? `Diminuir ${formatGrams(cfg.stepGrams)}` : "Diminuir quantidade"
+                          }
+                        >
+                          <Minus className="size-4" />
+                        </button>
+                        <span
+                          className="min-w-12 text-center text-sm font-semibold"
+                          aria-live="polite"
+                        >
+                          {cfg ? `≈${formatGrams(item.estimatedGrams ?? 0)}` : qty}
+                        </span>
+                        <button
+                          onClick={() => setQty(product.id, qty + 1, variantId, saleMode)}
+                          className="grid size-11 place-items-center text-foreground hover:text-primary sm:size-9"
+                          aria-label={
+                            cfg ? `Adicionar ${formatGrams(cfg.stepGrams)}` : "Aumentar quantidade"
+                          }
+                        >
+                          <Plus className="size-4" />
+                        </button>
+                      </div>
+                      <p className="w-24 text-right text-sm font-bold text-primary">
+                        {formatBRL(item.lineTotal)}
+                        {cfg && (
+                          <span className="block text-[10px] font-normal text-muted-foreground">
+                            estimado
+                          </span>
+                        )}
+                      </p>
+                      <button
+                        onClick={() => remove(product.id, variantId, saleMode)}
+                        className="grid size-11 place-items-center text-muted-foreground hover:text-primary sm:size-9"
+                        aria-label={`Remover ${product.name}${variant ? ` (${variant.name})` : ""}`}
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
 
@@ -136,7 +164,9 @@ function CarrinhoPage() {
               <h2 className="text-base font-semibold text-foreground">Resumo do pedido</h2>
               <dl className="mt-4 space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Subtotal</dt>
+                  <dt className="text-muted-foreground">
+                    Subtotal{items.some((i) => i.saleMode === "weight") ? " estimado" : ""}
+                  </dt>
                   <dd className="font-medium">{formatBRL(subtotal)}</dd>
                 </div>
                 <div className="flex justify-between">
@@ -148,6 +178,12 @@ function CarrinhoPage() {
                   <dd className="font-bold text-primary">{formatBRL(total)}</dd>
                 </div>
               </dl>
+              {items.some((i) => i.saleMode === "weight") && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Itens por peso entram pelo valor estimado; o total final é calculado pelo peso
+                  efetivamente separado e qualquer diferença é confirmada com você.
+                </p>
+              )}
               <p className="mt-2 text-xs text-muted-foreground">
                 {cfg.freeThreshold != null &&
                   `Entrega grátis em pedidos acima de ${formatBRL(cfg.freeThreshold)}. `}

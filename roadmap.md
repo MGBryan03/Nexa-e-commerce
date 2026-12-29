@@ -8,6 +8,7 @@
 - [ ] Etapa 5: Notificações externas (depende de credenciais)
 
 # Fase 6 — Recorrência e fidelização
+
 - [x] Recorrências: escolha no card/gaveta, gerenciar (pausar, retomar, cancelar), sem disparo automático
 - [x] Pontos/cashback: saldo, histórico, regras e simulação; regras em configuração única; saldo só alterado pelo servidor
 - [x] Notificações: preferências por evento e histórico (sem envio externo simulado)
@@ -16,12 +17,14 @@
 - [ ] Envio externo de notificações (depende de serviço de e-mail/WhatsApp conectado)
 
 # Fase 7 — Modo escuro e polimento
+
 - [x] Modo escuro com cores da marca, botão no cabeçalho, preferência salva e do sistema, sem piscar
 - [x] Microinterações (adicionar, filtros, carregamento, erros de formulário) e respeito a "menos movimento"
 - [x] Revisão de celular/tablet/desktop e acessibilidade (foco visível, rótulos)
 - [x] Auditoria: tipos, testes, compilação e verificação de código
 
 # Fase Zero — lacunas da auditoria (01/11/2026)
+
 - [ ] Pedidos no servidor (tabela de pedidos/itens, total recalculado no servidor); hoje o pedido só vai pelo WhatsApp e fica salvo no navegador
 - [ ] Minha Despensa ligada à conta (hoje lê só o último pedido salvo no navegador)
 - [ ] Faixas de entrega com capacidade real (hoje demonstrativas)
@@ -44,27 +47,32 @@
 - [ ] Admin screen to edit delivery settings (editable today in the backend tables)
 
 # Fase 6 (spec) — Painel administrativo
+
 - [x] /admin: visão geral, produtos/departamentos, pedidos (status, filtros, detalhes, notas internas); validação no servidor + RLS
 - [ ] Primeiro administrador (aguarda o usuário criar a conta)
 - [ ] Envio de fotos direto do computador (espaços públicos de arquivos bloqueados no workspace; hoje aceita link https)
 
 # Fase 7 (spec) — Minha Despensa e recompra
+
 - [x] Despensa salva na conta (visitante no aparelho, unida ao entrar); recompra, preços, indisponíveis, quantidades; alertas; salvar a partir de catálogo, receitas, recorrências e pedidos
 - [ ] Alerta de validade (aguarda a loja cadastrar validade dos produtos)
 
 # Fase 9 — Receitas e recomendações
+
 - [x] Tempo, dificuldade, rendimento, quantidades por porção, modo de preparo (passos marcáveis)
 - [x] Ingredientes com preço atual, estoque, esgotado/indisponível/não vendido; seleção individual e adicionar ao carrinho com quantidade correta
 - [x] Recomendações enxutas: até 4 produtos indicados e disponíveis, receitas só com ingrediente em comum; custo estimado na lista de receitas
 - [ ] Fotos reais das receitas (hoje ilustração)
 
 # Fase 10 — Segurança e robustez
+
 - [x] Revisão das regras de acesso (perfis, endereços, pedidos, produtos, recorrências, pontos, avisos); permissões por coluna; funções internas fora da API
 - [x] Validação estrita no servidor do painel (campos extras descartados, preços, estoque, status, IDs); erros sem dados internos
 - [x] Falhas isoladas em catálogo, carrinho, checkout, receitas, despensa e conta; telas de erro em português
 - [x] Fotos dos produtos públicas por natureza (aviso marcado como intencional)
 
 # Fase 15 — auditoria e consolidação
+
 - [x] Chave anti-duplicidade do pedido mantida após recarregar a página
 - [x] Botões Lista de compras e Favoritos ocultos até existirem
 - [ ] Demais itens da Fase 15 (testes de concorrência/permissões, estoque desconhecido, entrega demonstrativa, README)
@@ -72,9 +80,19 @@
 - [x] Auditoria pós-Fase 15: resumo do WhatsApp usa itens gravados no servidor; lint sem erros
 - [ ] Testes de pedidos simultâneos, isolamento entre clientes e permissões admin (precisam de contas de teste)
 
-# Fase 17 — catálogo profissional
-- [ ] Cadastro ampliado, fotos (até 5), catálogo atualizado ao salvar, página de produto
-- [ ] Pesquisa/filtros/paginação, duplicação e arquivamento, CSV com prévia/validação
-- [ ] Custo privado e validações de acesso
-- [ ] Venda fracionada + peso efetivamente separado + aprovação: tolerância zero escolhida pela dona
-- [ ] Variações, testes e documentação
+# Fase 17 — Nexxa white-label + catálogo profissional (em implementação)
+
+> Contrato e aceite em `docs/FASE17-NEXXA-WHITE-LABEL.md` e
+> `docs/SINCRONIZACAO-NEXAPDV.md`. Item só é marcado com prova registrada
+> (ambiente, data, evidência); "em implementação" não é "pronto".
+
+- [ ] (em implementação) White-label tenant/store: `stores` + `store_id` (migration `0008` escrita, aplicação não provada), resolução de loja no servidor, branding por loja; Mercado Matos preservado como tenant inaugural (dados, IDs, marca, histórico)
+- [ ] (em implementação) Cadastro ampliado, fotos (até 5), catálogo atualizado ao salvar, página de produto
+- [ ] (em implementação) Pesquisa/filtros/paginação, duplicação e arquivamento, CSV com prévia/validação e escopo por loja
+- [ ] (em implementação) Custo privado e validações de acesso (fora de catálogo/CSV/sync/logs; só papel autorizado da loja)
+- [ ] (em implementação) Venda fracionada + peso efetivamente separado + aprovação: tolerância zero escolhida pela dona
+- [ ] (em implementação) Variações, testes e documentação
+- [ ] (em implementação) Sincronização NexaPDV por contrato server-to-server (catálogo/estoque/preço/pedidos, idempotência, conflitos, webhooks/polling), sem acoplar no oficial
+- [ ] Aplicar a `0008` em ambiente identificado, com backup + restore provado e homologação (produção só com autorização separada e evidência)
+- [ ] Windows: validar e registrar prova (não marcar sem teste real)
+- [ ] Produção white-label/sync: ligar só após homologação registrada (não marcar sem prova)

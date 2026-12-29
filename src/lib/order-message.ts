@@ -1,4 +1,4 @@
-import { PAYMENT_METHODS, type PaymentMethod } from "@/config/store";
+import { PAYMENT_METHODS, type PaymentMethod, STORE_NAME } from "@/config/store";
 
 export type OrderMessageInput = {
   orderNumber: string;
@@ -7,7 +7,7 @@ export type OrderMessageInput = {
   address: string;
   date: string;
   slot: string;
-  items: { name: string; qty: number; unitPrice: number }[];
+  items: { name: string; qty: number; unitPrice: number; detail?: string }[];
   subtotal: number;
   deliveryFee: number;
   discount: number;
@@ -20,7 +20,7 @@ export type OrderMessageInput = {
 export function buildOrderMessage(o: OrderMessageInput, fmt: (v: number) => string) {
   const pay = PAYMENT_METHODS.find((p) => p.id === o.paymentMethod)?.label;
   return [
-    `Olá! Acabei de registrar o pedido *${o.orderNumber}* no Mercado Matos.`,
+    `Olá! Acabei de registrar o pedido *${o.orderNumber}* na loja ${STORE_NAME}.`,
     "",
     `Nome: ${o.name}`,
     `Telefone: ${o.phone}`,
@@ -28,8 +28,10 @@ export function buildOrderMessage(o: OrderMessageInput, fmt: (v: number) => stri
     `Entrega: ${o.date}, ${o.slot}`,
     "",
     "Produtos:",
-    ...o.items.map(
-      (i) => `- ${i.qty}x ${i.name} — ${fmt(i.unitPrice)} cada (${fmt(i.unitPrice * i.qty)})`,
+    ...o.items.map((i) =>
+      i.detail
+        ? `- ${i.name} (${i.detail}) — ${fmt(i.unitPrice * i.qty)}`
+        : `- ${i.qty}x ${i.name} — ${fmt(i.unitPrice)} cada (${fmt(i.unitPrice * i.qty)})`,
     ),
     "",
     `Subtotal: ${fmt(o.subtotal)}`,

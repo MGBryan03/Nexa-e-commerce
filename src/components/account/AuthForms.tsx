@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { STORE_NAME } from "@/config/store";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
@@ -35,7 +36,7 @@ export function AuthForms() {
       if (mode === "login") {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) return setError(authErrorMessage(error));
-        toast.success("Bem-vindo de volta ao Mercado Matos!");
+        toast.success(`Bem-vindo de volta à loja ${STORE_NAME}!`);
       } else if (mode === "signup") {
         if (name.trim().length < 2) return setError("Informe seu nome.");
         if (password.length < 6) return setError("A senha deve ter pelo menos 6 caracteres.");
@@ -88,7 +89,7 @@ export function AuthForms() {
       <p className="mt-1 text-center text-sm text-muted-foreground">
         {mode === "forgot"
           ? "Informe seu e-mail para receber o link de nova senha."
-          : "Acompanhe seus pedidos e salve seus endereços no Mercado Matos."}
+          : `Acompanhe seus pedidos e salve seus endereços na loja ${STORE_NAME}.`}
       </p>
 
       {sent ? (

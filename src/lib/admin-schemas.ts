@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ORDER_STATUSES } from "@/lib/admin";
+import { validateWeightConfig } from "@/lib/weight-core";
 
 /**
  * Validação das entradas do painel administrativo. Cada esquema lista só os campos
@@ -43,9 +44,17 @@ export const productInputSchema = z
       .nullable(),
     active: z.boolean(),
     featured: z.boolean(),
-    slug: z.string().regex(/^[a-z0-9-]{1,120}$/, "URL inválida.").nullable().optional(),
+    slug: z
+      .string()
+      .regex(/^[a-z0-9-]{1,120}$/, "URL inválida.")
+      .nullable()
+      .optional(),
     sku: z.string().trim().min(1).max(80).nullable().optional(),
-    ean: z.string().regex(/^(?:\d{8}|\d{12}|\d{13}|\d{14})$/, "EAN/GTIN deve ter 8, 12, 13 ou 14 dígitos.").nullable().optional(),
+    ean: z
+      .string()
+      .regex(/^(?:\d{8}|\d{12}|\d{13}|\d{14})$/, "EAN/GTIN deve ter 8, 12, 13 ou 14 dígitos.")
+      .nullable()
+      .optional(),
     manufacturer: z.string().trim().max(160).nullable().optional(),
     subcategory: z.string().trim().max(100).nullable().optional(),
     short_description: z.string().trim().max(500).nullable().optional(),
@@ -59,16 +68,243 @@ export const productInputSchema = z
     origin: z.string().trim().max(160).nullable().optional(),
     storage_info: z.string().trim().max(2000).nullable().optional(),
     notes: z.string().trim().max(2000).nullable().optional(),
-    images: z.array(z.string().max(1000).regex(/^https:\/\//, "Use fotos https.")).max(5, "Máximo de 5 fotos.").optional(),
+    images: z
+      .array(
+        z
+          .string()
+          .max(1000)
+          .regex(/^https:\/\//, "Use fotos https."),
+      )
+      .max(5, "Máximo de 5 fotos.")
+      .optional(),
     related_ids: z.array(z.string().max(80)).max(20).optional(),
     status: z.enum(["active", "inactive", "archived"]).optional(),
+    // Fase 17 — loja, categoria desnormalizada, peso/volume, venda por peso, sync.
+    store_id: z.string().uuid("Loja inválida.").nullable().optional(),
+    category_name: z.string().trim().max(120).nullable().optional(),
+    weight_value: z
+      .number()
+      .finite()
+      .positive("Peso deve ser maior que zero.")
+      .max(1000000)
+      .nullable()
+      .optional(),
+    weight_unit: z.enum(["mg", "g", "kg"]).nullable().optional(),
+    volume_value: z
+      .number()
+      .finite()
+      .positive("Volume deve ser maior que zero.")
+      .max(1000000)
+      .nullable()
+      .optional(),
+    volume_unit: z.enum(["ml", "l"]).nullable().optional(),
+    sale_mode: z.enum(["unit", "weight"]).optional(),
+    price_per_kg: money.positive("Preço por kg deve ser maior que zero.").nullable().optional(),
+    min_increment_grams: z.number().int().min(1).max(100000).nullable().optional(),
+    default_grams: z.number().int().min(1).max(1000000).nullable().optional(),
+    weight_tolerance_percent: z.number().finite().min(0).max(100).nullable().optional(),
+    external_id: z.string().trim().min(1).max(120).nullable().optional(),
+    external_source: z.string().trim().min(1).max(60).nullable().optional(),
+    synced_at: z.string().datetime({ offset: true }).nullable().optional(),
   })
   .strip()
   .refine((p) => p.old_price == null || p.old_price > p.price, {
     message: "O preço 'de' deve ser maior que o preço atual.",
+  })
+  .superRefine((p, ctx) => {
+    const problem = validateWeightConfig({
+      saleMode: p.sale_mode ?? "unit",
+      pricePerKg: p.price_per_kg ?? null,
+      minIncrementGrams: p.min_increment_grams ?? null,
+      defaultGrams: p.default_grams ?? null,
+      weightTolerancePercent: p.weight_tolerance_percent ?? null,
+    });
+    if (problem)
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem, path: ["sale_mode"] });
+    if ((p.weight_value == null) !== (p.weight_unit == null))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Informe peso e unidade juntos.",
+        path: ["weight_value"],
+      });
+    if ((p.volume_value == null) !== (p.volume_unit == null))
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Informe volume e unidade juntos.",
+        path: ["volume_value"],
+      });
   });
 
-export const saveProductSchema = z.object({ product: productInputSchema, isNew: z.boolean() });
+/** Variação do produto (Fase 17): preço/estoque próprios, sem custo. */
+export const variantInputSchema = z
+  .object({
+    id: z
+      .string()
+      .trim()
+      .min(1, "Informe o código da variação.")
+      .max(80)
+      .regex(/^[A-Za-z0-9_-]+$/, "Código da variação: só letras, números, hífen ou sublinhado."),
+    product_id: z.string().trim().min(1).max(80),
+    store_id: z.string().uuid("Loja inválida.").nullable().optional(),
+    sku: z.string().trim().min(1).max(80).nullable().optional(),
+    ean: z
+      .string()
+      .regex(/^(?:\d{8}|\d{12}|\d{13}|\d{14})$/, "EAN/GTIN deve ter 8, 12, 13 ou 14 dígitos.")
+      .nullable()
+      .optional(),
+    name: z.string().trim().min(1, "Informe o nome da variação.").max(120),
+    packaging: z.string().trim().max(80).nullable().optional(),
+    size_label: z.string().trim().max(80).nullable().optional(),
+    price: money.positive("Preço da variação deve ser maior que zero."),
+    old_price: money.nullable().optional(),
+    stock: z.number().int().min(0).max(1_000_000).nullable().optional(),
+    min_stock: z.number().int().min(0).max(1_000_000).nullable().optional(),
+    image_url: z
+      .string()
+      .trim()
+      .max(1000)
+      .regex(/^https:\/\//, "A imagem precisa ser um link https.")
+      .nullable()
+      .optional()
+      .or(z.literal("").transform(() => null)),
+    status: z.enum(["active", "inactive", "archived"]).optional(),
+    external_id: z.string().trim().min(1).max(120).nullable().optional(),
+    external_source: z.string().trim().min(1).max(60).nullable().optional(),
+    synced_at: z.string().datetime({ offset: true }).nullable().optional(),
+  })
+  .strip()
+  .refine((v) => v.old_price == null || v.old_price > v.price, {
+    message: "O preço 'de' da variação deve ser maior que o preço atual.",
+  });
+
+export const saveVariantSchema = z.object({ variant: variantInputSchema, isNew: z.boolean() });
+export const deleteVariantSchema = z
+  .object({
+    id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[A-Za-z0-9_-]+$/),
+  })
+  .strip();
+export const listVariantsSchema = z
+  .object({ product_id: z.string().trim().min(1).max(80) })
+  .strip();
+
+export const saveProductSchema = z.object({
+  product: productInputSchema,
+  isNew: z.boolean(),
+  /**
+   * Variações embutidas (opcional): quando presente, é a lista completa do
+   * produto — o servidor grava as enviadas e apaga as que saíram da lista.
+   * Ausente = variações não são tocadas.
+   */
+  variants: z.array(variantInputSchema).max(100).optional(),
+});
+
+const productId = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[A-Za-z0-9_-]+$/, "Código: só letras, números, hífen ou sublinhado.");
+
+/** Duplicar produto: cópia controlada (sem SKU/EAN/externo/custo, nasce inativa). */
+export const duplicateProductSchema = z
+  .object({
+    source_id: productId,
+    new_id: productId,
+    new_name: z.string().trim().min(2).max(160).optional(),
+  })
+  .strip()
+  .refine((d) => d.source_id !== d.new_id, {
+    message: "O novo código deve ser diferente do original.",
+  });
+
+/**
+ * Edição em lote de campos seguros: status, departamento, estoque absoluto
+ * e/ou ajuste percentual de preço. Pelo menos um campo é obrigatório.
+ */
+export const bulkEditProductsSchema = z
+  .object({
+    ids: z.array(productId).min(1, "Selecione ao menos um produto.").max(500),
+    status: z.enum(["active", "inactive", "archived"]).optional(),
+    category_slug: z
+      .string()
+      .regex(/^[a-z0-9-]+$/, "Escolha o departamento.")
+      .optional(),
+    stock: z.number().int().min(0).max(1_000_000).nullable().optional(),
+    price_adjust_percent: z
+      .number()
+      .finite()
+      .min(-90, "Ajuste de preço mínimo: -90%.")
+      .max(200, "Ajuste de preço máximo: +200%.")
+      .optional(),
+  })
+  .strip()
+  .refine(
+    (d) =>
+      d.status !== undefined ||
+      d.category_slug !== undefined ||
+      d.stock !== undefined ||
+      d.price_adjust_percent !== undefined,
+    { message: "Informe ao menos um campo para editar em lote." },
+  );
+
+/** Marca/configuração da loja (tenant white-label). */
+export const storeSettingsSchema = z
+  .object({
+    id: z.string().uuid("Loja inválida.").optional(),
+    slug: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9-]{1,80}$/, "Slug: letras minúsculas, números e hífen."),
+    name: z.string().trim().min(2, "Informe o nome da loja.").max(120),
+    logo_url: z
+      .string()
+      .trim()
+      .max(1000)
+      .regex(/^https:\/\//, "A logo precisa ser um link https.")
+      .nullable()
+      .optional()
+      .or(z.literal("").transform(() => null)),
+    primary_color: z
+      .string()
+      .trim()
+      .regex(/^#[0-9a-fA-F]{6}$/, "Cor principal no formato #RRGGBB.")
+      .nullable()
+      .optional()
+      .or(z.literal("").transform(() => null)),
+    contact_whatsapp: z
+      .string()
+      .trim()
+      .regex(/^[0-9]{10,15}$/, "WhatsApp: só dígitos, com DDI+DDD.")
+      .nullable()
+      .optional()
+      .or(z.literal("").transform(() => null)),
+    contact_email: z
+      .string()
+      .trim()
+      .email("E-mail inválido.")
+      .max(160)
+      .nullable()
+      .optional()
+      .or(z.literal("").transform(() => null)),
+    address: z.string().trim().max(400).nullable().optional(),
+    active: z.boolean().optional(),
+  })
+  .strip();
+
+export const getStoreSettingsSchema = z
+  .object({
+    slug: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9-]{1,80}$/)
+      .optional(),
+  })
+  .strip();
 
 export const saveCategorySchema = z
   .object({
@@ -79,6 +315,7 @@ export const saveCategorySchema = z
     name: z.string().trim().min(1, "Informe o nome.").max(60),
     emoji: z.string().trim().min(1).max(16).default("🛒"),
     sort_order: z.number().int().min(0).max(1000),
+    store_id: z.string().uuid("Loja inválida.").nullable().optional(),
     isNew: z.boolean(),
   })
   .strip();
@@ -98,6 +335,14 @@ export const updateOrderSchema = z
     id: z.string().uuid("Pedido inválido."),
     status: z.enum(ORDER_STATUSES).optional(),
     internal_notes: z.string().max(2000, "Notas muito longas.").optional(),
+  })
+  .strip();
+
+export const registerActualWeightSchema = z
+  .object({
+    item_id: z.string().uuid("Item inválido."),
+    actual_grams: z.number().int().positive().max(1000000),
+    approved: z.boolean().nullable().optional(),
   })
   .strip();
 

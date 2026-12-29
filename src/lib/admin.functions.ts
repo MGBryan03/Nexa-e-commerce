@@ -1,14 +1,22 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, Tables, TablesInsert } from "@/integrations/supabase/types";
+import type { Database, Tables, TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
 import { LOW_STOCK_LIMIT } from "@/lib/admin";
 import {
+  bulkEditProductsSchema,
+  deleteVariantSchema,
+  duplicateProductSchema,
+  getStoreSettingsSchema,
   listOrdersSchema,
+  listVariantsSchema,
   orderIdSchema,
+  registerActualWeightSchema,
   parseOrThrow,
   saveCategorySchema,
   saveProductSchema,
+  saveVariantSchema,
+  storeSettingsSchema,
   updateOrderSchema,
 } from "@/lib/admin-schemas";
 
@@ -123,7 +131,21 @@ export const listAdminProducts = createServerFn({ method: "GET" })
       context.supabase.from("categories").select("*").order("sort_order"),
     ]);
     if (p.error) dbFail("listProducts", p.error, "Não foi possível carregar os produtos.");
-    return { products: p.data ?? [], categories: c.data ?? [] };
+    // Fase 17: variações e lojas acompanham a listagem. Antes da migration
+    // 0008 as tabelas não existem — devolve vazio (registrado no log) em vez
+    // de derrubar o painel de produtos.
+    const [v, s] = await Promise.all([
+      context.supabase.from("product_variants").select("*").order("name").limit(10000),
+      context.supabase.from("stores").select("*").order("name"),
+    ]);
+    if (v.error) console.error("[admin] listVariants", v.error.code ?? "", v.error.message ?? "");
+    if (s.error) console.error("[admin] listStores", s.error.code ?? "", s.error.message ?? "");
+    return {
+      products: p.data ?? [],
+      categories: c.data ?? [],
+      variants: v.data ?? [],
+      stores: s.data ?? [],
+    };
   });
 
 export type ProductInput = Pick<
@@ -140,16 +162,91 @@ export type ProductInput = Pick<
   | "stock"
   | "active"
   | "featured"
-> & Partial<Pick<Tables<"products">,
-  "slug" | "sku" | "ean" | "manufacturer" | "subcategory" | "short_description" |
-  "description" | "net_content" | "pack_qty" | "min_stock" | "ingredients" |
-  "nutrition" | "allergens" | "origin" | "storage_info" | "notes" | "images" |
-  "related_ids" | "status"
->>;
+> &
+  Partial<
+    Pick<
+      Tables<"products">,
+      | "slug"
+      | "sku"
+      | "ean"
+      | "manufacturer"
+      | "subcategory"
+      | "short_description"
+      | "description"
+      | "net_content"
+      | "pack_qty"
+      | "min_stock"
+      | "ingredients"
+      | "nutrition"
+      | "allergens"
+      | "origin"
+      | "storage_info"
+      | "notes"
+      | "images"
+      | "related_ids"
+      | "status"
+      // Fase 17
+      | "store_id"
+      | "category_name"
+      | "weight_value"
+      | "weight_unit"
+      | "volume_value"
+      | "volume_unit"
+      | "sale_mode"
+      | "price_per_kg"
+      | "min_increment_grams"
+      | "default_grams"
+      | "weight_tolerance_percent"
+      | "external_id"
+      | "external_source"
+      | "sync_version"
+      | "synced_at"
+    >
+  >;
+
+/** Variação gravável pelo painel (sem custo — custo continua privado). */
+export type VariantInput = Pick<
+  Tables<"product_variants">,
+  "id" | "product_id" | "name" | "price"
+> &
+  Partial<
+    Pick<
+      Tables<"product_variants">,
+      | "store_id"
+      | "sku"
+      | "ean"
+      | "packaging"
+      | "size_label"
+      | "old_price"
+      | "stock"
+      | "min_stock"
+      | "image_url"
+      | "status"
+      | "external_id"
+      | "external_source"
+      | "sync_version"
+      | "synced_at"
+    >
+  >;
+
+/** Marca/configuração da loja gravável pelo painel. */
+export type StoreSettingsInput = Pick<Tables<"stores">, "slug" | "name"> &
+  Partial<
+    Pick<
+      Tables<"stores">,
+      | "id"
+      | "logo_url"
+      | "primary_color"
+      | "contact_whatsapp"
+      | "contact_email"
+      | "address"
+      | "active"
+    >
+  >;
 
 export const saveProduct = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { product: ProductInput; isNew: boolean }) =>
+  .inputValidator((d: { product: ProductInput; isNew: boolean; variants?: VariantInput[] }) =>
     parseOrThrow(saveProductSchema, d),
   )
   .handler(async ({ data, context }) => {
@@ -159,9 +256,13 @@ export const saveProduct = createServerFn({ method: "POST" })
       ...(data.product.slug ? {} : data.isNew ? { slug: data.product.id.toLowerCase() } : {}),
       ...(data.product.images ? { image_url: data.product.images[0] ?? null } : {}),
       emoji: data.product.emoji || "🛒",
-      image_url: data.product.images ? data.product.images[0] ?? null : data.product.image_url || null,
+      image_url: data.product.images
+        ? (data.product.images[0] ?? null)
+        : data.product.image_url || null,
     };
-    const cleanRow = Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined)) as TablesInsert<"products">;
+    const cleanRow = Object.fromEntries(
+      Object.entries(row).filter(([, value]) => value !== undefined),
+    ) as TablesInsert<"products">;
     const q = data.isNew
       ? context.supabase.from("products").insert(cleanRow)
       : context.supabase.from("products").update(cleanRow).eq("id", row.id);
@@ -171,23 +272,70 @@ export const saveProduct = createServerFn({ method: "POST" })
         "saveProduct",
         error,
         error.code === "23505"
-          ? "Já existe um produto com esse código."
+          ? "Já existe um produto com esse código, SKU ou identidade externa."
           : error.code === "23503"
-            ? "Departamento inexistente."
+            ? "Departamento ou loja inexistente."
             : "Não foi possível salvar o produto.",
       );
+    // Variações embutidas: lista completa do produto (grava as enviadas,
+    // apaga as que saíram). Ausente = não toca nas variações.
+    if (data.variants !== undefined) {
+      const seen = new Set<string>();
+      for (const variant of data.variants) {
+        if (seen.has(variant.id)) throw new Error("Variação duplicada na lista.");
+        seen.add(variant.id);
+      }
+      const rows = data.variants.map((variant) =>
+        Object.fromEntries(
+          Object.entries({
+            ...variant,
+            product_id: row.id,
+            store_id: variant.store_id ?? data.product.store_id ?? null,
+          }).filter(([, value]) => value !== undefined),
+        ),
+      ) as TablesInsert<"product_variants">[];
+      if (rows.length) {
+        const up = await context.supabase
+          .from("product_variants")
+          .upsert(rows, { onConflict: "id" });
+        if (up.error)
+          dbFail(
+            "saveProductVariants",
+            up.error,
+            up.error.code === "23505"
+              ? "Já existe uma variação com esse código, SKU ou EAN nesta loja."
+              : "Produto salvo, mas não foi possível salvar as variações.",
+          );
+      }
+      let del = context.supabase.from("product_variants").delete().eq("product_id", row.id);
+      if (seen.size) del = del.not("id", "in", `(${[...seen].join(",")})`);
+      const removed = await del;
+      if (removed.error)
+        dbFail(
+          "saveProductVariantsDelete",
+          removed.error,
+          "Produto salvo, mas não foi possível remover variações antigas.",
+        );
+    }
     return { ok: true };
   });
 
 export const saveCategory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
-    (d: { slug: string; name: string; emoji: string; sort_order: number; isNew: boolean }) =>
-      parseOrThrow(saveCategorySchema, d),
+    (d: {
+      slug: string;
+      name: string;
+      emoji: string;
+      sort_order: number;
+      store_id?: string | null;
+      isNew: boolean;
+    }) => parseOrThrow(saveCategorySchema, d),
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
-    const { isNew, ...row } = data;
+    const { isNew, store_id, ...rest } = data;
+    const row = { ...rest, ...(store_id !== undefined ? { store_id } : {}) };
     const { error } = isNew
       ? await context.supabase.from("categories").insert(row)
       : await context.supabase.from("categories").update(row).eq("slug", row.slug);
@@ -281,37 +429,353 @@ export const updateAdminOrder = createServerFn({ method: "POST" })
 export const importAdminProducts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { text: string }) => {
-    if (typeof d?.text !== "string" || d.text.length > 2_000_000) throw new Error("CSV excede o limite de 2 MB.");
+    if (typeof d?.text !== "string" || d.text.length > 2_000_000)
+      throw new Error("CSV excede o limite de 2 MB.");
     return { text: d.text };
   })
   .handler(async ({ context, data }) => {
     await assertAdmin(context.supabase, context.userId);
     const existing: Tables<"products">[] = [];
-    for (let offset = 0; ; ) {
-      const { data: rows, error } = await context.supabase.from("products").select("*").order("id").range(offset, offset + 499);
+    for (let offset = 0; ;) {
+      const { data: rows, error } = await context.supabase
+        .from("products")
+        .select("*")
+        .order("id")
+        .range(offset, offset + 499);
       if (error) dbFail("import_read", error, "Não foi possível validar o catálogo.");
       if (!rows?.length) break;
-      existing.push(...rows); offset += rows.length;
+      existing.push(...rows);
+      offset += rows.length;
     }
     const { previewCSV } = await import("@/lib/product-csv");
     const preview = previewCSV(data.text, existing);
     if (preview.errors.length) throw new Error(preview.errors.slice(0, 10).join("\n"));
     if (!preview.products.length) throw new Error("CSV sem produtos.");
-    const rows = preview.products.map((p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as TablesInsert<"products">);
-    const { error } = await context.supabase.from("products").upsert(rows, { onConflict: "id", defaultToNull: false });
-    if (error) dbFail("import_write", error, "Importação não realizada: verifique códigos únicos e departamentos.");
+    const rows = preview.products.map(
+      (p) =>
+        Object.fromEntries(
+          Object.entries(p).filter(([, v]) => v !== undefined),
+        ) as TablesInsert<"products">,
+    );
+    const { error } = await context.supabase
+      .from("products")
+      .upsert(rows, { onConflict: "id", defaultToNull: false });
+    if (error)
+      dbFail(
+        "import_write",
+        error,
+        "Importação não realizada: verifique códigos únicos e departamentos.",
+      );
     return { count: rows.length };
   });
 
 export const bulkProductStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { ids: string[]; status: "active" | "inactive" | "archived" }) => {
-    if (!Array.isArray(d?.ids) || !d.ids.length || d.ids.length > 500 || d.ids.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) || !["active", "inactive", "archived"].includes(d.status)) throw new Error("Seleção inválida.");
+    if (
+      !Array.isArray(d?.ids) ||
+      !d.ids.length ||
+      d.ids.length > 500 ||
+      d.ids.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) ||
+      !["active", "inactive", "archived"].includes(d.status)
+    )
+      throw new Error("Seleção inválida.");
     return d;
   })
   .handler(async ({ context, data }) => {
     await assertAdmin(context.supabase, context.userId);
-    const { error } = await context.supabase.from("products").update({ status: data.status, active: data.status === "active" }).in("id", data.ids);
+    const { error } = await context.supabase
+      .from("products")
+      .update({ status: data.status, active: data.status === "active" })
+      .in("id", data.ids);
     if (error) dbFail("bulk_status", error, "Não foi possível atualizar a seleção.");
     return { ok: true };
+  });
+
+/** Variações de um produto (painel). */
+export const listProductVariants = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { product_id: string }) => parseOrThrow(listVariantsSchema, d))
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: rows, error } = await context.supabase
+      .from("product_variants")
+      .select("*")
+      .eq("product_id", data.product_id)
+      .order("name");
+    if (error) dbFail("listVariants", error, "Não foi possível carregar as variações.");
+    return rows ?? [];
+  });
+
+export const saveProductVariant = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { variant: VariantInput; isNew: boolean }) =>
+    parseOrThrow(saveVariantSchema, d),
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    // A variação herda a loja do produto quando não informada, e o produto
+    // precisa existir (a FK também garante; aqui a mensagem é clara).
+    const { data: product, error: productError } = await context.supabase
+      .from("products")
+      .select("id, store_id")
+      .eq("id", data.variant.product_id)
+      .maybeSingle();
+    if (productError)
+      dbFail("saveVariantProduct", productError, "Não foi possível salvar a variação.");
+    if (!product) throw new Error("Produto inexistente para esta variação.");
+    const row = Object.fromEntries(
+      Object.entries({
+        ...data.variant,
+        store_id: data.variant.store_id ?? product.store_id ?? null,
+      }).filter(([, value]) => value !== undefined),
+    ) as TablesInsert<"product_variants">;
+    const { error } = data.isNew
+      ? await context.supabase.from("product_variants").insert(row)
+      : await context.supabase.from("product_variants").update(row).eq("id", row.id);
+    if (error)
+      dbFail(
+        "saveVariant",
+        error,
+        error.code === "23505"
+          ? "Já existe uma variação com esse código, SKU ou EAN nesta loja."
+          : error.code === "23503"
+            ? "Produto ou loja inexistente."
+            : "Não foi possível salvar a variação.",
+      );
+    return { ok: true };
+  });
+
+export const deleteProductVariant = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => parseOrThrow(deleteVariantSchema, d))
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { error } = await context.supabase.from("product_variants").delete().eq("id", data.id);
+    if (error) dbFail("deleteVariant", error, "Não foi possível apagar a variação.");
+    return { ok: true };
+  });
+
+/**
+ * Duplica um produto de forma controlada: copia cadastro e variações, mas
+ * NÃO copia SKU, EAN, identidade externa nem custo (product_costs), e a
+ * cópia nasce inativa para revisão antes de ir para a vitrine.
+ */
+export const duplicateProduct = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { source_id: string; new_id: string; new_name?: string }) =>
+    parseOrThrow(duplicateProductSchema, d),
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const db = context.supabase;
+    const { data: source, error: sourceError } = await db
+      .from("products")
+      .select("*")
+      .eq("id", data.source_id)
+      .maybeSingle();
+    if (sourceError) dbFail("duplicateRead", sourceError, "Não foi possível duplicar o produto.");
+    if (!source) throw new Error("Produto original não encontrado.");
+    const {
+      created_at: _createdAt,
+      updated_at: _updatedAt,
+      sku: _sku,
+      ean: _ean,
+      external_id: _externalId,
+      synced_at: _syncedAt,
+      ...rest
+    } = source;
+    const copy: TablesInsert<"products"> = {
+      ...rest,
+      id: data.new_id,
+      name: (data.new_name ?? `${source.name} (cópia)`).slice(0, 160),
+      slug: data.new_id.toLowerCase(),
+      sku: null,
+      ean: null,
+      external_id: null,
+      sync_version: 0,
+      synced_at: null,
+      status: "inactive",
+      active: false,
+    };
+    const { error } = await db.from("products").insert(copy);
+    if (error)
+      dbFail(
+        "duplicateWrite",
+        error,
+        error.code === "23505"
+          ? "Já existe um produto com esse código."
+          : "Não foi possível duplicar o produto.",
+      );
+    const { data: variants } = await db
+      .from("product_variants")
+      .select("*")
+      .eq("product_id", data.source_id);
+    if (variants?.length) {
+      const rows = variants.map((v) => {
+        const {
+          created_at: _c,
+          updated_at: _u,
+          sku: _s,
+          ean: _e,
+          external_id: _x,
+          synced_at: _y,
+          ...vRest
+        } = v;
+        return {
+          ...vRest,
+          id: `${data.new_id}-${v.id}`.slice(0, 80),
+          product_id: data.new_id,
+          sku: null,
+          ean: null,
+          external_id: null,
+          sync_version: 0,
+          synced_at: null,
+          status: "inactive",
+        } as TablesInsert<"product_variants">;
+      });
+      const up = await db.from("product_variants").insert(rows);
+      if (up.error)
+        dbFail(
+          "duplicateVariants",
+          up.error,
+          "Produto duplicado, mas as variações não foram copiadas.",
+        );
+    }
+    return { ok: true, id: data.new_id };
+  });
+
+/**
+ * Edição em lote de campos seguros (status, departamento, estoque absoluto,
+ * ajuste percentual de preço). Preço percentual lê os preços atuais no
+ * servidor e grava linha a linha arredondando a centavos; se o novo preço
+ * alcançar o preço "de", a promoção é limpa. Não é atômico entre linhas.
+ */
+export const bulkEditProducts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (d: {
+      ids: string[];
+      status?: "active" | "inactive" | "archived";
+      category_slug?: string;
+      stock?: number | null;
+      price_adjust_percent?: number;
+    }) => parseOrThrow(bulkEditProductsSchema, d),
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const db = context.supabase;
+    const ids = [...new Set(data.ids)];
+    const patch: TablesUpdate<"products"> = {};
+    if (data.status !== undefined) {
+      patch.status = data.status;
+      patch.active = data.status === "active";
+    }
+    if (data.stock !== undefined) patch.stock = data.stock;
+    if (data.category_slug !== undefined) {
+      const { data: category, error: categoryError } = await db
+        .from("categories")
+        .select("slug, name")
+        .eq("slug", data.category_slug)
+        .maybeSingle();
+      if (categoryError)
+        dbFail("bulkCategory", categoryError, "Não foi possível atualizar a seleção.");
+      if (!category) throw new Error("Departamento inexistente.");
+      patch.category_slug = category.slug;
+      patch.category_name = category.name;
+    }
+    if (Object.keys(patch).length) {
+      const { error } = await db.from("products").update(patch).in("id", ids);
+      if (error) dbFail("bulkEdit", error, "Não foi possível atualizar a seleção.");
+    }
+    if (data.price_adjust_percent !== undefined) {
+      const factor = 1 + data.price_adjust_percent / 100;
+      const { data: rows, error: readError } = await db
+        .from("products")
+        .select("id, price, old_price, price_per_kg")
+        .in("id", ids);
+      if (readError) dbFail("bulkPriceRead", readError, "Não foi possível ajustar os preços.");
+      const round2 = (n: number) => Math.round(n * 100) / 100;
+      for (const row of rows ?? []) {
+        const price = Math.max(0.01, round2(Number(row.price) * factor));
+        const update: TablesUpdate<"products"> = { price };
+        if (row.old_price != null && Number(row.old_price) <= price) update.old_price = null;
+        if (row.price_per_kg != null)
+          update.price_per_kg = Math.max(0.01, round2(Number(row.price_per_kg) * factor));
+        const { error } = await db.from("products").update(update).eq("id", row.id);
+        if (error)
+          dbFail("bulkPriceWrite", error, "Ajuste de preço interrompido: verifique a seleção.");
+      }
+    }
+    return { ok: true, count: ids.length };
+  });
+
+/** Lojas do painel (todas, inclusive inativas). */
+export const listStores = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data, error } = await context.supabase.from("stores").select("*").order("name");
+    if (error) dbFail("listStores", error, "Não foi possível carregar as lojas.");
+    return data ?? [];
+  });
+
+/** Configuração/marca de uma loja (padrão: slug 'nexxa-ecommerce'). */
+export const getStoreSettings = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { slug?: string }) => parseOrThrow(getStoreSettingsSchema, d ?? {}))
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: store, error } = await context.supabase
+      .from("stores")
+      .select("*")
+      .eq("slug", data.slug ?? "nexxa-ecommerce")
+      .maybeSingle();
+    if (error) dbFail("getStoreSettings", error, "Não foi possível carregar a loja.");
+    return store;
+  });
+
+/** Salva a marca/configuração da loja (cria se o slug ainda não existir). */
+export const saveStoreSettings = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: StoreSettingsInput) => parseOrThrow(storeSettingsSchema, d))
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const row = Object.fromEntries(
+      Object.entries(data).filter(([, value]) => value !== undefined),
+    ) as TablesInsert<"stores">;
+    const { data: saved, error } = await context.supabase
+      .from("stores")
+      .upsert(row, { onConflict: row.id ? "id" : "slug" })
+      .select("*")
+      .single();
+    if (error)
+      dbFail(
+        "saveStoreSettings",
+        error,
+        error.code === "23505"
+          ? "Já existe uma loja com esse slug."
+          : "Não foi possível salvar a loja.",
+      );
+    return saved;
+  });
+
+/** Registra peso real separado; fora da tolerância exige aprovação explícita. */
+export const registerActualWeight = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { item_id: string; actual_grams: number; approved?: boolean | null }) =>
+    parseOrThrow(registerActualWeightSchema, d),
+  )
+  .handler(async ({ context, data }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { data: result, error } = await context.supabase.rpc(
+      "register_order_item_actual_weight",
+      {
+        _item_id: data.item_id,
+        _actual_grams: data.actual_grams,
+        _approved: data.approved ?? null,
+      },
+    );
+    if (error) dbFail("actualWeight", error, "Não foi possível registrar o peso real.");
+    return result;
   });

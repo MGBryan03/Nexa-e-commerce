@@ -1,6 +1,7 @@
 import { Plus } from "lucide-react";
 import { ProductImage } from "@/components/ProductImage";
 import { formatBRL, type Product } from "@/data/products";
+import { getSaleMode, getWeightConfig } from "@/lib/product-sale";
 import { useCart } from "@/lib/cart";
 
 export function Complements({
@@ -19,7 +20,7 @@ export function Complements({
         {items.length > 1 && (
           <button
             type="button"
-            onClick={() => items.forEach(add)}
+            onClick={() => items.forEach((item) => add(item))}
             className="text-xs font-semibold text-primary hover:underline"
           >
             Adicionar todos
@@ -34,7 +35,11 @@ export function Complements({
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-medium text-foreground">{p.name}</p>
-              <p className="text-xs font-bold text-primary">{formatBRL(p.price)}</p>
+              <p className="text-xs font-bold text-primary">
+                {getSaleMode(p) === "weight"
+                  ? `${formatBRL(getWeightConfig(p).pricePerKg)}/kg`
+                  : formatBRL(p.price)}
+              </p>
             </div>
             <button
               type="button"

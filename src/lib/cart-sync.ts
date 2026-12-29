@@ -8,11 +8,16 @@ export async function fetchAccountCart(): Promise<CartLine[]> {
   return data.map((r) => ({ id: r.product_id, qty: r.qty }));
 }
 
-/** Grava o estado completo: atualiza/insere as linhas atuais e apaga as que saíram. */
+/**
+ * Grava o estado completo: atualiza/insere as linhas atuais e apaga as que saíram.
+ * A tabela ainda não tem variação/modo de venda: linhas com variantId ou por
+ * peso não são enviadas (ficam no aparelho) para não colidir nem perder dados.
+ */
 export async function pushAccountCart(userId: string, lines: CartLine[], removedIds: string[]) {
-  if (lines.length) {
+  const syncable = lines.filter((l) => !l.variantId && l.saleMode !== "weight");
+  if (syncable.length) {
     const { error } = await supabase.from("cart_items").upsert(
-      lines.map((l) => ({ user_id: userId, product_id: l.id, qty: l.qty })),
+      syncable.map((l) => ({ user_id: userId, product_id: l.id, qty: l.qty })),
       { onConflict: "user_id,product_id" },
     );
     if (error) throw error;

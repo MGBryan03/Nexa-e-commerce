@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { STORE_NAME } from "@/config/store";
 import { Loading } from "@/components/Loading";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -93,7 +94,7 @@ export function Notifications({ userId }: { userId: string }) {
                 <label htmlFor="n-wa">
                   WhatsApp
                   <span className="block text-xs text-muted-foreground">
-                    Ao ativar, você autoriza o Mercado Matos a enviar avisos dos seus pedidos para o
+                    Ao ativar, você autoriza o {STORE_NAME} a enviar avisos dos seus pedidos para o
                     telefone cadastrado.
                     {prefs.whatsapp_consent_at &&
                       ` Autorizado em ${format(new Date(prefs.whatsapp_consent_at), "dd/MM/yyyy")}.`}

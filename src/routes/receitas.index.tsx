@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { STORE_NAME } from "@/config/store";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ChefHat, Clock, Search, Users } from "lucide-react";
 import { Header } from "@/components/Header";
@@ -12,16 +13,15 @@ import { routeError } from "@/components/RouteError";
 export const Route = createFileRoute("/receitas/")({
   head: () => ({
     meta: [
-      { title: "Receitas | Mercado Matos" },
+      { title: `Receitas | ${STORE_NAME}` },
       {
         name: "description",
-        content:
-          "Receitas práticas do Mercado Matos com ingredientes que você coloca no carrinho em um clique.",
+        content: `Receitas práticas da loja ${STORE_NAME} com ingredientes que você coloca no carrinho em um clique.`,
       },
-      { property: "og:title", content: "Receitas | Mercado Matos" },
+      { property: "og:title", content: `Receitas | ${STORE_NAME}` },
       {
         property: "og:description",
-        content: "Escolha uma receita e compre os ingredientes no Mercado Matos.",
+        content: `Escolha uma receita e compre os ingredientes na loja ${STORE_NAME}.`,
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -72,7 +72,7 @@ function RecipesPage() {
       <Header />
       <main className="mx-auto max-w-7xl px-4 py-8">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
-          <ChefHat className="size-6 text-primary" /> Receitas Mercado Matos
+          <ChefHat className="size-6 text-primary" /> Receitas {STORE_NAME}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Escolha uma receita e leve os ingredientes direto para o carrinho.

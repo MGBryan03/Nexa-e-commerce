@@ -1,16 +1,33 @@
 import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
-import type { Category, Product } from "@/data/products";
+import type { Category, Product, ProductVariant, StoreBranding } from "@/data/products";
 import type { DeliveryConfig } from "@/lib/delivery";
+import {
+  mapCatalogProduct,
+  mapStoreBranding,
+  mapVariant,
+  type CatalogProductRow,
+} from "@/lib/catalog-map";
 
 /** `error` = o servidor de dados não respondeu; a loja mostra um aviso em vez de quebrar. */
 export type Catalog = {
   products: Product[];
   categories: Category[];
   delivery?: DeliveryConfig;
+  /** Marca da loja padrão (Fase 17); ausente antes da migration 0008. */
+  store?: StoreBranding;
   error?: true;
 };
+
+/** Loja padrão desta vitrine enquanto não há resolução por domínio/slug. */
+export const DEFAULT_STORE_SLUG = "nexxa-ecommerce";
+
+const PRODUCT_SELECT_LEGACY =
+  "id, name, brand, category_slug, price, old_price, unit, emoji, image_url, gluten_free, lactose_free, vegan, organic, high_protein, stock, slug, images, manufacturer, subcategory, short_description, description, net_content, pack_qty, ingredients, nutrition, allergens, origin, storage_info, notes, related_ids";
+const PRODUCT_SELECT_FASE17 =
+  PRODUCT_SELECT_LEGACY +
+  ", store_id, category_name, sku, ean, sale_mode, price_per_kg, min_increment_grams, default_grams, weight_tolerance_percent, weight_value, weight_unit, volume_value, volume_unit, external_id";
 
 /** Catálogo público (somente produtos ativos — garantido pela política de acesso do banco). */
 function publicDb() {
@@ -37,18 +54,18 @@ function publicDb() {
 export const getCatalog = createServerFn({ method: "GET" }).handler(async (): Promise<Catalog> => {
   const db = publicDb();
   const today = new Date().toISOString().slice(0, 10);
+  const loadProducts = (select: string) =>
+    db
+      .from("products")
+      .select(select as typeof PRODUCT_SELECT_LEGACY)
+      .eq("active", true)
+      .eq("status", "active")
+      .order("id")
+      .limit(5000);
   const load = () =>
     Promise.all([
       db.from("categories").select("slug, name, emoji").order("sort_order"),
-      db
-        .from("products")
-        .select(
-          "id, name, brand, category_slug, price, old_price, unit, emoji, image_url, gluten_free, lactose_free, vegan, organic, high_protein, stock, slug, images, manufacturer, subcategory, short_description, description, net_content, pack_qty, ingredients, nutrition, allergens, origin, storage_info, notes, related_ids",
-        )
-        .eq("active", true)
-        .eq("status", "active")
-        .order("id")
-        .limit(5000),
+      loadProducts(PRODUCT_SELECT_FASE17),
       db.from("delivery_settings").select("*").maybeSingle(),
       db
         .from("delivery_slots")
@@ -66,33 +83,57 @@ export const getCatalog = createServerFn({ method: "GET" }).handler(async (): Pr
     await new Promise((r) => setTimeout(r, 400 * attempt));
     [cats, prods, st, sl, zn, cl] = await load();
   }
+  // Migration 0008 ainda não aplicada neste ambiente: as colunas novas não
+  // existem e o select falha. Cai para o select legado em vez de derrubar a
+  // vitrine (sem peso/variação/branding até a migration ser aplicada).
+  let fase17 = !prods.error;
+  if (prods.error && !cats.error) {
+    const legacy = await loadProducts(PRODUCT_SELECT_LEGACY);
+    if (!legacy.error) {
+      console.error("getCatalog: usando select legado (migration 0008 pendente?)", prods.error);
+      prods = legacy;
+      fase17 = false;
+    }
+  }
   if (cats.error || prods.error) {
     console.error("getCatalog", cats.error ?? prods.error);
     return { products: [], categories: [], error: true };
   }
 
-  const products: Product[] = prods.data.map((r) => ({
-    id: r.id,
-    name: r.name,
-    brand: r.brand,
-    category: r.category_slug,
-    price: Number(r.price),
-    ...(r.old_price != null ? { oldPrice: Number(r.old_price) } : {}),
-    unit: r.unit,
-    emoji: r.emoji,
-    ...(r.image_url ? { imageUrl: r.image_url } : {}),
-    ...(r.slug ? { slug: r.slug } : {}),
-    images: r.images,
-    relatedIds: r.related_ids,
-    ...(r.pack_qty != null ? { packQty: r.pack_qty } : {}),
-    details: Object.fromEntries(Object.entries({manufacturer: r.manufacturer, subcategory: r.subcategory, short_description: r.short_description, description: r.description, net_content: r.net_content, ingredients: r.ingredients, nutrition: r.nutrition, allergens: r.allergens, origin: r.origin, storage_info: r.storage_info, notes: r.notes}).filter(([,v]) => !!v)) as NonNullable<Product["details"]>,
-    ...(r.gluten_free ? { glutenFree: true } : {}),
-    ...(r.lactose_free ? { lactoseFree: true } : {}),
-    ...(r.vegan ? { vegan: true } : {}),
-    ...(r.organic ? { organic: true } : {}),
-    ...(r.high_protein ? { highProtein: true } : {}),
-    stock: r.stock,
-  }));
+  // Variações ativas + marca da loja padrão. Falha aqui não derruba o
+  // catálogo: produto sem variação continua vendável como antes.
+  const variantsByProduct = new Map<string, ProductVariant[]>();
+  let store: StoreBranding | undefined;
+  if (fase17) {
+    const [vars, storeRow] = await Promise.all([
+      db
+        .from("product_variants")
+        .select(
+          "id, product_id, name, price, old_price, stock, min_stock, sku, ean, packaging, size_label, image_url, status, external_id",
+        )
+        .eq("status", "active")
+        .order("name")
+        .limit(10000),
+      db
+        .from("stores")
+        .select("id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address")
+        .eq("slug", DEFAULT_STORE_SLUG)
+        .eq("active", true)
+        .maybeSingle(),
+    ]);
+    if (vars.error) console.error("getCatalog variações", vars.error);
+    for (const v of vars.data ?? []) {
+      const list = variantsByProduct.get(v.product_id) ?? [];
+      list.push(mapVariant(v));
+      variantsByProduct.set(v.product_id, list);
+    }
+    if (storeRow.error) console.error("getCatalog loja", storeRow.error);
+    if (storeRow.data) store = mapStoreBranding(storeRow.data);
+  }
+
+  const products: Product[] = (prods.data as CatalogProductRow[]).map((r) =>
+    mapCatalogProduct(r, variantsByProduct.get(r.id) ?? []),
+  );
   // Ordena IDs numericamente para manter a ordem original da vitrine.
   products.sort((a, b) => Number(a.id) - Number(b.id) || a.id.localeCompare(b.id));
 
@@ -127,7 +168,12 @@ export const getCatalog = createServerFn({ method: "GET" }).handler(async (): Pr
       st.error ?? sl.error ?? zn.error ?? cl.error,
     );
 
-  return { products, categories: cats.data, ...(delivery ? { delivery } : {}) };
+  return {
+    products,
+    categories: cats.data,
+    ...(delivery ? { delivery } : {}),
+    ...(store ? { store } : {}),
+  };
 });
 
 /** Vagas restantes por dia/faixa (só contagens). */

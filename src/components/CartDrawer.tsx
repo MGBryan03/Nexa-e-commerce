@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { STORE_NAME, STORE_TAGLINE } from "@/config/store";
 import { Link } from "@tanstack/react-router";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import {
@@ -19,6 +20,8 @@ import { FreeShippingBar } from "./FreeShippingBar";
 import { Complements } from "./Complements";
 import { CartNotices } from "./CartNotices";
 import { ShoppingBasket } from "lucide-react";
+import { cartLineKey } from "@/lib/cart-core";
+import { formatGrams, getWeightConfig } from "@/lib/product-sale";
 
 export function CartDrawer() {
   const { items, setQty, remove, subtotal, count, drawerOpen, setDrawerOpen } = useCart();
@@ -39,7 +42,7 @@ export function CartDrawer() {
         <SheetHeader className="border-b border-border p-4">
           <SheetTitle>Meu carrinho ({count})</SheetTitle>
           <SheetDescription>
-            Mercado Matos — suas compras de forma rápida e prática.
+            {STORE_NAME} — {STORE_TAGLINE}
           </SheetDescription>
         </SheetHeader>
 
@@ -68,53 +71,78 @@ export function CartDrawer() {
               <FreeShippingBar subtotal={subtotal} />
               <CartNotices />
               <ul className="space-y-2">
-                {items.map(({ product, qty }) => (
-                  <li
-                    key={product.id}
-                    className="flex items-center gap-3 rounded-xl border border-border p-2"
-                  >
-                    <div className="size-12 shrink-0">
-                      <ProductImage product={product} compact />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{product.name}</p>
-                      <p className="text-sm font-bold text-primary">
-                        {formatBRL(product.price * qty)}
-                        {qty > 1 && (
-                          <span className="ml-1 text-xs font-normal text-muted-foreground">
-                            {qty} × {formatBRL(product.price)}
-                          </span>
-                        )}
-                      </p>
-                      <div className="mt-1 flex w-fit items-center rounded-md border border-border">
-                        <button
-                          onClick={() => setQty(product.id, qty - 1)}
-                          className="p-1.5 hover:text-primary"
-                          aria-label={`Diminuir ${product.name}`}
-                        >
-                          <Minus className="size-3.5" />
-                        </button>
-                        <span className="w-6 text-center text-xs font-semibold" aria-live="polite">
-                          {qty}
-                        </span>
-                        <button
-                          onClick={() => setQty(product.id, qty + 1)}
-                          className="p-1.5 hover:text-primary"
-                          aria-label={`Aumentar ${product.name}`}
-                        >
-                          <Plus className="size-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => remove(product.id)}
-                      className="p-2 text-muted-foreground hover:text-primary"
-                      aria-label={`Remover ${product.name}`}
+                {items.map((item) => {
+                  const { product, qty, variant, variantId, saleMode } = item;
+                  const cfg = saleMode === "weight" ? getWeightConfig(product, variant) : null;
+                  return (
+                    <li
+                      key={cartLineKey({ id: product.id, variantId, saleMode })}
+                      className="flex items-center gap-3 rounded-xl border border-border p-2"
                     >
-                      <Trash2 className="size-4" />
-                    </button>
-                  </li>
-                ))}
+                      <div className="size-12 shrink-0">
+                        <ProductImage product={product} compact />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">
+                          {product.name}
+                          {variant && (
+                            <span className="text-muted-foreground"> · {variant.name}</span>
+                          )}
+                        </p>
+                        <p className="text-sm font-bold text-primary">
+                          {formatBRL(item.lineTotal)}
+                          {cfg ? (
+                            <span className="ml-1 text-xs font-normal text-muted-foreground">
+                              ≈{formatGrams(item.estimatedGrams ?? 0)} estimadas ·{" "}
+                              {formatBRL(item.unitPrice)}/kg
+                            </span>
+                          ) : qty > 1 ? (
+                            <span className="ml-1 text-xs font-normal text-muted-foreground">
+                              {qty} × {formatBRL(item.unitPrice)}
+                            </span>
+                          ) : null}
+                        </p>
+                        <div className="mt-1 flex w-fit items-center rounded-md border border-border">
+                          <button
+                            onClick={() => setQty(product.id, qty - 1, variantId, saleMode)}
+                            className="p-1.5 hover:text-primary"
+                            aria-label={
+                              cfg
+                                ? `Diminuir ${formatGrams(cfg.stepGrams)} de ${product.name}`
+                                : `Diminuir ${product.name}`
+                            }
+                          >
+                            <Minus className="size-3.5" />
+                          </button>
+                          <span
+                            className="min-w-10 px-1 text-center text-xs font-semibold"
+                            aria-live="polite"
+                          >
+                            {cfg ? `≈${formatGrams(item.estimatedGrams ?? 0)}` : qty}
+                          </span>
+                          <button
+                            onClick={() => setQty(product.id, qty + 1, variantId, saleMode)}
+                            className="p-1.5 hover:text-primary"
+                            aria-label={
+                              cfg
+                                ? `Adicionar ${formatGrams(cfg.stepGrams)} de ${product.name}`
+                                : `Aumentar ${product.name}`
+                            }
+                          >
+                            <Plus className="size-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => remove(product.id, variantId, saleMode)}
+                        className="p-2 text-muted-foreground hover:text-primary"
+                        aria-label={`Remover ${product.name}${variant ? ` (${variant.name})` : ""}`}
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
               <Complements items={suggestions} />
             </div>
@@ -122,7 +150,9 @@ export function CartDrawer() {
             <div className="space-y-2 border-t border-border p-4">
               <dl className="space-y-1 text-sm">
                 <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Subtotal</dt>
+                  <dt className="text-muted-foreground">
+                    Subtotal{items.some((i) => i.saleMode === "weight") ? " estimado" : ""}
+                  </dt>
                   <dd className="font-medium">{formatBRL(subtotal)}</dd>
                 </div>
                 <div className="flex justify-between">
@@ -134,6 +164,11 @@ export function CartDrawer() {
                   <dd className="font-bold text-primary">{formatBRL(subtotal + delivery)}</dd>
                 </div>
               </dl>
+              {items.some((i) => i.saleMode === "weight") && (
+                <p className="text-xs text-muted-foreground">
+                  Itens por peso: o valor final é calculado pelo peso efetivamente separado.
+                </p>
+              )}
               <Link
                 to="/carrinho"
                 onClick={() => setDrawerOpen(false)}

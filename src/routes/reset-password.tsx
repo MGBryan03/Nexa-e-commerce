@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { STORE_NAME } from "@/config/store";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -10,12 +11,15 @@ export const Route = createFileRoute("/reset-password")({
   head: () => ({
     meta: [
       { name: "robots", content: "noindex, nofollow" },
-      { title: "Criar nova senha | Mercado Matos" },
-      { name: "description", content: "Defina uma nova senha para sua conta do Mercado Matos." },
-      { property: "og:title", content: "Criar nova senha | Mercado Matos" },
+      { title: `Criar nova senha | ${STORE_NAME}` },
+      {
+        name: "description",
+        content: `Defina uma nova senha para sua conta da loja ${STORE_NAME}.`,
+      },
+      { property: "og:title", content: `Criar nova senha | ${STORE_NAME}` },
       {
         property: "og:description",
-        content: "Defina uma nova senha para sua conta do Mercado Matos.",
+        content: `Defina uma nova senha para sua conta da loja ${STORE_NAME}.`,
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

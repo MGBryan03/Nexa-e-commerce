@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { STORE_NAME } from "@/config/store";
 import { ProductImage } from "@/components/ProductImage";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { routeError } from "@/components/RouteError";
@@ -59,9 +60,9 @@ export const Route = createFileRoute("/receitas/$slug")({
   },
   head: ({ loaderData }) => {
     const title = loaderData
-      ? `${loaderData.name} | Receitas Mercado Matos`
-      : "Receita | Mercado Matos";
-    const description = loaderData?.description ?? "Receitas do Mercado Matos.";
+      ? `${loaderData.name} | Receitas ${STORE_NAME}`
+      : `Receita | ${STORE_NAME}`;
+    const description = loaderData?.description ?? `Receitas da loja ${STORE_NAME}.`;
     return {
       meta: [
         { title },
@@ -90,7 +91,7 @@ export const Route = createFileRoute("/receitas/$slug")({
                   "@type": "HowToStep",
                   text,
                 })),
-                author: { "@type": "Organization", name: "Mercado Matos" },
+                author: { "@type": "Organization", name: `${STORE_NAME}` },
               }),
             },
             {

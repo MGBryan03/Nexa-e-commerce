@@ -23,6 +23,7 @@ import {
 import { saveOrder } from "@/lib/orders";
 import { useAuth } from "@/lib/auth";
 import { fetchAddresses, fetchProfile } from "@/lib/account";
+import { formatGrams } from "@/lib/product-sale";
 
 const empty: CheckoutForm = {
   name: "",
@@ -121,7 +122,7 @@ export function CheckoutScheduler({
 
   // Mesmo conteúdo => mesma chave: cliques repetidos e novas tentativas não duplicam o pedido.
   const signature = JSON.stringify([
-    items.map((i) => [i.product.id, i.qty]),
+    items.map((i) => [i.product.id, i.qty, i.variantId ?? "", i.saleMode, i.estimatedGrams ?? 0]),
     form,
     date?.toDateString(),
     slotId,
@@ -162,7 +163,22 @@ export function CheckoutScheduler({
           deliverySlot: slot.id,
           paymentMethod: payment,
           notes: notes.trim(),
-          items: items.map((i) => ({ productId: i.product.id, quantity: i.qty })),
+          // Peso: quantity=1 item pesado + estimatedGrams totais (contrato
+          // place_order: price_per_kg * estimated_grams/1000). Campos extras
+          // em camelCase e snake_case; o servidor ignora o que não conhece.
+          items: items.map((i) => ({
+            productId: i.product.id,
+            quantity: i.saleMode === "weight" ? 1 : i.qty,
+            ...(i.variantId ? { variantId: i.variantId, variant_id: i.variantId } : {}),
+            ...(i.saleMode === "weight"
+              ? {
+                  saleMode: i.saleMode,
+                  sale_mode: i.saleMode,
+                  estimatedGrams: i.estimatedGrams,
+                  estimated_grams: i.estimatedGrams,
+                }
+              : {}),
+          })) as { productId: string; quantity: number }[],
         },
       });
       if (!res.ok) {
@@ -180,7 +196,23 @@ export function CheckoutScheduler({
           slot: slot.label,
           items: res.items.length
             ? res.items
-            : items.map((i) => ({ name: i.product.name, qty: i.qty, unitPrice: i.product.price })),
+            : items.map((i) => ({
+                name: i.product.name,
+                qty: i.saleMode === "weight" ? 1 : i.qty,
+                unitPrice: i.saleMode === "weight" ? i.lineTotal : i.unitPrice,
+                ...(i.variant || i.saleMode === "weight"
+                  ? {
+                      detail: [
+                        i.variant?.name,
+                        i.saleMode === "weight"
+                          ? `≈${formatGrams(i.estimatedGrams ?? 0)} estimadas, ${formatBRL(i.unitPrice)}/kg — valor final pelo peso separado`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · "),
+                    }
+                  : {}),
+              })),
           subtotal: res.subtotal,
           deliveryFee: res.deliveryFee,
           discount: res.discount,
@@ -194,7 +226,7 @@ export function CheckoutScheduler({
         items: items.map((i) => ({
           productId: i.product.id,
           name: i.product.name,
-          price: i.product.price,
+          price: i.unitPrice,
           qty: i.qty,
         })),
         total: res.total,

@@ -1,18 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { STORE_DESCRIPTION, STORE_NAME, STORE_TAGLINE } from "@/config/store";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 
 export const Route = createFileRoute("/sobre")({
   head: () => ({
     meta: [
-      { title: "Sobre nós | Mercado Matos" },
+      { title: `Sobre nós | ${STORE_NAME}` },
       {
         name: "description",
-        content:
-          "Conheça o Mercado Matos: mercado moderno de bairro com preço justo, produtos selecionados e entrega rápida.",
+        content: STORE_DESCRIPTION,
       },
-      { property: "og:title", content: "Sobre nós | Mercado Matos" },
-      { property: "og:description", content: "A história e os serviços do Mercado Matos." },
+      { property: "og:title", content: `Sobre nós | ${STORE_NAME}` },
+      { property: "og:description", content: `A história e os serviços: ${STORE_NAME}.` },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { property: "og:url", content: "/sobre" },
@@ -28,11 +28,11 @@ function SobrePage() {
       <Header />
       <main className="mx-auto max-w-3xl space-y-10 px-4 py-12">
         <section>
-          <h1 className="text-3xl font-extrabold text-foreground">Sobre o Mercado Matos</h1>
+          <h1 className="text-3xl font-extrabold text-foreground">Sobre {STORE_NAME}</h1>
           <p className="mt-4 text-muted-foreground">
-            O Mercado Matos nasceu para tornar as compras do dia a dia mais simples. Unimos o
-            atendimento próximo do mercado de bairro com a praticidade de uma plataforma digital
-            moderna: você escolhe, confirma e recebe em casa.
+            {STORE_TAGLINE} A {STORE_NAME} nasceu para tornar as compras do dia a dia mais simples,
+            unindo atendimento próximo com a praticidade de uma plataforma digital moderna: você
+            escolhe, confirma e recebe em casa.
           </p>
         </section>
 
@@ -55,8 +55,9 @@ function SobrePage() {
         <section id="privacidade" className="scroll-mt-40">
           <h2 className="text-xl font-bold text-primary">Política de privacidade</h2>
           <p className="mt-3 text-sm text-muted-foreground">
-            Os dados informados são usados apenas para processar e entregar o seu pedido no Mercado
-            Matos. Não compartilhamos suas informações com terceiros para fins de publicidade.
+            Os dados informados são usados apenas para processar e entregar o seu pedido na{" "}
+            {STORE_NAME}. Não compartilhamos suas informações com terceiros para fins de
+            publicidade.
           </p>
         </section>
 
@@ -64,7 +65,7 @@ function SobrePage() {
           <h2 className="text-xl font-bold text-primary">Termos de uso</h2>
           <p className="mt-3 text-sm text-muted-foreground">
             Preços e disponibilidade podem variar conforme o estoque das lojas. A confirmação final
-            do pedido é feita pelo atendimento do Mercado Matos.
+            do pedido é feita pelo atendimento da {STORE_NAME}.
           </p>
         </section>
       </main>

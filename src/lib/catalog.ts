@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { rootRouteId, useMatch } from "@tanstack/react-router";
-import type { Category, Product } from "@/data/products";
+import type { Category, Product, StoreBranding } from "@/data/products";
 import type { Catalog } from "@/lib/catalog.functions";
 import { DEFAULT_DELIVERY, type DeliveryConfig } from "@/lib/delivery";
 
@@ -24,6 +24,13 @@ export function useCatalog() {
     const byId = (id: string): Product | undefined => map.get(id);
     return { products, categories, byId, ready, failed };
   }, [products, categories, ready, failed]);
+}
+
+/** Marca da loja (Fase 17) vinda da tabela `stores`; undefined antes da migration 0008. */
+export function useStoreBranding(): StoreBranding | undefined {
+  const data = useMatch({ from: rootRouteId, shouldThrow: false })?.loaderData as
+    Catalog | undefined;
+  return data?.store;
 }
 
 /** Configuração de entrega vinda do banco (carregada com o catálogo). */

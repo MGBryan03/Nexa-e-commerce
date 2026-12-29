@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { Clock, MapPin, MessageCircle, Phone } from "lucide-react";
+import { STORE_CONTACT, STORE_NAME, STORE_TAGLINE, formatWhatsappDisplay } from "@/config/store";
+import { Clock, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 import { Logo } from "./Logo";
 
 export function Footer() {
@@ -9,24 +10,35 @@ export function Footer() {
         <div className="space-y-4">
           <Logo className="h-10" />
           <p className="text-sm text-ink-foreground/70">
-            Mercado Matos — suas compras de forma rápida e prática, com o preço justo do bairro.
+            {STORE_NAME} — {STORE_TAGLINE}
           </p>
         </div>
 
         <div className="space-y-3 text-sm">
           <h3 className="text-base font-semibold">Atendimento</h3>
           <p className="flex items-center gap-2 text-ink-foreground/75">
-            <MessageCircle className="size-4 text-primary" /> WhatsApp: (11) 9 7171-4178
+            <MessageCircle className="size-4 text-primary" /> WhatsApp: {formatWhatsappDisplay()}
           </p>
-          <p className="flex items-center gap-2 text-ink-foreground/75">
-            <Phone className="size-4 text-primary" /> Telefone: (11){"\u00a0"} 4554-3386
-          </p>
-          <p className="flex items-center gap-2 text-ink-foreground/75">
-            <Clock className="size-4 text-primary" /> Seg a Sáb 6h–20h · Dom 7h–15h
-          </p>
-          <p className="flex items-center gap-2 text-ink-foreground/75">
-            <MapPin className="size-4 text-primary" /> Nossas lojas
-          </p>
+          {STORE_CONTACT.phone && (
+            <p className="flex items-center gap-2 text-ink-foreground/75">
+              <Phone className="size-4 text-primary" /> Telefone: {STORE_CONTACT.phone}
+            </p>
+          )}
+          {STORE_CONTACT.email && (
+            <p className="flex items-center gap-2 text-ink-foreground/75">
+              <Mail className="size-4 text-primary" /> {STORE_CONTACT.email}
+            </p>
+          )}
+          {STORE_CONTACT.hours && (
+            <p className="flex items-center gap-2 text-ink-foreground/75">
+              <Clock className="size-4 text-primary" /> {STORE_CONTACT.hours}
+            </p>
+          )}
+          {STORE_CONTACT.address && (
+            <p className="flex items-center gap-2 text-ink-foreground/75">
+              <MapPin className="size-4 text-primary" /> {STORE_CONTACT.address}
+            </p>
+          )}
         </div>
 
         <div className="space-y-3 text-sm">
@@ -79,7 +91,7 @@ export function Footer() {
 
       <div className="border-t border-ink-foreground/10">
         <p className="mx-auto max-w-7xl px-4 py-5 text-center text-xs text-ink-foreground/60">
-          © Mercado Matos — Todos os direitos reservados.
+          © {STORE_NAME} — Todos os direitos reservados.
         </p>
       </div>
     </footer>

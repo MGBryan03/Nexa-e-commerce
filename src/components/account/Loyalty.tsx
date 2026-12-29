@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { STORE_NAME } from "@/config/store";
 import { Loading } from "@/components/Loading";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -29,7 +30,7 @@ export function Loyalty({ userId }: { userId: string }) {
   return (
     <section className="rounded-2xl border border-border bg-card p-6">
       <h2 className="flex items-center gap-2 font-bold text-foreground">
-        <Gift className="size-5 text-primary" /> Pontos Mercado Matos
+        <Gift className="size-5 text-primary" /> Pontos {STORE_NAME}
       </h2>
       <p className="mt-1 rounded-md bg-accent px-3 py-2 text-xs text-accent-foreground">
         Os pontos de cada pedido aparecem como "aguardando" e são creditados automaticamente quando

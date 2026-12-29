@@ -2,7 +2,7 @@ export type Ingredient = {
   name: string;
   amount: number;
   unit: string;
-  /** ID do produto do catálogo. Ausente = sem correspondência no Mercado Matos. */
+  /** ID do produto do catálogo. Ausente = sem correspondência no loja. */
   productId?: string;
   /** Quanto de `unit` vem em 1 unidade vendida do produto (ex.: óleo 900 ml). */
   packAmount?: number;

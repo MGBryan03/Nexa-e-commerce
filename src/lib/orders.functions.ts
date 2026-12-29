@@ -24,10 +24,20 @@ const placeOrderSchema = z.object({
   notes: z.string().trim().max(500).default(""),
   items: z
     .array(
-      z.object({
-        productId: z.string().min(1).max(80),
-        quantity: z.number().int().min(1).max(999),
-      }),
+      z
+        .object({
+          productId: z.string().min(1).max(80),
+          quantity: z.number().int().min(1).max(999),
+          /**
+           * Fase 17 (opcionais): variação escolhida e, em produto por peso,
+           * as gramas estimadas POR unidade/pacote (`quantity` = nº de
+           * pacotes). Preço, estoque e snapshot são resolvidos no banco
+           * (`place_order`); o navegador nunca informa preço.
+           */
+          variantId: z.string().min(1).max(80).optional(),
+          estimatedGrams: z.number().int().min(1).max(1_000_000).optional(),
+        })
+        .strip(),
     )
     .min(1)
     .max(200),
@@ -62,7 +72,12 @@ export type PlaceOrderResult =
         | "closed_day"
         | "duplicate_booking"
         | "below_minimum";
-      problems?: { product_id: string; reason: string; available?: number }[];
+      problems?: {
+        product_id: string;
+        variant_id?: string;
+        reason: string;
+        available?: number;
+      }[];
     };
 
 /** Registra o pedido: o servidor recalcula preços, estoque, frete e capacidade da faixa. */
@@ -90,7 +105,12 @@ export const placeOrder = createServerFn({ method: "POST" })
       _delivery_slot: data.deliverySlot,
       _payment_method: data.paymentMethod as string,
       _notes: data.notes,
-      _items: data.items.map((i) => ({ product_id: i.productId, quantity: i.quantity })),
+      _items: data.items.map((i) => ({
+        product_id: i.productId,
+        quantity: i.quantity,
+        ...(i.variantId ? { variant_id: i.variantId } : {}),
+        ...(i.estimatedGrams != null ? { estimated_grams: i.estimatedGrams } : {}),
+      })),
     });
     if (error || !res) {
       console.error("place_order failed", error?.code, error?.message);

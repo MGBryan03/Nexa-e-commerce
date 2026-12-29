@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { STORE_NAME } from "@/config/store";
 import { ProductImage } from "@/components/ProductImage";
 import { PantrySkeleton } from "@/components/Skeletons";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -29,12 +30,12 @@ export const Route = createFileRoute("/minha-despensa")({
   head: () => ({
     meta: [
       { name: "robots", content: "noindex, nofollow" },
-      { title: "Minha Despensa | Mercado Matos" },
+      { title: `Minha Despensa | ${STORE_NAME}` },
       {
         name: "description",
-        content: "Seus produtos de sempre e a recompra dos pedidos anteriores no Mercado Matos.",
+        content: `Seus produtos de sempre e a recompra dos pedidos anteriores na loja ${STORE_NAME}.`,
       },
-      { property: "og:title", content: "Minha Despensa | Mercado Matos" },
+      { property: "og:title", content: `Minha Despensa | ${STORE_NAME}` },
       {
         property: "og:description",
         content: "Seus produtos de sempre, prontos para comprar de novo.",

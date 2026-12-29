@@ -66,11 +66,17 @@ export function CartNotices() {
             <AlertTriangle className="size-4 text-primary" /> Esgotado — não entra no pedido
           </p>
           <ul className="mt-1 space-y-1">
-            {unavailable.map(({ product }) => (
-              <li key={product.id} className="flex items-center justify-between gap-2">
-                <span className="truncate text-muted-foreground">{product.name}</span>
+            {unavailable.map(({ product, variant, variantId, saleMode }) => (
+              <li
+                key={`${product.id}-${variantId ?? ""}-${saleMode}`}
+                className="flex items-center justify-between gap-2"
+              >
+                <span className="truncate text-muted-foreground">
+                  {product.name}
+                  {variant ? ` · ${variant.name}` : ""}
+                </span>
                 <button
-                  onClick={() => remove(product.id)}
+                  onClick={() => remove(product.id, variantId, saleMode)}
                   className="flex shrink-0 items-center gap-1 text-xs font-semibold text-primary hover:underline"
                 >
                   <Trash2 className="size-3.5" /> Remover

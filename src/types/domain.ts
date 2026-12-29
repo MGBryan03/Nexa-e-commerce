@@ -5,7 +5,14 @@
  */
 import type { Tables } from "@/integrations/supabase/types";
 
-export type { Product, Category, DietKey } from "@/data/products";
+export type {
+  Product,
+  Category,
+  DietKey,
+  ProductVariant,
+  SaleMode,
+  StoreBranding,
+} from "@/data/products";
 export type { CartItem } from "@/lib/cart";
 export type { Address, AddressInput, Profile } from "@/lib/account";
 export type { Order, OrderItem } from "@/lib/orders";
@@ -17,6 +24,8 @@ export type { LoyaltyTx as LoyaltyTransaction } from "@/lib/loyalty";
 export type Customer = Tables<"profiles">;
 
 export type ProductRow = Tables<"products">;
+export type ProductVariantRow = Tables<"product_variants">;
+export type StoreRow = Tables<"stores">;
 export type CategoryRow = Tables<"categories">;
 export type AddressRow = Tables<"addresses">;
 export type SubscriptionRow = Tables<"subscriptions">;

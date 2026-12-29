@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { STORE_NAME, STORE_TAGLINE, formatWhatsappDisplay } from "@/config/store";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -39,8 +40,8 @@ export function Header({
     <header className="sticky top-0 z-50">
       <div className="bg-ink text-ink-foreground">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-1.5 text-xs">
-          <p className="truncate">Compre online no Mercado Matos — entrega rápida na sua casa.</p>
-          <p className="hidden sm:block">Atendimento: (11) 9 7171-4178</p>
+          <p className="truncate">{STORE_TAGLINE}</p>
+          <p className="hidden sm:block">Atendimento: {formatWhatsappDisplay()}</p>
         </div>
       </div>
 
@@ -60,7 +61,7 @@ export function Header({
           <SearchBox
             value={query ?? ""}
             onChange={(v) => onQueryChange?.(v)}
-            placeholder="Buscar produtos no Mercado Matos"
+            placeholder={`Buscar produtos — ${STORE_NAME}`}
             className="hidden flex-1 md:block"
             inputClassName="h-11 border border-transparent focus:border-ink"
           />

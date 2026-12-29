@@ -9,10 +9,30 @@ import { RecurrenceButton } from "./RecurrenceDialog";
 import { dietFilters, formatBRL, isAvailable, type Product } from "@/data/products";
 import { useCart } from "@/lib/cart";
 import { useCatalog } from "@/lib/catalog";
+import {
+  estimatedGrams,
+  formatGrams,
+  getSaleMode,
+  getSubcategory,
+  getVariants,
+  getWeightConfig,
+  minWeightQty,
+  weightLineTotal,
+} from "@/lib/product-sale";
 
 export function ProductCard({ product }: { product: Product }) {
   const { add, setDrawerOpen, items, setQty } = useCart();
-  const inCart = items.find((i) => i.product.id === product.id)?.qty ?? 0;
+  const saleMode = getSaleMode(product);
+  const variants = getVariants(product);
+  const hasVariants = variants.length > 0;
+  const weightCfg = saleMode === "weight" ? getWeightConfig(product) : null;
+  // Linha "do card": sem variação escolhida (com variação, a escolha é na página).
+  const cartLine = items.find(
+    (i) => i.product.id === product.id && !i.variantId && i.saleMode === saleMode,
+  );
+  const inCart = cartLine?.qty ?? 0;
+  const variantLines = items.filter((i) => i.product.id === product.id && i.variantId);
+  const subcategory = getSubcategory(product);
   const [showMore, setShowMore] = useState(false);
   const [added, setAdded] = useState(0);
   useEffect(() => {
@@ -34,13 +54,40 @@ export function ProductCard({ product }: { product: Product }) {
           -{discount}%
         </span>
       )}
-      <ProductImage product={product} />
+      {product.slug ? (
+        <Link
+          to="/produto/$slug"
+          params={{ slug: product.slug }}
+          aria-label={`Ver ${product.name}`}
+        >
+          <ProductImage product={product} />
+        </Link>
+      ) : (
+        <ProductImage product={product} />
+      )}
       <p className="mt-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
         {product.brand}
       </p>
       <h3 className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug text-foreground">
-        {product.slug ? <Link to="/produto/$slug" params={{ slug: product.slug }} className="hover:text-primary">{product.name}</Link> : product.name}
+        {product.slug ? (
+          <Link to="/produto/$slug" params={{ slug: product.slug }} className="hover:text-primary">
+            {product.name}
+          </Link>
+        ) : (
+          product.name
+        )}
       </h3>
+      {(subcategory || hasVariants || weightCfg) && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {[
+            subcategory,
+            hasVariants ? `${variants.length} opções` : null,
+            weightCfg ? "Venda por peso" : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
       {dietFilters.some((f) => product[f.key] === true) && (
         <div className="mt-1.5 flex flex-wrap gap-1">
           {dietFilters
@@ -61,27 +108,70 @@ export function ProductCard({ product }: { product: Product }) {
             {formatBRL(product.oldPrice)}
           </p>
         )}
-        <p className="text-lg font-bold text-primary">
-          {formatBRL(product.price)}
-          <span className="ml-1 text-xs font-normal text-muted-foreground">/{product.unit}</span>
-        </p>
-        {available && inCart > 0 ? (
+        {weightCfg ? (
+          <>
+            <p className="text-lg font-bold text-primary">
+              {formatBRL(weightCfg.pricePerKg)}
+              <span className="ml-1 text-xs font-normal text-muted-foreground">/kg</span>
+            </p>
+            <p className="text-xs text-muted-foreground">
+              a partir de {formatGrams(weightCfg.minGrams)} ≈{" "}
+              {formatBRL(weightLineTotal(minWeightQty(weightCfg), weightCfg))} (peso estimado)
+            </p>
+          </>
+        ) : (
+          <p className="text-lg font-bold text-primary">
+            {hasVariants && (
+              <span className="mr-1 text-xs font-normal text-muted-foreground">a partir de</span>
+            )}
+            {formatBRL(
+              hasVariants
+                ? Math.min(...variants.map((v) => v.price ?? product.price))
+                : product.price,
+            )}
+            <span className="ml-1 text-xs font-normal text-muted-foreground">/{product.unit}</span>
+          </p>
+        )}
+        {available && hasVariants && product.slug ? (
+          <Link
+            to="/produto/$slug"
+            params={{ slug: product.slug }}
+            className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-dark"
+          >
+            Escolher opção
+            {variantLines.length > 0 && (
+              <span className="text-xs font-normal opacity-90">
+                ({variantLines.reduce((sum, i) => sum + i.qty, 0)} no carrinho)
+              </span>
+            )}
+          </Link>
+        ) : available && inCart > 0 ? (
           <div className="mt-2 grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] items-center rounded-lg border border-primary">
             <button
               type="button"
-              onClick={() => setQty(product.id, inCart - 1)}
-              aria-label={`Diminuir ${product.name}`}
+              onClick={() => setQty(product.id, inCart - 1, undefined, saleMode)}
+              aria-label={
+                weightCfg
+                  ? `Diminuir ${formatGrams(weightCfg.stepGrams)} de ${product.name}`
+                  : `Diminuir ${product.name}`
+              }
               className="flex size-11 items-center justify-center rounded-l-lg text-primary hover:bg-accent"
             >
               <Minus className="size-4" />
             </button>
             <span className="text-center text-sm font-bold text-foreground" aria-live="polite">
-              {inCart} no carrinho
+              {weightCfg
+                ? `≈${formatGrams(estimatedGrams(inCart, weightCfg))} no carrinho`
+                : `${inCart} no carrinho`}
             </span>
             <button
               type="button"
-              onClick={() => add(product)}
-              aria-label={`Aumentar ${product.name}`}
+              onClick={() => add(product, { saleMode })}
+              aria-label={
+                weightCfg
+                  ? `Adicionar ${formatGrams(weightCfg.stepGrams)} de ${product.name}`
+                  : `Aumentar ${product.name}`
+              }
               className="flex size-11 items-center justify-center rounded-r-lg text-primary hover:bg-accent"
             >
               <Plus className="size-4" />
@@ -90,13 +180,17 @@ export function ProductCard({ product }: { product: Product }) {
         ) : (
           <button
             onClick={() => {
-              add(product);
+              add(product, { saleMode });
               setAdded((n) => n + 1);
               setDrawerOpen(true);
             }}
             disabled={!available}
             aria-label={
-              available ? `Adicionar ${product.name} ao carrinho` : `${product.name} esgotado`
+              available
+                ? weightCfg
+                  ? `Adicionar ${formatGrams(weightCfg.minGrams)} de ${product.name} ao carrinho`
+                  : `Adicionar ${product.name} ao carrinho`
+                : `${product.name} esgotado`
             }
             className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary-dark active:scale-95 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:active:scale-100"
           >
@@ -107,7 +201,8 @@ export function ProductCard({ product }: { product: Product }) {
                 </span>
               ) : (
                 <>
-                  <Plus className="size-4" /> Adicionar
+                  <Plus className="size-4" />{" "}
+                  {weightCfg ? `Adicionar ${formatGrams(weightCfg.minGrams)}` : "Adicionar"}
                 </>
               )
             ) : (

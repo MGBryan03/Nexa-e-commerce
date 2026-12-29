@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { STORE_NAME } from "@/config/store";
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Clock, ShieldCheck, Truck, Wallet } from "lucide-react";
@@ -17,17 +18,15 @@ import { SectionBoundary } from "@/components/SectionBoundary";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Mercado Matos | Compre online com entrega rápida" },
+      { title: `${STORE_NAME} | Compre online com entrega rápida` },
       {
         name: "description",
-        content:
-          "Compre online no Mercado Matos: hortifruti, açougue, padaria, bebidas e mercearia com ofertas especiais e entrega rápida.",
+        content: `Compre online na loja ${STORE_NAME}: hortifruti, açougue, padaria, bebidas e mercearia com ofertas especiais e entrega rápida.`,
       },
-      { property: "og:title", content: "Mercado Matos | Compre online com entrega rápida" },
+      { property: "og:title", content: `${STORE_NAME} | Compre online com entrega rápida` },
       {
         property: "og:description",
-        content:
-          "Encontre tudo o que você precisa no Mercado Matos. Suas compras de forma rápida e prática.",
+        content: `Encontre tudo o que você precisa na loja ${STORE_NAME}. Suas compras de forma rápida e prática.`,
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -113,7 +112,7 @@ function Index() {
             <section className="relative overflow-hidden bg-ink">
               <img
                 src={hero}
-                alt="Cliente fazendo compras no Mercado Matos"
+                alt={`Cliente fazendo compras na loja ${STORE_NAME}`}
                 width={1600}
                 height={912}
                 className="absolute inset-0 size-full object-cover opacity-60"
@@ -121,10 +120,10 @@ function Index() {
               <div className="relative mx-auto max-w-7xl px-4 py-10 sm:py-24">
                 <div className="max-w-xl rounded-2xl bg-ink/80 p-5 sm:p-7 backdrop-blur-sm">
                   <span className="inline-block rounded-full bg-primary px-3 py-1 text-xs font-bold uppercase tracking-wide text-primary-foreground">
-                    Ofertas especiais do Mercado Matos
+                    Ofertas especiais da loja {STORE_NAME}
                   </span>
                   <h1 className="mt-4 text-3xl font-extrabold leading-tight text-ink-foreground sm:text-5xl">
-                    Compre online no Mercado Matos
+                    Compre online na loja {STORE_NAME}
                   </h1>
                   <p className="mt-3 text-base text-ink-foreground/80">
                     Suas compras de forma rápida e prática. Encontre tudo o que você precisa e
@@ -233,7 +232,9 @@ function Index() {
             <section id="ofertas" className="scroll-mt-40 bg-accent/60 py-10">
               <div className="mx-auto max-w-7xl px-4">
                 <h2 className="text-xl font-bold text-primary">Ofertas do dia</h2>
-                <p className="text-sm text-muted-foreground">Preços especiais do Mercado Matos</p>
+                <p className="text-sm text-muted-foreground">
+                  Preços especiais da loja {STORE_NAME}
+                </p>
                 {!ready ? (
                   <div className="mt-5">
                     <ProductGridSkeleton />

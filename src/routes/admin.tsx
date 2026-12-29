@@ -1,4 +1,8 @@
 import { ProductCSVPanel } from "@/components/ProductCSVPanel";
+import { STORE_BRANDING_FIELDS, STORE_COLORS, STORE_LOGO_URL, STORE_NAME } from "@/config/store";
+import { Logo } from "@/components/Logo";
+import { useStoreBranding } from "@/lib/catalog";
+import { formatVariantsText, parseVariantsText } from "@/lib/product-sale";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,6 +22,7 @@ import {
   saveProduct,
   updateAdminOrder,
   type ProductInput,
+  type VariantInput,
 } from "@/lib/admin.functions";
 import {
   LOW_STOCK_LIMIT,
@@ -31,13 +36,13 @@ export const Route = createFileRoute("/admin")({
   head: () => ({
     meta: [
       { name: "robots", content: "noindex, nofollow" },
-      { title: "Painel administrativo | Mercado Matos" },
+      { title: `Painel administrativo | ${STORE_NAME}` },
       {
         name: "description",
-        content: "Área restrita para a operação do Mercado Matos: vendas, produtos e pedidos.",
+        content: `Área restrita para a operação da loja ${STORE_NAME}: vendas, produtos e pedidos.`,
       },
-      { property: "og:title", content: "Painel administrativo | Mercado Matos" },
-      { property: "og:description", content: "Área restrita da operação do Mercado Matos." },
+      { property: "og:title", content: `Painel administrativo | ${STORE_NAME}` },
+      { property: "og:description", content: `Área restrita da operação da loja ${STORE_NAME}.` },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex" },
@@ -61,7 +66,7 @@ function AdminPage() {
     queryFn: () => check(),
     enabled: !!user,
   });
-  const [tab, setTab] = useState<"dash" | "products" | "orders">("dash");
+  const [tab, setTab] = useState<"dash" | "products" | "orders" | "brand">("dash");
 
   let body;
   if (loading || (user && role.isLoading))
@@ -76,7 +81,7 @@ function AdminPage() {
       </p>
     );
   else if (!role.data?.isAdmin)
-    body = <p className="py-20 text-center">Esta área é restrita à equipe do Mercado Matos.</p>;
+    body = <p className="py-20 text-center">Esta área é restrita à equipe da loja {STORE_NAME}.</p>;
   else
     body = (
       <>
@@ -86,6 +91,7 @@ function AdminPage() {
               ["dash", "Visão geral"],
               ["products", "Produtos"],
               ["orders", "Pedidos"],
+              ["brand", "Marca"],
             ] as const
           ).map(([k, l]) => (
             <button
@@ -102,6 +108,7 @@ function AdminPage() {
         {tab === "dash" && <Dashboard />}
         {tab === "products" && <Products />}
         {tab === "orders" && <Orders />}
+        {tab === "brand" && <Branding />}
       </>
     );
 
@@ -112,6 +119,106 @@ function AdminPage() {
         <h1 className="mb-6 text-2xl font-bold">Painel administrativo</h1>
         {body}
       </main>
+    </div>
+  );
+}
+
+/**
+ * Marca da loja (white-label): somente leitura nesta tela. A configuração
+ * de build vem das variáveis VITE_STORE_* (src/config/store.ts); quando a
+ * loja existe no banco (tabela stores), os dados dela aparecem abaixo.
+ * Trocar a marca = ajustar as variáveis e reconstruir/republicar.
+ */
+function Branding() {
+  const store = useStoreBranding();
+  return (
+    <div className="space-y-4">
+      <div className={card}>
+        <h2 className="mb-1 font-semibold">Marca atual da vitrine</h2>
+        <p className="mb-4 text-sm text-muted-foreground">
+          Configuração somente leitura: os valores vêm das variáveis de ambiente{" "}
+          <code>VITE_STORE_*</code> do deploy (padrão Nexxa). Para trocar nome, logo, cores ou
+          contato de uma loja, ajuste as variáveis e reconstrua/republique — nenhum código muda.
+        </p>
+        <div className="mb-4 flex items-center gap-4 rounded-lg bg-primary p-4 text-primary-foreground">
+          <Logo className="h-10" />
+          <div className="flex gap-2" aria-label="Cores da marca">
+            {[STORE_COLORS.primary, STORE_COLORS.primaryDark, STORE_COLORS.ink].map((c) => (
+              <span
+                key={c}
+                title={c}
+                className="size-8 rounded-md border border-white/40"
+                style={{ background: c }}
+              />
+            ))}
+          </div>
+          <span className="text-sm">{STORE_LOGO_URL ? "Logo por URL" : "Logo textual"}</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted text-left">
+              <tr>
+                <th className="p-2">Campo</th>
+                <th className="p-2">Valor atual</th>
+                <th className="p-2">Variável</th>
+              </tr>
+            </thead>
+            <tbody>
+              {STORE_BRANDING_FIELDS.map((f) => (
+                <tr key={f.env} className="border-t border-border">
+                  <td className="p-2">{f.label}</td>
+                  <td className="p-2">
+                    {f.value || <span className="text-muted-foreground">(vazio)</span>}
+                  </td>
+                  <td className="p-2">
+                    <code className="text-xs">{f.env}</code>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className={card}>
+        <h2 className="mb-1 font-semibold">Loja no banco (tenant)</h2>
+        {store ? (
+          <dl className="grid gap-1 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-muted-foreground">Nome</dt>
+              <dd>{store.name}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Slug</dt>
+              <dd>{store.slug}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Logo</dt>
+              <dd>{store.logoUrl ?? "(textual)"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Cor principal</dt>
+              <dd>{store.primaryColor ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">WhatsApp</dt>
+              <dd>{store.contactWhatsapp ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">E-mail</dt>
+              <dd>{store.contactEmail ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Endereço</dt>
+              <dd>{store.address ?? "—"}</dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Nenhuma loja retornada pelo catálogo ainda (antes da migration da Fase 17 a vitrine usa
+            só a configuração de build acima).
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -191,6 +298,17 @@ const EMPTY: ProductInput = {
   stock: null,
   active: true,
   featured: false,
+  subcategory: null,
+  category_name: null,
+  weight_value: null,
+  weight_unit: null,
+  volume_value: null,
+  volume_unit: null,
+  sale_mode: "unit",
+  price_per_kg: null,
+  min_increment_grams: null,
+  default_grams: null,
+  weight_tolerance_percent: 0,
 };
 
 function Products() {
@@ -199,7 +317,19 @@ function Products() {
   const list = useServerFn(listAdminProducts);
   const { data, isLoading } = useQuery({ queryKey: ["admin", "products"], queryFn: () => list() });
   const [q, setQ] = useState("");
-  const [edit, setEdit] = useState<{ p: ProductInput; isNew: boolean } | null>(null);
+  const [edit, setEdit] = useState<{
+    p: ProductInput;
+    isNew: boolean;
+    variantsText: string;
+    duplicatedFrom?: string | undefined;
+  } | null>(null);
+  const [bulkCategory, setBulkCategory] = useState("");
+  const [bulkSubcategory, setBulkSubcategory] = useState("");
+  const [bulkFeatured, setBulkFeatured] = useState("");
+  const [bulkPricePct, setBulkPricePct] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMsg, setBulkMsg] = useState<string | null>(null);
+  const saveOne = useServerFn(saveProduct);
   const [catEdit, setCatEdit] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
   const [department, setDepartment] = useState("");
@@ -207,15 +337,97 @@ function Products() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const bulk = useServerFn(bulkProductStatus);
-  const bulkMutation = useMutation({ mutationFn: (status: "active" | "inactive" | "archived") => bulk({ data: { ids: selected, status } }), onSuccess: () => { setSelected([]); void qc.invalidateQueries({ queryKey: ["admin"] }); void router.invalidate(); } });
+  const bulkMutation = useMutation({
+    mutationFn: (status: "active" | "inactive" | "archived") =>
+      bulk({ data: { ids: selected, status } }),
+    onSuccess: () => {
+      setSelected([]);
+      void qc.invalidateQueries({ queryKey: ["admin"] });
+      void router.invalidate();
+    },
+  });
   if (isLoading || !data) return <Loading label="Carregando produtos..." />;
   const term = q.trim().toLowerCase();
   const rows = data.products.filter(
-    (p) => (!term || `${p.name} ${p.brand} ${p.id} ${p.sku ?? ""} ${p.ean ?? ""}`.toLowerCase().includes(term)) && (!department || p.category_slug === department) && (!status || p.status === status),
+    (p) =>
+      (!term ||
+        `${p.name} ${p.brand} ${p.id} ${p.sku ?? ""} ${p.ean ?? ""}`
+          .toLowerCase()
+          .includes(term)) &&
+      (!department || p.category_slug === department) &&
+      (!status || p.status === status),
   );
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["admin"] });
     void router.invalidate();
+  };
+  const allVariants = data.variants ?? [];
+  const variantsOf = (productId: string) => allVariants.filter((v) => v.product_id === productId);
+  const variantsTextOf = (productId: string, stripSku = false) =>
+    formatVariantsText(
+      variantsOf(productId).map((v) => ({
+        id: v.id,
+        name: v.name,
+        price: Number(v.price),
+        stock: v.stock,
+        ...(stripSku || !v.sku ? {} : { sku: v.sku }),
+      })),
+    );
+  // Edição em massa além do status, com a função existente (saveProduct por
+  // produto, em sequência): categoria, subcategoria, destaque e preço %.
+  const applyBulkEdit = async () => {
+    const pct = bulkPricePct.trim() ? Number(bulkPricePct.replace(",", ".")) : null;
+    if (pct != null && (!Number.isFinite(pct) || pct < -90 || pct > 200)) {
+      setBulkMsg("Ajuste de preço deve ficar entre -90% e +200%.");
+      return;
+    }
+    if (!bulkCategory && !bulkSubcategory.trim() && !bulkFeatured && pct == null) {
+      setBulkMsg("Escolha ao menos um campo para aplicar na seleção.");
+      return;
+    }
+    setBulkBusy(true);
+    setBulkMsg(null);
+    let ok = 0;
+    const failed: string[] = [];
+    for (const row of data.products.filter((r) => selected.includes(r.id))) {
+      const price =
+        pct == null
+          ? Number(row.price)
+          : Math.round(Number(row.price) * (1 + pct / 100) * 100) / 100;
+      const oldPrice = row.old_price == null ? null : Number(row.old_price);
+      try {
+        await saveOne({
+          data: {
+            product: {
+              ...row,
+              price,
+              old_price: oldPrice != null && oldPrice > price ? oldPrice : null,
+              ...(bulkCategory
+                ? {
+                    category_slug: bulkCategory,
+                    category_name:
+                      data.categories.find((c) => c.slug === bulkCategory)?.name ?? null,
+                  }
+                : {}),
+              ...(bulkSubcategory.trim() ? { subcategory: bulkSubcategory.trim() } : {}),
+              ...(bulkFeatured ? { featured: bulkFeatured === "yes" } : {}),
+            } as ProductInput,
+            isNew: false,
+          },
+        });
+        ok++;
+      } catch {
+        failed.push(row.name);
+      }
+    }
+    setBulkBusy(false);
+    setBulkMsg(
+      failed.length
+        ? `${ok} produto(s) atualizado(s); falhou em: ${failed.join(", ")}.`
+        : `${ok} produto(s) atualizado(s) em massa.`,
+    );
+    if (!failed.length) setSelected([]);
+    refresh();
   };
 
   return (
@@ -225,13 +437,20 @@ function Products() {
           className={`${input} max-w-xs`}
           placeholder="Buscar produto..."
           value={q}
-          onChange={(e) => { setQ(e.target.value); setPage(0); }}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPage(0);
+          }}
           aria-label="Buscar produto"
         />
         <button
           className={btn}
           onClick={() =>
-            setEdit({ p: { ...EMPTY, category_slug: data.categories[0]?.slug ?? "" }, isNew: true })
+            setEdit({
+              p: { ...EMPTY, category_slug: data.categories[0]?.slug ?? "" },
+              isNew: true,
+              variantsText: "",
+            })
           }
         >
           Novo produto
@@ -241,19 +460,140 @@ function Products() {
         </button>
       </div>
       <div className="flex flex-wrap gap-2">
-        <label className="text-sm">Departamento<select className={input} value={department} onChange={(e) => { setDepartment(e.target.value); setPage(0); }}><option value="">Todos</option>{data.categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}</select></label>
-        <label className="text-sm">Situação<select className={input} value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }}><option value="">Todas</option><option value="active">Ativos</option><option value="inactive">Inativos</option><option value="archived">Arquivados</option></select></label>
-        <button type="button" className={btn2} onClick={() => setCsvOpen((v) => !v)}>Importar / exportar CSV</button>
+        <label className="text-sm">
+          Departamento
+          <select
+            className={input}
+            value={department}
+            onChange={(e) => {
+              setDepartment(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="">Todos</option>
+            {data.categories.map((c) => (
+              <option key={c.slug} value={c.slug}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm">
+          Situação
+          <select
+            className={input}
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="">Todas</option>
+            <option value="active">Ativos</option>
+            <option value="inactive">Inativos</option>
+            <option value="archived">Arquivados</option>
+          </select>
+        </label>
+        <button type="button" className={btn2} onClick={() => setCsvOpen((v) => !v)}>
+          Importar / exportar CSV
+        </button>
       </div>
       {csvOpen && <ProductCSVPanel products={data.products} onSaved={refresh} />}
-      {selected.length > 0 && <div className="flex flex-wrap items-center gap-2"><span className="text-sm">{selected.length} selecionados</span>{(["active", "inactive", "archived"] as const).map((s) => <button key={s} className={btn2} disabled={bulkMutation.isPending} onClick={() => bulkMutation.mutate(s)}>{s === "active" ? "Ativar seleção" : s === "inactive" ? "Desativar seleção" : "Arquivar seleção"}</button>)}</div>}
-      {bulkMutation.error && <p role="alert" className="text-sm text-destructive">{bulkMutation.error.message}</p>}
+      {selected.length > 0 && (
+        <div className={`${card} space-y-3`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold">{selected.length} selecionados</span>
+            {(["active", "inactive", "archived"] as const).map((s) => (
+              <button
+                key={s}
+                className={btn2}
+                disabled={bulkMutation.isPending || bulkBusy}
+                onClick={() => bulkMutation.mutate(s)}
+              >
+                {s === "active"
+                  ? "Ativar seleção"
+                  : s === "inactive"
+                    ? "Desativar seleção"
+                    : "Arquivar seleção"}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-sm">
+              Categoria
+              <select
+                className={input}
+                value={bulkCategory}
+                onChange={(e) => setBulkCategory(e.target.value)}
+              >
+                <option value="">Não alterar</option>
+                {data.categories.map((c) => (
+                  <option key={c.slug} value={c.slug}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm">
+              Subcategoria
+              <input
+                className={input}
+                value={bulkSubcategory}
+                onChange={(e) => setBulkSubcategory(e.target.value)}
+                placeholder="Não alterar"
+              />
+            </label>
+            <label className="text-sm">
+              Destaque
+              <select
+                className={input}
+                value={bulkFeatured}
+                onChange={(e) => setBulkFeatured(e.target.value)}
+              >
+                <option value="">Não alterar</option>
+                <option value="yes">Destacar</option>
+                <option value="no">Remover destaque</option>
+              </select>
+            </label>
+            <label className="text-sm">
+              Ajuste de preço (%)
+              <input
+                className={`${input} w-28`}
+                inputMode="decimal"
+                value={bulkPricePct}
+                onChange={(e) => setBulkPricePct(e.target.value)}
+                placeholder="Ex.: 5 ou -10"
+              />
+            </label>
+            <button
+              type="button"
+              className={btn}
+              disabled={bulkBusy}
+              onClick={() => void applyBulkEdit()}
+            >
+              {bulkBusy ? "Aplicando..." : "Aplicar na seleção"}
+            </button>
+          </div>
+          {bulkMsg && (
+            <p role="status" className="text-sm">
+              {bulkMsg}
+            </p>
+          )}
+        </div>
+      )}
+      {bulkMutation.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {bulkMutation.error.message}
+        </p>
+      )}
       {catEdit && <Categories cats={data.categories} onSaved={refresh} />}
       {edit && (
         <ProductForm
           key={edit.p.id || "new"}
           initial={edit.p}
           isNew={edit.isNew}
+          initialVariantsText={edit.variantsText}
+          duplicatedFrom={edit.duplicatedFrom}
           cats={data.categories}
           onClose={() => setEdit(null)}
           onSaved={() => {
@@ -275,51 +615,118 @@ function Products() {
             </tr>
           </thead>
           <tbody>
-            {rows.slice(Math.min(page, Math.max(0, Math.ceil(rows.length / 25) - 1)) * 25, (Math.min(page, Math.max(0, Math.ceil(rows.length / 25) - 1)) + 1) * 25).map((p) => (
-              <tr key={p.id} className="border-t border-border">
-                <td className="p-2">
-                  <label className="inline-flex items-center gap-2"><input type="checkbox" checked={selected.includes(p.id)} onChange={(e) => setSelected((prev) => e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id))} aria-label={`Selecionar ${p.name}`} />{p.name}</label>
-                  <div className="text-xs text-muted-foreground">
-                    {p.brand} · {p.id}
-                  </div>
-                </td>
-                <td className="p-2">
-                  {brl(Number(p.price))}
-                  {p.old_price && (
-                    <div className="text-xs text-muted-foreground line-through">
-                      {brl(Number(p.old_price))}
+            {rows
+              .slice(
+                Math.min(page, Math.max(0, Math.ceil(rows.length / 25) - 1)) * 25,
+                (Math.min(page, Math.max(0, Math.ceil(rows.length / 25) - 1)) + 1) * 25,
+              )
+              .map((p) => (
+                <tr key={p.id} className="border-t border-border">
+                  <td className="p-2">
+                    <label className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(p.id)}
+                        onChange={(e) =>
+                          setSelected((prev) =>
+                            e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id),
+                          )
+                        }
+                        aria-label={`Selecionar ${p.name}`}
+                      />
+                      {p.name}
+                    </label>
+                    <div className="text-xs text-muted-foreground">
+                      {p.brand} · {p.id}
+                      {p.subcategory ? ` · ${p.subcategory}` : ""}
+                      {p.sale_mode === "weight" ? " · venda por peso" : ""}
+                      {variantsOf(p.id).length ? ` · ${variantsOf(p.id).length} variações` : ""}
                     </div>
-                  )}
-                </td>
-                <td className="p-2">{p.stock ?? "—"}</td>
-                <td className="p-2">
-                  {p.status === "archived" ? "Arquivado" : p.active ? "Ativo" : "Inativo"}
-                  {p.featured && " · Destaque"}
-                </td>
-                <td className="p-2">
-                  <button
-                    className={btn2}
-                    onClick={() =>
-                      setEdit({
-                        p: {
-                          ...p,
-                          price: Number(p.price),
-                          old_price: p.old_price == null ? null : Number(p.old_price),
-                        },
-                        isNew: false,
-                      })
-                    }
-                  >
-                    Editar
-                  </button>
-                  <button type="button" className={`${btn2} ml-2`} onClick={() => setEdit({ p: { ...p, id: "", slug: null, sku: null, ean: null, stock: null, active: false, status: "inactive" }, isNew: true })}>Duplicar</button>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="p-2">
+                    {brl(Number(p.price))}
+                    {p.old_price && (
+                      <div className="text-xs text-muted-foreground line-through">
+                        {brl(Number(p.old_price))}
+                      </div>
+                    )}
+                  </td>
+                  <td className="p-2">{p.stock ?? "—"}</td>
+                  <td className="p-2">
+                    {p.status === "archived" ? "Arquivado" : p.active ? "Ativo" : "Inativo"}
+                    {p.featured && " · Destaque"}
+                  </td>
+                  <td className="p-2">
+                    <button
+                      className={btn2}
+                      onClick={() =>
+                        setEdit({
+                          p: {
+                            ...p,
+                            price: Number(p.price),
+                            old_price: p.old_price == null ? null : Number(p.old_price),
+                          },
+                          isNew: false,
+                          variantsText: variantsTextOf(p.id),
+                        })
+                      }
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      className={`${btn2} ml-2`}
+                      onClick={() =>
+                        setEdit({
+                          p: {
+                            ...p,
+                            id: "",
+                            name: `${p.name} (cópia)`,
+                            slug: null,
+                            sku: null,
+                            ean: null,
+                            external_id: null,
+                            stock: null,
+                            active: false,
+                            featured: false,
+                            status: "inactive",
+                            price: Number(p.price),
+                            old_price: p.old_price == null ? null : Number(p.old_price),
+                          },
+                          isNew: true,
+                          variantsText: variantsTextOf(p.id, true),
+                          duplicatedFrom: p.name,
+                        })
+                      }
+                    >
+                      Duplicar
+                    </button>
+                  </td>
+                </tr>
+              ))}
           </tbody>
         </table>
       </div>
-      <div className="flex items-center gap-3 text-sm"><button className={btn2} disabled={page <= 0} onClick={() => setPage((v) => Math.max(0, v - 1))}>Anterior</button><span>Página {Math.min(page + 1, Math.max(1, Math.ceil(rows.length / 25)))} de {Math.max(1, Math.ceil(rows.length / 25))}</span><button className={btn2} disabled={(page + 1) * 25 >= rows.length} onClick={() => setPage((v) => v + 1)}>Próxima</button></div>
+      <div className="flex items-center gap-3 text-sm">
+        <button
+          className={btn2}
+          disabled={page <= 0}
+          onClick={() => setPage((v) => Math.max(0, v - 1))}
+        >
+          Anterior
+        </button>
+        <span>
+          Página {Math.min(page + 1, Math.max(1, Math.ceil(rows.length / 25)))} de{" "}
+          {Math.max(1, Math.ceil(rows.length / 25))}
+        </span>
+        <button
+          className={btn2}
+          disabled={(page + 1) * 25 >= rows.length}
+          onClick={() => setPage((v) => v + 1)}
+        >
+          Próxima
+        </button>
+      </div>
     </div>
   );
 }
@@ -327,20 +734,87 @@ function Products() {
 function ProductForm({
   initial,
   isNew,
+  initialVariantsText,
+  duplicatedFrom,
   cats,
   onClose,
   onSaved,
 }: {
   initial: ProductInput;
   isNew: boolean;
+  initialVariantsText: string;
+  duplicatedFrom?: string | undefined;
   cats: { slug: string; name: string }[];
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [p, setP] = useState({ ...initial, images: initial.images ?? (initial.image_url ? [initial.image_url] : []) });
+  const [p, setP] = useState({
+    ...EMPTY,
+    ...initial,
+    images: initial.images ?? (initial.image_url ? [initial.image_url] : []),
+  });
+  const [variantsText, setVariantsText] = useState(initialVariantsText);
+  const [variantsErr, setVariantsErr] = useState<string | null>(null);
   const save = useServerFn(saveProduct);
   const m = useMutation({
-    mutationFn: () => save({ data: { product: p, isNew } }),
+    mutationFn: () => {
+      const parsed = parseVariantsText(variantsText);
+      if (parsed.errors.length) throw new Error(parsed.errors.join(" "));
+      // ID da variação é único na loja: prefixa com o código do produto
+      // (mantém o ID de quem já tem o prefixo, ex.: ao editar).
+      const variants: VariantInput[] = parsed.variants.map((v) => ({
+        id: v.id.startsWith(`${p.id}-`) || v.id === p.id ? v.id : `${p.id}-${v.id}`.slice(0, 80),
+        product_id: p.id,
+        name: v.name,
+        price: v.price ?? (p.sale_mode === "weight" ? (p.price_per_kg ?? p.price) : p.price),
+        stock: v.stock ?? null,
+        sku: v.sku ?? null,
+        status: "active" as const,
+      }));
+      const product: ProductInput = {
+        ...p,
+        category_name:
+          cats.find((c) => c.slug === p.category_slug)?.name ?? p.category_name ?? null,
+        // Peso/volume: valor e unidade sempre juntos (ou ambos vazios).
+        weight_unit:
+          p.weight_value == null ? null : ((p.weight_unit ?? "g") as ProductInput["weight_unit"]),
+        volume_unit:
+          p.volume_value == null ? null : ((p.volume_unit ?? "ml") as ProductInput["volume_unit"]),
+        price_per_kg: p.sale_mode === "weight" ? (p.price_per_kg ?? null) : null,
+        min_increment_grams: p.sale_mode === "weight" ? (p.min_increment_grams ?? 100) : null,
+        default_grams:
+          p.sale_mode === "weight" ? (p.default_grams ?? p.min_increment_grams ?? 100) : null,
+        weight_tolerance_percent:
+          p.sale_mode === "weight" ? (p.weight_tolerance_percent ?? 0) : null,
+      } as ProductInput;
+      // Antes da migration da Fase 17 as colunas novas não existem: só envia
+      // os campos novos quando algum tem valor (ou o modo é peso).
+      const fase17 = [
+        "category_name",
+        "weight_value",
+        "weight_unit",
+        "volume_value",
+        "volume_unit",
+        "sale_mode",
+        "price_per_kg",
+        "min_increment_grams",
+        "default_grams",
+        "weight_tolerance_percent",
+      ] as const;
+      if (
+        product.sale_mode !== "weight" &&
+        fase17.every((k) => product[k] == null || product[k] === "unit")
+      ) {
+        for (const k of fase17) delete product[k];
+      }
+      // Sem variações digitadas e sem variações anteriores, omite o campo:
+      // o servidor não toca nas variações (e o painel segue salvando antes
+      // da migration que cria a tabela de variações).
+      const sendVariants = variants.length > 0 || initialVariantsText.trim().length > 0;
+      return save({
+        data: { product, isNew, ...(sendVariants ? { variants } : {}) },
+      });
+    },
     onSuccess: onSaved,
   });
   const set = <K extends keyof ProductInput>(k: K, v: ProductInput[K]) =>
@@ -351,7 +825,8 @@ function ProductForm({
   const upload = async (file: File) => {
     setUpErr(null);
     if (p.images.length >= 5) return setUpErr("Máximo de 5 fotos por produto.");
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return setUpErr("Use JPG, PNG ou WebP.");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type))
+      return setUpErr("Use JPG, PNG ou WebP.");
     if (file.size > 5 * 1024 * 1024) return setUpErr("A imagem precisa ter no máximo 5 MB.");
     setUploading(true);
     try {
@@ -365,7 +840,11 @@ function ProductForm({
         .from("product-images")
         .createSignedUrl(path, 60 * 60 * 24 * 365 * 10);
       if (e2 || !data) throw e2;
-      setP((prev) => ({ ...prev, images: [...prev.images, data.signedUrl].slice(0, 5), image_url: prev.images[0] ?? data.signedUrl }));
+      setP((prev) => ({
+        ...prev,
+        images: [...prev.images, data.signedUrl].slice(0, 5),
+        image_url: prev.images[0] ?? data.signedUrl,
+      }));
     } catch {
       setUpErr("Não foi possível enviar a imagem. Tente novamente.");
     } finally {
@@ -384,12 +863,32 @@ function ProductForm({
       className={`${card} grid gap-3 md:grid-cols-3`}
       onSubmit={(e) => {
         e.preventDefault();
+        const parsed = parseVariantsText(variantsText);
+        if (parsed.errors.length) {
+          setVariantsErr(parsed.errors.join(" "));
+          return;
+        }
+        if (p.sale_mode === "weight" && !(p.price_per_kg && p.price_per_kg > 0)) {
+          setVariantsErr("Venda por peso exige o preço por kg.");
+          return;
+        }
         m.mutate();
       }}
     >
       <h2 className="font-semibold md:col-span-3">
-        {isNew ? "Novo produto" : `Editar ${initial.name}`}
+        {duplicatedFrom
+          ? `Duplicar ${duplicatedFrom}`
+          : isNew
+            ? "Novo produto"
+            : `Editar ${initial.name}`}
       </h2>
+      {duplicatedFrom && (
+        <p className="rounded-lg border border-border bg-muted/60 p-3 text-sm text-muted-foreground md:col-span-3">
+          Cópia controlada de <b>{duplicatedFrom}</b>: informe um novo código para salvar. A cópia
+          nasce inativa, sem SKU/EAN, sem estoque e sem destaque; fotos, descrições e variações (sem
+          SKU) são copiadas para revisão antes de ativar.
+        </p>
+      )}
       {field(
         "Código",
         <input
@@ -408,7 +907,7 @@ function ProductForm({
         <input className={input} value={p.brand} onChange={(e) => set("brand", e.target.value)} />,
       )}
       {field(
-        "Departamento",
+        "Categoria (departamento)",
         <select
           className={input}
           value={p.category_slug}
@@ -458,39 +957,300 @@ function ProductForm({
       )}
       <fieldset className="md:col-span-3 space-y-3 rounded-lg border border-border p-3">
         <legend className="px-2 text-sm font-semibold">Fotos ({p.images.length}/5)</legend>
-        <p className="text-xs text-muted-foreground">A primeira é a foto principal, exibida em toda a loja. JPG, PNG ou WebP, até 5 MB cada.</p>
+        <p className="text-xs text-muted-foreground">
+          A primeira é a foto principal, exibida em toda a loja. JPG, PNG ou WebP, até 5 MB cada.
+        </p>
         <div className="flex flex-wrap gap-3">
           {p.images.map((url, i) => (
             <div key={url} className="w-28 space-y-1">
-              <img src={url} alt={`Foto ${i + 1} de ${p.name}`} className="aspect-square w-full rounded-lg border border-border object-contain" />
-              <button type="button" className={`${btn2} w-full`} disabled={i === 0 || uploading} onClick={() => setP((prev) => ({ ...prev, images: [url, ...prev.images.filter((x) => x !== url)], image_url: url }))}>{i === 0 ? "Principal" : "Usar principal"}</button>
-              <button type="button" className={`${btn2} w-full`} disabled={uploading} onClick={() => setP((prev) => { const images = prev.images.filter((x) => x !== url); return { ...prev, images, image_url: images[0] ?? null }; })}>Remover foto {i + 1}</button>
+              <img
+                src={url}
+                alt={`Foto ${i + 1} de ${p.name}`}
+                className="aspect-square w-full rounded-lg border border-border object-contain"
+              />
+              <button
+                type="button"
+                className={`${btn2} w-full`}
+                disabled={i === 0 || uploading}
+                onClick={() =>
+                  setP((prev) => ({
+                    ...prev,
+                    images: [url, ...prev.images.filter((x) => x !== url)],
+                    image_url: url,
+                  }))
+                }
+              >
+                {i === 0 ? "Principal" : "Usar principal"}
+              </button>
+              <button
+                type="button"
+                className={`${btn2} w-full`}
+                disabled={uploading}
+                onClick={() =>
+                  setP((prev) => {
+                    const images = prev.images.filter((x) => x !== url);
+                    return { ...prev, images, image_url: images[0] ?? null };
+                  })
+                }
+              >
+                Remover foto {i + 1}
+              </button>
             </div>
           ))}
         </div>
         <label className={`${btn2} inline-block cursor-pointer`}>
           {uploading ? "Enviando foto..." : "Enviar imagem"}
-          <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={uploading || p.images.length >= 5} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="sr-only"
+            disabled={uploading || p.images.length >= 5}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void upload(f);
+              e.target.value = "";
+            }}
+          />
         </label>
-        {upErr && <p role="alert" className="text-sm text-destructive">{upErr}</p>}
+        {upErr && (
+          <p role="alert" className="text-sm text-destructive">
+            {upErr}
+          </p>
+        )}
       </fieldset>
-      {([
-        ["slug", "URL amigável"], ["sku", "SKU interno"], ["ean", "EAN/GTIN"],
-        ["manufacturer", "Fabricante"], ["subcategory", "Categoria / subcategoria"],
-        ["short_description", "Descrição curta"], ["description", "Descrição completa"],
-        ["net_content", "Peso / volume / tamanho da embalagem"], ["ingredients", "Ingredientes"],
-        ["nutrition", "Informação nutricional"], ["allergens", "Alergênicos"], ["origin", "Origem"],
-        ["storage_info", "Conservação"], ["notes", "Observações"],
-      ] as const).map(([key, label]) => <div key={key}>{field(label, <textarea className={input} rows={key === "description" ? 3 : 1} value={p[key] ?? ""} onChange={(e) => set(key, e.target.value || null)} />)}</div>)}
-      {field("Quantidade por embalagem", <input className={input} type="number" min="1" value={p.pack_qty ?? ""} onChange={(e) => set("pack_qty", num(e.target.value))} />)}
-      {field("Estoque mínimo", <input className={input} type="number" min="0" value={p.min_stock ?? ""} onChange={(e) => set("min_stock", num(e.target.value))} />)}
-      {field("Produtos relacionados (códigos separados por vírgula)", <input className={input} value={(p.related_ids ?? []).join(", ")} onChange={(e) => set("related_ids", e.target.value.split(",").map((v) => v.trim()).filter(Boolean))} />)}
-      {field("Situação", <select className={input} value={p.status ?? (p.active ? "active" : "inactive")} onChange={(e) => { const status = e.target.value as "active" | "inactive" | "archived"; set("status", status); set("active", status === "active"); }}><option value="active">Ativo</option><option value="inactive">Inativo</option><option value="archived">Arquivado</option></select>)}
+      {(
+        [
+          ["slug", "URL amigável"],
+          ["sku", "SKU interno"],
+          ["ean", "EAN/GTIN"],
+          ["manufacturer", "Fabricante"],
+          ["short_description", "Descrição curta"],
+          ["description", "Descrição completa"],
+          ["net_content", "Conteúdo líquido (texto, ex.: 500 g)"],
+          ["ingredients", "Ingredientes"],
+          ["nutrition", "Informação nutricional"],
+          ["allergens", "Alergênicos"],
+          ["origin", "Origem"],
+          ["storage_info", "Conservação"],
+          ["notes", "Observações"],
+        ] as const
+      ).map(([key, label]) => (
+        <div key={key}>
+          {field(
+            label,
+            <textarea
+              className={input}
+              rows={key === "description" ? 3 : 1}
+              value={p[key] ?? ""}
+              onChange={(e) => set(key, e.target.value || null)}
+            />,
+          )}
+        </div>
+      ))}
+      {field(
+        "Subcategoria",
+        <input
+          className={input}
+          value={p.subcategory ?? ""}
+          onChange={(e) => set("subcategory", e.target.value || null)}
+          placeholder="Ex.: Queijos"
+        />,
+      )}
+      {field(
+        "Peso da embalagem",
+        <span className="flex gap-2">
+          <input
+            className={input}
+            inputMode="decimal"
+            value={p.weight_value ?? ""}
+            onChange={(e) => set("weight_value", num(e.target.value))}
+            placeholder="Ex.: 500"
+            aria-label="Peso da embalagem"
+          />
+          <select
+            className={`${input} w-24`}
+            value={p.weight_unit ?? "g"}
+            onChange={(e) => set("weight_unit", e.target.value as ProductInput["weight_unit"])}
+            aria-label="Unidade de peso"
+          >
+            <option value="mg">mg</option>
+            <option value="g">g</option>
+            <option value="kg">kg</option>
+          </select>
+        </span>,
+      )}
+      {field(
+        "Volume da embalagem",
+        <span className="flex gap-2">
+          <input
+            className={input}
+            inputMode="decimal"
+            value={p.volume_value ?? ""}
+            onChange={(e) => set("volume_value", num(e.target.value))}
+            placeholder="Ex.: 350"
+            aria-label="Volume da embalagem"
+          />
+          <select
+            className={`${input} w-24`}
+            value={p.volume_unit ?? "ml"}
+            onChange={(e) => set("volume_unit", e.target.value as ProductInput["volume_unit"])}
+            aria-label="Unidade de volume"
+          >
+            <option value="ml">ml</option>
+            <option value="l">l</option>
+          </select>
+        </span>,
+      )}
+      <fieldset className="md:col-span-3 space-y-3 rounded-lg border border-border p-3">
+        <legend className="px-2 text-sm font-semibold">Venda por peso e variações</legend>
+        <div className="grid gap-3 md:grid-cols-3">
+          {field(
+            "Modo de venda",
+            <select
+              className={input}
+              value={p.sale_mode ?? "unit"}
+              onChange={(e) => set("sale_mode", e.target.value as ProductInput["sale_mode"])}
+            >
+              <option value="unit">Por unidade</option>
+              <option value="weight">Por peso (fracionado)</option>
+            </select>,
+          )}
+          {p.sale_mode === "weight" && (
+            <>
+              {field(
+                "Preço por kg (R$)",
+                <input
+                  className={input}
+                  inputMode="decimal"
+                  value={p.price_per_kg ?? ""}
+                  onChange={(e) => set("price_per_kg", num(e.target.value))}
+                  placeholder="Ex.: 39,90"
+                />,
+              )}
+              {field(
+                "Incremento de peso (g)",
+                <input
+                  className={input}
+                  type="number"
+                  min="1"
+                  value={p.min_increment_grams ?? ""}
+                  onChange={(e) => set("min_increment_grams", num(e.target.value))}
+                  placeholder="Ex.: 100"
+                />,
+              )}
+              {field(
+                "Peso padrão/mínimo (g)",
+                <input
+                  className={input}
+                  type="number"
+                  min="1"
+                  value={p.default_grams ?? ""}
+                  onChange={(e) => set("default_grams", num(e.target.value))}
+                  placeholder="Ex.: 500"
+                />,
+              )}
+              {field(
+                "Tolerância de peso (%)",
+                <input
+                  className={input}
+                  inputMode="decimal"
+                  value={p.weight_tolerance_percent ?? 0}
+                  onChange={(e) => set("weight_tolerance_percent", num(e.target.value) ?? 0)}
+                />,
+              )}
+              <p className="text-xs text-muted-foreground md:col-span-2">
+                O cliente pede em incrementos e vê peso/valor estimados. Com tolerância 0, qualquer
+                diferença entre o peso pedido e o efetivamente separado é confirmada com o cliente
+                antes da cobrança.
+              </p>
+            </>
+          )}
+        </div>
+        {field(
+          "Variações (uma por linha: código | nome | preço | estoque | SKU)",
+          <textarea
+            className={input}
+            rows={4}
+            value={variantsText}
+            onChange={(e) => {
+              setVariantsText(e.target.value);
+              setVariantsErr(null);
+            }}
+            placeholder={"500g | Pacote 500 g | 12,90 | 20 |\n1kg | Pacote 1 kg | 22,90 | 10 |"}
+            aria-describedby="variants-help"
+          />,
+        )}
+        <p id="variants-help" className="text-xs text-muted-foreground">
+          Código, preço, estoque e SKU podem ficar vazios (preço vazio usa o preço do produto).
+          Deixe vazio para produto sem variações. Salvar grava esta lista completa: variação que
+          sair da lista é removida.
+        </p>
+        {variantsErr && (
+          <p role="alert" className="text-sm text-destructive">
+            {variantsErr}
+          </p>
+        )}
+      </fieldset>
+      {field(
+        "Quantidade por embalagem",
+        <input
+          className={input}
+          type="number"
+          min="1"
+          value={p.pack_qty ?? ""}
+          onChange={(e) => set("pack_qty", num(e.target.value))}
+        />,
+      )}
+      {field(
+        "Estoque mínimo",
+        <input
+          className={input}
+          type="number"
+          min="0"
+          value={p.min_stock ?? ""}
+          onChange={(e) => set("min_stock", num(e.target.value))}
+        />,
+      )}
+      {field(
+        "Produtos relacionados (códigos separados por vírgula)",
+        <input
+          className={input}
+          value={(p.related_ids ?? []).join(", ")}
+          onChange={(e) =>
+            set(
+              "related_ids",
+              e.target.value
+                .split(",")
+                .map((v) => v.trim())
+                .filter(Boolean),
+            )
+          }
+        />,
+      )}
+      {field(
+        "Situação",
+        <select
+          className={input}
+          value={p.status ?? (p.active ? "active" : "inactive")}
+          onChange={(e) => {
+            const status = e.target.value as "active" | "inactive" | "archived";
+            set("status", status);
+            set("active", status === "active");
+          }}
+        >
+          <option value="active">Ativo</option>
+          <option value="inactive">Inativo</option>
+          <option value="archived">Arquivado</option>
+        </select>,
+      )}
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
           checked={p.active}
-          onChange={(e) => { set("active", e.target.checked); set("status", e.target.checked ? "active" : "inactive"); }}
+          onChange={(e) => {
+            set("active", e.target.checked);
+            set("status", e.target.checked ? "active" : "inactive");
+          }}
         />{" "}
         Disponível na loja
       </label>

@@ -1,4 +1,12 @@
 import { MobileNav } from "@/components/MobileNav";
+import {
+  STORE_COLORS,
+  STORE_CONTACT,
+  STORE_DESCRIPTION,
+  STORE_LOGO_URL,
+  STORE_NAME,
+  WHATSAPP_NUMBER,
+} from "@/config/store";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import {
@@ -90,16 +98,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Mercado Matos" },
-      {
-        name: "description",
-        content: "Compre online no Mercado Matos. Suas compras de forma rápida e prática.",
-      },
-      { name: "author", content: "Mercado Matos" },
-      { property: "og:title", content: "Mercado Matos" },
-      { property: "og:description", content: "Compre online no Mercado Matos." },
+      { title: STORE_NAME },
+      { name: "description", content: STORE_DESCRIPTION },
+      { name: "author", content: STORE_NAME },
+      { name: "theme-color", content: STORE_COLORS.primary },
+      { property: "og:title", content: STORE_NAME },
+      { property: "og:description", content: STORE_DESCRIPTION },
+      ...(STORE_LOGO_URL ? [{ property: "og:image", content: STORE_LOGO_URL }] : []),
       { property: "og:type", content: "website" },
-      { property: "og:site_name", content: "Mercado Matos" },
+      { property: "og:site_name", content: STORE_NAME },
       { property: "og:locale", content: "pt_BR" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -116,12 +123,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         children: JSON.stringify({
           "@context": "https://schema.org",
           "@type": "GroceryStore",
-          name: "Mercado Matos",
-          telephone: "+55 11 4554-3386",
-          openingHours: ["Mo-Sa 06:00-20:00", "Su 07:00-15:00"],
+          name: STORE_NAME,
+          description: STORE_DESCRIPTION,
+          ...(STORE_LOGO_URL ? { logo: STORE_LOGO_URL } : {}),
+          ...(STORE_CONTACT.phone ? { telephone: STORE_CONTACT.phone } : {}),
+          ...(STORE_CONTACT.email ? { email: STORE_CONTACT.email } : {}),
+          ...(STORE_CONTACT.address ? { address: STORE_CONTACT.address } : {}),
           contactPoint: {
             "@type": "ContactPoint",
-            telephone: "+55 11 97171-4178",
+            telephone: `+${WHATSAPP_NUMBER}`,
             contactType: "customer service",
             availableLanguage: "Portuguese",
           },
@@ -155,6 +165,16 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const { theme } = useTheme();
+
+  // Cores da marca (white-label): sobrescrevem os tokens padrão da folha.
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty("--primary", STORE_COLORS.primary);
+    root.setProperty("--primary-dark", STORE_COLORS.primaryDark);
+    root.setProperty("--ink", STORE_COLORS.ink);
+    root.setProperty("--ring", STORE_COLORS.primary);
+    root.setProperty("--sidebar-primary", STORE_COLORS.primary);
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
