@@ -127,3 +127,14 @@
 - [ ] (em implementação) Lotes com validade (vencendo/vencidos), inventário com divergência auditada, importação CSV com prévia/erros, exportação CSV, devolução autorizada de pedido entregue
 - [ ] (em implementação) Configuração de fonte oficial do físico (ERP/NexaPDV × Nexxa × manual) com anti dupla contagem por eventos idempotentes, sem acoplar no oficial
 - [ ] Aplicar a migration `0011` da Fase 20 em ambiente identificado com backup/restore/homologação e provar reserva→baixa/cancelamento/TTL, inventário e devolução (produção só com autorização separada)
+
+# Fase 21 — Integração ERP/PDV (código entregue, migration não aplicada, NÃO conectado)
+
+> Contrato em `docs/FASE21-INTEGRACAO-ERP-PDV.md`; sync NexaPDV em `docs/SINCRONIZACAO-NEXAPDV.md`.
+
+- [x] Aba Integrações no /admin com banner explícito "NÃO CONECTADO — SIP não integrado": status/última sync/vinculados/divergências/pedidos pendentes/fila+DLQ/logs/diagnóstico do servidor, sem número simulado
+- [x] Configuração preparatória (provider/adaptador REST/webhook/CSV-XML/agente local, fonte oficial por domínio, `secret_ref` só com o nome — nunca o valor); salvar não conecta nem testa credencial
+- [x] Reprocesso manual de falha/DLQ e solicitação de reconciliação via server functions, com resposta/erro real; fila idempotente com retry/DLQ/fora de ordem e anti dupla baixa por `external_ref` (Fase 20) no contrato
+- [x] Checklist de informações do fabricante do SIP (docs API/arquivo, auth, homologação, IDs, preços/estoque/pedidos/cancelamento/devolução/ack, limites, suporte) e NexaPDV como adaptador futuro sem acoplar no oficial
+- [ ] Aplicar a migration da Fase 21 em ambiente identificado com backup/restore/homologação (produção só com autorização separada); até lá a aba mostra erro honesto de migration ausente
+- [ ] Ativar qualquer provider só nesta ordem: documentação do fabricante + credenciais no cofre do servidor + homologação registrada + autorização explícita — SIP segue NÃO integrado até lá

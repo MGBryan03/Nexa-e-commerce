@@ -4,6 +4,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables, TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
 import { LOW_STOCK_LIMIT } from "@/lib/admin";
 import {
+  authorityBlock,
+  isMissingIntegrationMigrationError,
+  type IntegrationConnectionLike,
+} from "@/lib/integration-schemas";
+import {
   bulkEditProductsSchema,
   deleteVariantSchema,
   duplicateProductSchema,
@@ -37,6 +42,49 @@ function dbFail(
   console.error(`[admin] ${where}`, error.code ?? "", error.message ?? "");
   throw new Error(userMessage);
 }
+
+/**
+ * Fase 21: preço/promoção com fonte oficial no ERP/PDV (authority='erp'
+ * em conexão não desligada da loja) não se edita no painel — a alteração
+ * viria do sistema externo e seria sobrescrita na sincronização.
+ * Sem a migration 0012 não há conexão nem bloqueio (estado atual).
+ */
+async function assertErpAuthorityAllowsPriceEdit(
+  db: Db,
+  storeId: string | null | undefined,
+  domains: readonly ("price" | "promo")[],
+) {
+  if (!domains.length) return;
+  const looseDb = db as unknown as {
+    from: (table: string) => {
+      select: (columns: string) => PromiseLike<{
+        data: (IntegrationConnectionLike & { name?: string })[] | null;
+        error: { code?: string; message?: string } | null;
+      }>;
+    };
+  };
+  const { data, error } = await looseDb
+    .from("integration_connections")
+    .select("name, store_id, status, authority");
+  if (error) {
+    if (isMissingIntegrationMigrationError(error)) return;
+    dbFail("priceAuthority", error, "Não foi possível verificar a fonte oficial do preço.");
+  }
+  for (const domain of domains) {
+    const blocking = authorityBlock(data ?? [], storeId, domain);
+    if (blocking) {
+      throw new Error(
+        domain === "price"
+          ? "Preço controlado pelo ERP/PDV nesta loja: altere no sistema externo, não no painel."
+          : "Promoção controlada pelo ERP/PDV nesta loja: altere no sistema externo, não no painel.",
+      );
+    }
+  }
+}
+
+const priceChanged = (before: unknown, after: unknown) =>
+  after !== undefined &&
+  (before == null || after == null ? before !== after : Number(before) !== Number(after));
 
 export const checkIsAdmin = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -251,6 +299,42 @@ export const saveProduct = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
+    if (!data.isNew) {
+      const { data: existing } = await context.supabase
+        .from("products")
+        .select("price, old_price, price_per_kg, store_id")
+        .eq("id", data.product.id)
+        .maybeSingle();
+      if (existing) {
+        const domains: ("price" | "promo")[] = [];
+        if (
+          priceChanged(existing.price, data.product.price) ||
+          priceChanged(existing.price_per_kg, data.product.price_per_kg)
+        )
+          domains.push("price");
+        if (priceChanged(existing.old_price, data.product.old_price)) domains.push("promo");
+        if (data.variants?.length) {
+          const { data: existingVariants } = await context.supabase
+            .from("product_variants")
+            .select("id, price, old_price")
+            .eq("product_id", data.product.id);
+          const byId = new Map((existingVariants ?? []).map((v) => [v.id, v]));
+          for (const variant of data.variants) {
+            const before = byId.get(variant.id);
+            if (!before) continue;
+            if (priceChanged(before.price, variant.price) && !domains.includes("price"))
+              domains.push("price");
+            if (priceChanged(before.old_price, variant.old_price) && !domains.includes("promo"))
+              domains.push("promo");
+          }
+        }
+        await assertErpAuthorityAllowsPriceEdit(
+          context.supabase,
+          data.product.store_id ?? existing.store_id,
+          domains,
+        );
+      }
+    }
     const row = {
       ...data.product,
       ...(data.product.slug ? {} : data.isNew ? { slug: data.product.id.toLowerCase() } : {}),
@@ -451,6 +535,20 @@ export const importAdminProducts = createServerFn({ method: "POST" })
     const preview = previewCSV(data.text, existing);
     if (preview.errors.length) throw new Error(preview.errors.slice(0, 10).join("\n"));
     if (!preview.products.length) throw new Error("CSV sem produtos.");
+    // Importação também é edição de preço/promoção (Fase 21).
+    const existingById = new Map(existing.map((p) => [p.id, p]));
+    const importDomains = new Map<string | null, Set<"price" | "promo">>();
+    for (const product of preview.products) {
+      const before = existingById.get(product.id);
+      if (!before) continue;
+      const domains = importDomains.get(before.store_id) ?? new Set<"price" | "promo">();
+      if (priceChanged(before.price, product.price)) domains.add("price");
+      if (priceChanged(before.old_price, product.old_price)) domains.add("promo");
+      if (domains.size) importDomains.set(before.store_id, domains);
+    }
+    for (const [storeId, domains] of importDomains) {
+      await assertErpAuthorityAllowsPriceEdit(context.supabase, storeId, [...domains]);
+    }
     const rows = preview.products.map(
       (p) =>
         Object.fromEntries(
@@ -524,6 +622,23 @@ export const saveProductVariant = createServerFn({ method: "POST" })
     if (productError)
       dbFail("saveVariantProduct", productError, "Não foi possível salvar a variação.");
     if (!product) throw new Error("Produto inexistente para esta variação.");
+    if (!data.isNew) {
+      const { data: existingVariant } = await context.supabase
+        .from("product_variants")
+        .select("price, old_price")
+        .eq("id", data.variant.id)
+        .maybeSingle();
+      if (existingVariant) {
+        const domains: ("price" | "promo")[] = [];
+        if (priceChanged(existingVariant.price, data.variant.price)) domains.push("price");
+        if (priceChanged(existingVariant.old_price, data.variant.old_price)) domains.push("promo");
+        await assertErpAuthorityAllowsPriceEdit(
+          context.supabase,
+          data.variant.store_id ?? product.store_id,
+          domains,
+        );
+      }
+    }
     const row = Object.fromEntries(
       Object.entries({
         ...data.variant,
@@ -692,9 +807,12 @@ export const bulkEditProducts = createServerFn({ method: "POST" })
       const factor = 1 + data.price_adjust_percent / 100;
       const { data: rows, error: readError } = await db
         .from("products")
-        .select("id, price, old_price, price_per_kg")
+        .select("id, price, old_price, price_per_kg, store_id")
         .in("id", ids);
       if (readError) dbFail("bulkPriceRead", readError, "Não foi possível ajustar os preços.");
+      for (const storeId of new Set((rows ?? []).map((row) => row.store_id))) {
+        await assertErpAuthorityAllowsPriceEdit(db, storeId, ["price"]);
+      }
       const round2 = (n: number) => Math.round(n * 100) / 100;
       for (const row of rows ?? []) {
         const price = Math.max(0.01, round2(Number(row.price) * factor));

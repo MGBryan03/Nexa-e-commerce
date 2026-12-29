@@ -1,6 +1,7 @@
 import { ProductCSVPanel } from "@/components/ProductCSVPanel";
 import { MediaCenter } from "@/components/admin/MediaCenter";
 import { StockPanel } from "@/components/admin/StockPanel";
+import { IntegrationsPanel } from "@/components/admin/IntegrationsPanel";
 import { STORE_BRANDING_FIELDS, STORE_COLORS, STORE_LOGO_URL, STORE_NAME } from "@/config/store";
 import { Logo } from "@/components/Logo";
 import { useStoreBranding } from "@/lib/catalog";
@@ -68,9 +69,9 @@ function AdminPage() {
     queryFn: () => check(),
     enabled: !!user,
   });
-  const [tab, setTab] = useState<"dash" | "products" | "stock" | "media" | "orders" | "brand">(
-    "dash",
-  );
+  const [tab, setTab] = useState<
+    "dash" | "products" | "stock" | "media" | "orders" | "integrations" | "brand"
+  >("dash");
 
   let body;
   if (loading || (user && role.isLoading))
@@ -97,6 +98,7 @@ function AdminPage() {
               ["stock", "Estoque"],
               ["media", "Mídia"],
               ["orders", "Pedidos"],
+              ["integrations", "Integrações"],
               ["brand", "Marca"],
             ] as const
           ).map(([k, l]) => (
@@ -116,6 +118,7 @@ function AdminPage() {
         {tab === "stock" && <StockPanel />}
         {tab === "media" && <MediaCenter />}
         {tab === "orders" && <Orders />}
+        {tab === "integrations" && <IntegrationsPanel />}
         {tab === "brand" && <Branding />}
       </>
     );
