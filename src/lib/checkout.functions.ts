@@ -507,13 +507,23 @@ async function quoteDeliveryFeeCents(
   db: unknown,
   cep: string,
   subtotalCents: number,
-): Promise<{ feeCents: number | null; outOfArea: boolean; minOrderCents: number | null }> {
+): Promise<{
+  feeCents: number | null;
+  outOfArea: boolean;
+  minOrderCents: number | null;
+  deliveryEnabled: boolean;
+  pickupEnabled: boolean;
+}> {
   const [{ data: settings }, { data: zones }] = await Promise.all([
     loose(db)
-      .from<{ min_order: number; delivery_fee: number; free_threshold: number | null }>(
-        "delivery_settings",
-      )
-      .select("min_order, delivery_fee, free_threshold")
+      .from<{
+        min_order: number;
+        delivery_fee: number;
+        free_threshold: number | null;
+        delivery_enabled?: boolean;
+        pickup_enabled?: boolean;
+      }>("delivery_settings")
+      .select("*")
       .maybeSingle(),
     loose(db)
       .from<{ cep_start: string; cep_end: string; fee_override: number | null }[]>("delivery_zones")
@@ -522,11 +532,15 @@ async function quoteDeliveryFeeCents(
       .limit(500),
   ]);
   const minOrderCents = settings == null ? null : Math.round(Number(settings.min_order) * 100);
+  const enabled = {
+    deliveryEnabled: settings?.delivery_enabled !== false,
+    pickupEnabled: settings?.pickup_enabled !== false,
+  };
   const zone = (zones ?? [])
     .filter((z) => cep >= z.cep_start && cep <= z.cep_end)
     .sort((a, b) => Number(a.fee_override == null) - Number(b.fee_override == null))[0];
   if (!settings || !zone) {
-    return { feeCents: null, outOfArea: Boolean(settings) && !zone, minOrderCents };
+    return { feeCents: null, outOfArea: Boolean(settings) && !zone, minOrderCents, ...enabled };
   }
   const freeThresholdCents =
     settings.free_threshold == null ? null : Math.round(Number(settings.free_threshold) * 100);
@@ -534,7 +548,7 @@ async function quoteDeliveryFeeCents(
     freeThresholdCents != null && subtotalCents >= freeThresholdCents
       ? 0
       : Math.round(Number(zone.fee_override ?? settings.delivery_fee) * 100);
-  return { feeCents, outOfArea: false, minOrderCents };
+  return { feeCents, outOfArea: false, minOrderCents, ...enabled };
 }
 
 // ---------------------------------------------------------------------------
@@ -585,11 +599,15 @@ export const quoteCheckout = createServerFn({ method: "POST" })
     if (data.fulfillmentType === "pickup") {
       deliveryFeeCents = 0;
       const settings = await quoteDeliveryFeeCents(supabaseAdmin, "00000000", subtotalCents);
+      if (!settings.pickupEnabled)
+        return { ok: false, error: "unavailable", message: "Retirada indisponível no momento." };
       minOrderCents = settings.minOrderCents;
     } else if (data.cep != null && data.cep !== "") {
       const cep = normalizeCep(data.cep);
       if (!cep) return { ok: false, error: "invalid_cep" };
       const quoted = await quoteDeliveryFeeCents(supabaseAdmin, cep, subtotalCents);
+      if (!quoted.deliveryEnabled)
+        return { ok: false, error: "unavailable", message: "Entrega indisponível no momento." };
       if (quoted.outOfArea) return { ok: false, error: "out_of_area" };
       deliveryFeeCents = quoted.feeCents;
       minOrderCents = quoted.minOrderCents;

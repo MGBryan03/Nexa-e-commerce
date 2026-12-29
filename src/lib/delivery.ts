@@ -31,9 +31,20 @@ export type DeliveryConfig = {
   zones: DeliveryZone[];
   /** Datas sem operação, formato yyyy-mm-dd */
   closures: { day: string; reason: string }[];
+  /** Fase 27 (0018): ausente = ativo, como antes da migration. */
+  deliveryEnabled?: boolean;
+  pickupEnabled?: boolean;
+  pickupAddress?: string | null;
+  pickupInstructions?: string | null;
 };
 
-/** Usado apenas até a configuração do banco chegar (e nos testes). */
+/**
+ * Usado apenas até a configuração do banco chegar (e nos testes).
+ * Fase 27: NENHUMA região demonstrativa aqui — sem a configuração real
+ * do banco, nenhum CEP é tratado como atendido (cobertura inventada
+ * venderia entrega onde a loja não entrega). Faixas/taxa são só
+ * orientação visual até o banco responder; o servidor revalida tudo.
+ */
 export const DEFAULT_DELIVERY: DeliveryConfig = {
   minOrder: 0,
   fee: 9.9,
@@ -74,9 +85,7 @@ export const DEFAULT_DELIVERY: DeliveryConfig = {
       weekdays: [1, 2, 3, 4, 5, 6],
     },
   ],
-  zones: [
-    { name: "Grande São Paulo", cepStart: "01000000", cepEnd: "09999999", feeOverride: null },
-  ],
+  zones: [],
   closures: [],
 };
 

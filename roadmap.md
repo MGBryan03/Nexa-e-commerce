@@ -179,3 +179,10 @@
 - [x] Privacidade dono RLS/RPC, visitante token hash 90d revogável, sem notas internas; duplicidade local removida, despensa distinta
 - [x] Notificações centro in-app; sem WhatsApp/e-mail/push não configurado
 - [ ] Aplicar `0017` em ambiente identificado com backup/restore/homologação (produção só autorização separada)
+
+# Fase 27 — Logística, regiões e entregadores (código entregue, migration não aplicada)
+> Contrato em `docs/FASE27-LOGISTICA.md`.
+- [x] Admin Logística: settings/slots/zones/closures (região ativa sem sobreposição, sem cobertura demonstrativa), fila por região, indicadores/ocupação reais
+- [x] Entregadores com login vinculado sem admin, atribuição/reatribuição/sequência manual, área /entregador só com as próprias entregas
+- [x] Iniciar/maps link/ocorrência/tentativa frustrada, código de recebimento com hash/validade/tentativas, confirmação manual com motivo, eventos imutáveis
+- [ ] Aplicar `0018` em ambiente identificado com backup/restore/homologação (produção só autorização separada)

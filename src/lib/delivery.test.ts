@@ -14,6 +14,8 @@ import { compareWithCatalog } from "./orders";
 const now = new Date(2026, 9, 16, 11, 0); // sex 16/out 11h
 const cfg: DeliveryConfig = {
   ...DEFAULT_DELIVERY,
+  // Região declarada no teste: o padrão não traz cobertura demonstrativa.
+  zones: [{ name: "Teste", cepStart: "06000000", cepEnd: "06999999", feeOverride: null }],
   closures: [{ day: "2026-10-19", reason: "Feriado" }],
 };
 const slot = (id: string) => cfg.slots.find((s) => s.id === id)!;
@@ -45,6 +47,10 @@ describe("agendamento", () => {
 });
 
 describe("CEP e regiões", () => {
+  it("padrão sem região demonstrativa: nenhum CEP atendido sem config do banco", () => {
+    expect(DEFAULT_DELIVERY.zones).toEqual([]);
+    expect(findZone("06500-000", DEFAULT_DELIVERY)).toBeUndefined();
+  });
   it("rejeita CEP inválido", () => {
     expect(isCepValid("1234-567")).toBe(false);
     expect(isCepValid("00000-000")).toBe(false);

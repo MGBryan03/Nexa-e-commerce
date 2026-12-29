@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as CarrinhoRouteImport } from './routes/carrinho'
 import { Route as ContaRouteImport } from './routes/conta'
+import { Route as EntregadorRouteImport } from './routes/entregador'
 import { Route as MeusPedidosRouteImport } from './routes/meus-pedidos'
 import { Route as MinhaDespensaRouteImport } from './routes/minha-despensa'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -39,6 +40,11 @@ const CarrinhoRoute = CarrinhoRouteImport.update({
 const ContaRoute = ContaRouteImport.update({
   id: '/conta',
   path: '/conta',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EntregadorRoute = EntregadorRouteImport.update({
+  id: '/entregador',
+  path: '/entregador',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MeusPedidosRoute = MeusPedidosRouteImport.update({
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/carrinho': typeof CarrinhoRoute
   '/conta': typeof ContaRoute
+  '/entregador': typeof EntregadorRoute
   '/meus-pedidos': typeof MeusPedidosRoute
   '/minha-despensa': typeof MinhaDespensaRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -95,6 +102,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/carrinho': typeof CarrinhoRoute
   '/conta': typeof ContaRoute
+  '/entregador': typeof EntregadorRoute
   '/meus-pedidos': typeof MeusPedidosRoute
   '/minha-despensa': typeof MinhaDespensaRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -109,6 +117,7 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/carrinho': typeof CarrinhoRoute
   '/conta': typeof ContaRoute
+  '/entregador': typeof EntregadorRoute
   '/meus-pedidos': typeof MeusPedidosRoute
   '/minha-despensa': typeof MinhaDespensaRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -124,6 +133,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/carrinho'
     | '/conta'
+    | '/entregador'
     | '/meus-pedidos'
     | '/minha-despensa'
     | '/reset-password'
@@ -137,6 +147,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/carrinho'
     | '/conta'
+    | '/entregador'
     | '/meus-pedidos'
     | '/minha-despensa'
     | '/reset-password'
@@ -150,6 +161,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/carrinho'
     | '/conta'
+    | '/entregador'
     | '/meus-pedidos'
     | '/minha-despensa'
     | '/reset-password'
@@ -164,6 +176,7 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   CarrinhoRoute: typeof CarrinhoRoute
   ContaRoute: typeof ContaRoute
+  EntregadorRoute: typeof EntregadorRoute
   MeusPedidosRoute: typeof MeusPedidosRoute
   MinhaDespensaRoute: typeof MinhaDespensaRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -201,6 +214,13 @@ declare module '@tanstack/react-router' {
       path: '/conta'
       fullPath: '/conta'
       preLoaderRoute: typeof ContaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/entregador': {
+      id: '/entregador'
+      path: '/entregador'
+      fullPath: '/entregador'
+      preLoaderRoute: typeof EntregadorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/meus-pedidos': {
@@ -260,6 +280,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   CarrinhoRoute: CarrinhoRoute,
   ContaRoute: ContaRoute,
+  EntregadorRoute: EntregadorRoute,
   MeusPedidosRoute: MeusPedidosRoute,
   MinhaDespensaRoute: MinhaDespensaRoute,
   ResetPasswordRoute: ResetPasswordRoute,

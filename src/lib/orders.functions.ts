@@ -223,6 +223,30 @@ export const placeOrder = createServerFn({ method: "POST" })
       .maybeSingle();
 
     if (!existingOrder) {
+      // Fase 27: entrega/retirada desligadas no painel não vendem.
+      // Colunas ausentes (sem a 0018) = ativo, como antes.
+      const { data: fulfillmentSettings } = await supabaseAdmin
+        .from("delivery_settings")
+        .select("*")
+        .maybeSingle();
+      const flags = (fulfillmentSettings ?? {}) as {
+        delivery_enabled?: boolean;
+        pickup_enabled?: boolean;
+      };
+      if (fulfillmentType === "pickup" && flags.pickup_enabled === false) {
+        return {
+          ok: false,
+          error: "pickup_unavailable",
+          message: "Retirada indisponível no momento.",
+        } as PlaceOrderResult;
+      }
+      if (fulfillmentType === "delivery" && flags.delivery_enabled === false) {
+        return {
+          ok: false,
+          error: "unavailable",
+          message: "Entrega indisponível no momento.",
+        } as PlaceOrderResult;
+      }
       // Preço atual do banco antes de criar: mudou e não confirmou ->
       // price_changed com os problems, nenhum pedido nasce.
       const { lines, problems, dbError } = await recalculateCheckoutPrices(

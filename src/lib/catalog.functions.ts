@@ -184,6 +184,11 @@ export const getCatalog = createServerFn({ method: "GET" }).handler(async (): Pr
             feeOverride: z.fee_override == null ? null : Number(z.fee_override),
           })),
           closures: cl.data,
+          deliveryEnabled: (st.data as { delivery_enabled?: boolean }).delivery_enabled !== false,
+          pickupEnabled: (st.data as { pickup_enabled?: boolean }).pickup_enabled !== false,
+          pickupAddress: (st.data as { pickup_address?: string | null }).pickup_address ?? null,
+          pickupInstructions:
+            (st.data as { pickup_instructions?: string | null }).pickup_instructions ?? null,
         }
       : undefined;
   if (!delivery)

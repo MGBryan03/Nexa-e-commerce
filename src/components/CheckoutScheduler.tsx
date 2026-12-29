@@ -908,6 +908,9 @@ export function CheckoutScheduler({
                 type="button"
                 role="radio"
                 aria-checked={fulfillment === id}
+                disabled={
+                  id === "delivery" ? cfg.deliveryEnabled === false : cfg.pickupEnabled === false
+                }
                 onClick={() => chooseFulfillment(id)}
                 className={`min-h-11 rounded-md border px-3 py-2 text-left transition-colors ${
                   fulfillment === id
@@ -921,7 +924,11 @@ export function CheckoutScheduler({
                 <span
                   className={`block text-[11px] ${fulfillment === id ? "" : "text-muted-foreground"}`}
                 >
-                  {hint}
+                  {id === "delivery" && cfg.deliveryEnabled === false
+                    ? "Indisponível no momento"
+                    : id === "pickup" && cfg.pickupEnabled === false
+                      ? "Indisponível no momento"
+                      : hint}
                 </span>
               </button>
             ))}
@@ -930,14 +937,15 @@ export function CheckoutScheduler({
           {fulfillment === "pickup" ? (
             <p className="rounded-md bg-accent p-3 text-sm text-accent-foreground">
               Retirada na loja, sem frete e sem precisar de CEP ou endereço.
-              {STORE_CONTACT.address ? (
+              {cfg.pickupAddress || STORE_CONTACT.address ? (
                 <>
                   {" "}
-                  Endereço: <strong>{STORE_CONTACT.address}</strong>.
+                  Endereço: <strong>{cfg.pickupAddress ?? STORE_CONTACT.address}</strong>.
                 </>
               ) : (
                 " A loja confirma o endereço de retirada com você."
               )}
+              {cfg.pickupInstructions ? <> {cfg.pickupInstructions}</> : null}
               {STORE_CONTACT.hours ? <> Horário: {STORE_CONTACT.hours}.</> : null} Escolha abaixo o
               dia e a faixa em que você vem buscar.
             </p>

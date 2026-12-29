@@ -5,6 +5,7 @@ import { IntegrationsPanel } from "@/components/admin/IntegrationsPanel";
 import { PromotionsPanel } from "@/components/admin/PromotionsPanel";
 import { PaymentsPanel } from "@/components/admin/PaymentsPanel";
 import { OrdersPanel } from "@/components/admin/OrdersPanel";
+import { LogisticsPanel } from "@/components/admin/LogisticsPanel";
 import { STORE_BRANDING_FIELDS, STORE_COLORS, STORE_LOGO_URL, STORE_NAME } from "@/config/store";
 import { Logo } from "@/components/Logo";
 import { useStoreBranding } from "@/lib/catalog";
@@ -71,6 +72,7 @@ function AdminPage() {
     | "stock"
     | "media"
     | "orders"
+    | "logistics"
     | "integrations"
     | "brand"
   >("dash");
@@ -102,6 +104,7 @@ function AdminPage() {
               ["stock", "Estoque"],
               ["media", "Mídia"],
               ["orders", "Pedidos"],
+              ["logistics", "Logística"],
               ["integrations", "Integrações"],
               ["brand", "Marca"],
             ] as const
@@ -124,6 +127,7 @@ function AdminPage() {
         {tab === "stock" && <StockPanel />}
         {tab === "media" && <MediaCenter />}
         {tab === "orders" && <OrdersPanel />}
+        {tab === "logistics" && <LogisticsPanel />}
         {tab === "integrations" && <IntegrationsPanel />}
         {tab === "brand" && <Branding />}
       </>
