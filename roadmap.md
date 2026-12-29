@@ -117,3 +117,13 @@
 - [x] Busca global de qualquer rota, URL sincronizada/compartilhável, autocomplete debounce+cancelamento+teclado/a11y, histórico local excluível, populares de termos reais (sem PII)
 - [x] Servidor paginado (searchCatalogPage) + migration `0010` escrita: pg_trgm/FTS, search_synonyms/search_terms, RPCs search/record/popular; popularidade = vendas reais 30d, sem base cai p/ relevância
 - [ ] Aplicar a `0010` em ambiente identificado com backup/restore/homologação e smoke das RPCs (produção só com autorização separada); até lá resultados usam motor local e servidor cai p/ PostgREST paginado
+
+# Fase 20 — Estoque, reservas e inventário (código em implementação, migration não aplicada)
+
+> Contrato em `docs/FASE20-ESTOQUE-RESERVAS-INVENTARIO.md`; estoque no sync em `docs/SINCRONIZACAO-NEXAPDV.md` §6.
+
+- [ ] (em implementação) Aba Estoque no /admin: físico/reservado/bloqueado/disponível/mínimo/desconhecido, busca e filtros, alertas de mínimo, entrada/ajuste/perda/bloqueio com motivo, histórico de movimentações
+- [ ] (em implementação) Reservas com TTL, liberação em cancelamento/expiração e baixa idempotente (uma vez só); policy de desconhecido unavailable/confirm/allow sem inventar saldo
+- [ ] (em implementação) Lotes com validade (vencendo/vencidos), inventário com divergência auditada, importação CSV com prévia/erros, exportação CSV, devolução autorizada de pedido entregue
+- [ ] (em implementação) Configuração de fonte oficial do físico (ERP/NexaPDV × Nexxa × manual) com anti dupla contagem por eventos idempotentes, sem acoplar no oficial
+- [ ] Aplicar a migration `0011` da Fase 20 em ambiente identificado com backup/restore/homologação e provar reserva→baixa/cancelamento/TTL, inventário e devolução (produção só com autorização separada)

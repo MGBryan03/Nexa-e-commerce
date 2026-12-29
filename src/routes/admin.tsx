@@ -1,5 +1,6 @@
 import { ProductCSVPanel } from "@/components/ProductCSVPanel";
 import { MediaCenter } from "@/components/admin/MediaCenter";
+import { StockPanel } from "@/components/admin/StockPanel";
 import { STORE_BRANDING_FIELDS, STORE_COLORS, STORE_LOGO_URL, STORE_NAME } from "@/config/store";
 import { Logo } from "@/components/Logo";
 import { useStoreBranding } from "@/lib/catalog";
@@ -67,7 +68,9 @@ function AdminPage() {
     queryFn: () => check(),
     enabled: !!user,
   });
-  const [tab, setTab] = useState<"dash" | "products" | "media" | "orders" | "brand">("dash");
+  const [tab, setTab] = useState<"dash" | "products" | "stock" | "media" | "orders" | "brand">(
+    "dash",
+  );
 
   let body;
   if (loading || (user && role.isLoading))
@@ -91,6 +94,7 @@ function AdminPage() {
             [
               ["dash", "Visão geral"],
               ["products", "Produtos"],
+              ["stock", "Estoque"],
               ["media", "Mídia"],
               ["orders", "Pedidos"],
               ["brand", "Marca"],
@@ -109,6 +113,7 @@ function AdminPage() {
         </div>
         {tab === "dash" && <Dashboard />}
         {tab === "products" && <Products />}
+        {tab === "stock" && <StockPanel />}
         {tab === "media" && <MediaCenter />}
         {tab === "orders" && <Orders />}
         {tab === "brand" && <Branding />}

@@ -192,6 +192,43 @@ oficial, direção e conflito) **antes** de ir para código.
 - Divergência de saldo detectada na reconciliação (§8) gera ajuste
   auditado a partir da fonte oficial (PDV), nunca edição silenciosa.
 
+### Estoque (Fase 20 — reservas, inventário e anti dupla contagem)
+
+Detalhe operacional no Nexxa em
+[`FASE20-ESTOQUE-RESERVAS-INVENTARIO.md`](./FASE20-ESTOQUE-RESERVAS-INVENTARIO.md).
+Modelo: `disponível = físico − reservado − bloqueado`, com mínimo para
+alerta e desconhecido = não controlado (policy por loja:
+`unavailable`/`confirm`/`allow`; nunca inventar saldo nem
+sincronizar saldo inventado para o PDV).
+
+- **Fonte oficial do físico** é configurável por loja
+  (`erp_source_of_truth`, padrão NexaPDV). A **reserva é sempre do
+  Nexxa** (pedido online) e o **bloqueio** operacional também é local,
+  salvo evento explícito em contrário; nenhum dos dois altera o físico
+  do PDV.
+- **Baixa uma vez só (anti dupla contagem)**: reserva
+  (`stock.reserved`, com TTL) → baixa na separação/aprovação
+  (`stock.committed`) → ou liberação (`stock.released`) em
+  cancelamento, recusa de peso ou expiração do TTL. Cada transição é
+  evento idempotente (`event_id`/`Idempotency-Key`, §5): replay, retry
+  ou webhook duplicado é ack sem efeito — o físico nunca baixa duas
+  vezes pelo mesmo pedido, nem no Nexxa nem no PDV.
+- **Cancelamento** libera a reserva uma única vez; pedido já baixado
+  não "desbaixa" — volta por **devolução autorizada** de pedido
+  entregue (`stock.returned`, com ou sem retorno ao físico conforme
+  a condição: revendável volta, avariado/vencido não), também idempotente e limitada ao que foi entregue.
+- **Ajuste manual/inventário/importação** no lado que não é fonte
+  oficial é exceção auditada e só vale no outro lado pelo evento
+  correspondente (`stock.adjusted` com motivo e `on_hand` resultante
+  da fonte). Inventário divergente não sobrescreve o PDV em silêncio:
+  reconciliação (§8) decide pela fonte oficial e registra.
+- **Lotes/validade** são controle local do Nexxa nesta fase; não
+  sincronizam como saldo e não autorizam baixa no PDV. Se um dia
+  sincronizarem, entram antes na tabela do §3.
+- Nada disto liga sincronização real: sem migration da Fase 20
+  aplicada/homologada no Nexxa e sem homologação separada com o
+  NexaPDV, estoque segue local em cada lado, como hoje.
+
 ## 7. Pedidos
 
 - Pedido criado no Nexxa gera `order.created` para o NexaPDV com
