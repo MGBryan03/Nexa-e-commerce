@@ -1,3 +1,9 @@
+# Ajuste de produto — Mercado Matos loja única (29/12/2026)
+
+- [x] Não é white-label multi-empresa: site/catálogo de um único mercado, identidade vermelha + logo/nome Matos em UI/PWA/SEO/admin/mensagens
+- [x] Miguel = desenvolvedor acesso total; Mercado Matos = proprietário/super admin, mesmos acessos (migration `0028` aplicada no projeto do mercado, 137/137 permissões RBAC os dois, 210 produtos intactos)
+- [x] Outro e-commerce futuro = cópia do código adaptada em deploy/banco próprios; `stores`/platform ficam internos, sem UI multi-empresa
+
 # Roadmap — Fase 5 (integração real)
 
 - [x] Etapa 1: Contas (cadastro, login, logout, recuperação de senha, Google, perfil, endereços)

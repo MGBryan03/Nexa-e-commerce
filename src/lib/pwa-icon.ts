@@ -1,4 +1,4 @@
-/** Ícone PNG gerado no servidor (white-label, sem binário no repo). */
+/** Ícone PNG gerado no servidor na identidade vermelha do Mercado Matos. */
 const CRC = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {

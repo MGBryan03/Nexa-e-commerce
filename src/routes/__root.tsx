@@ -173,7 +173,7 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const { theme } = useTheme();
 
-  // Cores da marca (white-label): sobrescrevem os tokens padrão da folha.
+  // Cores oficiais do Mercado Matos (vermelho): sobrescrevem os tokens padrão da folha.
   useEffect(() => {
     const root = document.documentElement.style;
     root.setProperty("--primary", STORE_COLORS.primary);

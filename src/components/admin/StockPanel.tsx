@@ -294,7 +294,7 @@ const POLICY_LABEL: Record<string, string> = {
 const ERP_SOURCE_LABEL: Record<string, string> = {
   nexapdv: "NexaPDV é a fonte oficial do físico",
   erp: "ERP é a fonte oficial do físico",
-  nexxa: "E-commerce (Nexxa) é a fonte oficial do físico",
+  nexxa: "Este e-commerce (Mercado Matos) é a fonte oficial do físico",
   manual: "Manual neste painel (sem ERP)",
 };
 

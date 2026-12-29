@@ -166,7 +166,7 @@ const SUGGESTED_AUTHORITY: Record<string, string> = {
 
 const AUTHORITY_OPTIONS = [
   ["erp", "ERP/PDV externo é a fonte oficial"],
-  ["nexxa", "E-commerce (Nexxa) é a fonte oficial"],
+  ["nexxa", "Este e-commerce (Mercado Matos) é a fonte oficial"],
   ["shared", "Compartilhado (versão + fila de divergência)"],
 ] as const;
 

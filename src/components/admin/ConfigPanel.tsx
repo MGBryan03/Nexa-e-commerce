@@ -64,10 +64,9 @@ export function ConfigPanel({ onNavigate }: { onNavigate: (module: string) => vo
 }
 
 /**
- * Marca da loja (white-label): somente leitura nesta tela. A configuração
- * de build vem das variáveis VITE_STORE_* (src/config/store.ts); quando a
- * loja existe no banco (tabela stores), os dados dela aparecem abaixo.
- * Trocar a marca = ajustar as variáveis e reconstruir/republicar.
+ * Identidade do Mercado Matos: somente leitura nesta tela. Este deploy é
+ * de um único mercado; as variáveis VITE_STORE_* só servem para adaptar uma
+ * futura cópia do código a outro mercado, no deploy/banco dele.
  */
 function Branding() {
   const store = useStoreBranding();
@@ -76,9 +75,9 @@ function Branding() {
       <div className={card}>
         <h2 className="mb-1 font-semibold">Marca atual da vitrine</h2>
         <p className="mb-4 text-sm text-muted-foreground">
-          Configuração somente leitura: os valores vêm das variáveis de ambiente{" "}
-          <code>VITE_STORE_*</code> do deploy (padrão Nexxa). Para trocar nome, logo, cores ou
-          contato de uma loja, ajuste as variáveis e reconstrua/republique — nenhum código muda.
+          Identidade oficial do Mercado Matos (vermelho e logo Matos), somente leitura. As variáveis{" "}
+          <code>VITE_STORE_*</code> ficam apenas para uma futura cópia deste código ser adaptada a
+          outro mercado, no deploy dele — aqui não há troca de empresa/marca.
         </p>
         <div className="mb-4 flex items-center gap-4 rounded-lg bg-primary p-4 text-primary-foreground">
           <Logo className="h-10" />
@@ -92,7 +91,9 @@ function Branding() {
               />
             ))}
           </div>
-          <span className="text-sm">{STORE_LOGO_URL ? "Logo por URL" : "Logo textual"}</span>
+          <span className="text-sm">
+            {STORE_LOGO_URL ? "Logo por URL" : "Logo oficial Mercado Matos"}
+          </span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -120,7 +121,7 @@ function Branding() {
         </div>
       </div>
       <div className={card}>
-        <h2 className="mb-1 font-semibold">Loja no banco (tenant)</h2>
+        <h2 className="mb-1 font-semibold">Mercado Matos no banco</h2>
         {store ? (
           <dl className="grid gap-1 text-sm sm:grid-cols-2">
             <div>
@@ -133,7 +134,7 @@ function Branding() {
             </div>
             <div>
               <dt className="text-muted-foreground">Logo</dt>
-              <dd>{store.logoUrl ?? "(textual)"}</dd>
+              <dd>{store.logoUrl ?? "(logo oficial do site)"}</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Cor principal</dt>
@@ -154,8 +155,8 @@ function Branding() {
           </dl>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Nenhuma loja retornada pelo catálogo ainda (antes da migration da Fase 17 a vitrine usa
-            só a configuração de build acima).
+            Registro do Mercado Matos ainda não retornado pelo catálogo; a vitrine usa a identidade
+            oficial acima.
           </p>
         )}
       </div>

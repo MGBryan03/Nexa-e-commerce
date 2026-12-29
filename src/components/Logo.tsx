@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { STORE_LOGO_TEXT, STORE_LOGO_URL, STORE_NAME, STORE_TAGLINE } from "@/config/store";
+import logoMercadoMatos from "@/assets/logo-mercado-matos.png";
 
 /**
- * Logo white-label: imagem da loja quando VITE_STORE_LOGO_URL está definido;
- * senão, logo textual com a inicial e o nome configurado (sem marca fixa).
- * A cor do texto herda do fundo (cabeçalho/rodapé).
+ * Logo oficial do Mercado Matos (vermelha, com carrinho). Uma URL de
+ * ambiente só substitui numa futura cópia do código para outro mercado.
  */
 export function Logo({ className = "h-9 sm:h-11" }: { className?: string }) {
   const text = STORE_LOGO_TEXT || STORE_NAME;
@@ -14,11 +14,11 @@ export function Logo({ className = "h-9 sm:h-11" }: { className?: string }) {
       aria-label={`${STORE_NAME} — página inicial`}
       className="inline-flex shrink-0 items-center"
     >
-      {STORE_LOGO_URL ? (
+      {STORE_LOGO_URL || !STORE_LOGO_TEXT ? (
         <img
-          src={STORE_LOGO_URL}
+          src={STORE_LOGO_URL || logoMercadoMatos}
           alt={`Logo ${STORE_NAME}`}
-          className={`${className} w-auto max-w-44 rounded-md object-contain`}
+          className={`${className} aspect-[3/1] w-auto max-w-44 rounded-md object-cover object-center`}
         />
       ) : (
         <span className={`${className} inline-flex items-center gap-2`}>

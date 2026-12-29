@@ -33,10 +33,10 @@ const product = (extra: Partial<Product>): Product => ({
 });
 
 describe("branding e card (Fase 17)", () => {
-  it("logo textual Nexxa, sem logo de outra loja", () => {
+  it("logo oficial Mercado Matos", () => {
     render(<Logo />);
-    expect(screen.getByText("Nexxa e-commerce")).toBeInTheDocument();
-    expect(screen.queryByAltText(/Mercado Matos/i)).not.toBeInTheDocument();
+    expect(screen.getByAltText("Logo Mercado Matos")).toBeInTheDocument();
+    expect(screen.queryByText(/Nexxa/i)).not.toBeInTheDocument();
   });
 
   it("card por peso mostra preço/kg e gramas estimadas", () => {

@@ -1,23 +1,20 @@
-# Nexxa — e-commerce white-label
+# Mercado Matos — e-commerce
 
-Plataforma de e-commerce white-label **Nexxa**: cada cliente é um tenant
-com loja(s) própria(s) — marca, catálogo, preços, estoque, pedidos e
-entrega por loja. A Fase 17 (em implementação) faz essa virada a partir da
-loja única original.
+Site/catálogo de compras online de **um único mercado: Mercado Matos**,
+com identidade visual vermelha e logo oficial Matos em tudo (vitrine,
+admin, PWA, SEO e mensagens). **Não é white-label multi-empresa.**
 
-- Arquitetura, migration `0008`, rollback, preservação do cliente
-  inaugural, venda por peso com aprovação, custo privado, CSV e critérios
-  de aceite: [`docs/FASE17-NEXXA-WHITE-LABEL.md`](docs/FASE17-NEXXA-WHITE-LABEL.md)
-- Contrato de sincronização com o NexaPDV (catálogo/estoque/preço/pedidos,
-  idempotência, conflitos, webhooks/polling, autenticação
-  server-to-server): [`docs/SINCRONIZACAO-NEXAPDV.md`](docs/SINCRONIZACAO-NEXAPDV.md)
-- Estado e pendências: `roadmap.md` (Fase 17). Nada da Fase 17 está
-  provado em produção ou no Windows até haver evidência registrada lá.
-
-**Mercado Matos** é o tenant inaugural: a loja, os dados, os IDs, a marca
-(logo, paleta vermelho/branco/preto fosco) e o histórico são preservados
-na migração para white-label — a identidade abaixo passa a ser o branding
-desse tenant, não mais uma regra hardcoded da plataforma.
+- Acessos totais e iguais: Miguel (desenvolvedor) e Mercado Matos
+  (proprietário/super admin) — migration `0028`, provado no projeto
+  Supabase do mercado (137/137 permissões RBAC para os dois).
+- `stores`/`platform_admins`/`store_members` são estrutura interna já
+  aplicada; não há UI de várias empresas e nenhum dado foi apagado.
+- Vender outro e-commerce = **copiar este código** e adaptar nome, logo,
+  cores, contatos e banco no deploy do outro mercado (variáveis
+  `VITE_STORE_*` em `src/config/store.ts` existem para isso).
+- Detalhe: [`docs/AJUSTE-MERCADO-MATOS-LOJA-UNICA.md`](docs/AJUSTE-MERCADO-MATOS-LOJA-UNICA.md).
+  Contratos históricos das fases (incl. o antigo desenho white-label da
+  Fase 17, superado por este ajuste) seguem em `docs/`.
 
 ---
 

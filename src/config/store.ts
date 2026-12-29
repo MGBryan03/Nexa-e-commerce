@@ -1,13 +1,10 @@
 /**
- * Branding white-label da loja — fonte única.
+ * Identidade do Mercado Matos — fonte única.
  *
- * Cada loja (deploy) configura a própria marca por variáveis de ambiente
- * `VITE_STORE_*` em tempo de build; sem elas, vale a marca padrão Nexxa.
- * Trocar a marca = trocar as variáveis e reconstruir (rebuild/redeploy),
- * sem mexer no código. A seção "Marca" do painel admin mostra os valores
- * atuais e os nomes das variáveis (somente leitura).
- *
- * Ex.: VITE_STORE_NAME="Mercado Exemplo" VITE_STORE_PRIMARY_COLOR="#0a7a42"
+ * Este deploy é o site/catálogo de compras de um único mercado, não uma
+ * plataforma white-label multi-empresa. As variáveis `VITE_STORE_*` existem
+ * apenas para uma futura cópia do código ser adaptada a outro mercado no
+ * seu próprio deploy/banco; sem elas, vale Mercado Matos, vermelho oficial.
  */
 const env = (import.meta.env ?? {}) as Record<string, string | undefined>;
 
@@ -17,16 +14,16 @@ const fromEnv = (key: string, fallback: string): string => {
 };
 
 /** Nome exibido na loja, SEO, mensagens e títulos. */
-export const STORE_NAME = fromEnv("VITE_STORE_NAME", "Nexxa e-commerce");
+export const STORE_NAME = fromEnv("VITE_STORE_NAME", "Mercado Matos");
 /** Identificador curto (nome de arquivos exportados etc.). */
-export const STORE_SLUG = fromEnv("VITE_STORE_SLUG", "nexxa-ecommerce");
+export const STORE_SLUG = fromEnv("VITE_STORE_SLUG", "mercado-matos");
 export const STORE_TAGLINE = fromEnv(
   "VITE_STORE_TAGLINE",
   "Suas compras de forma rápida e prática.",
 );
 export const STORE_DESCRIPTION = fromEnv(
   "VITE_STORE_DESCRIPTION",
-  `Compre online na ${STORE_NAME}. ${STORE_TAGLINE}`,
+  `Compre online no ${STORE_NAME}. ${STORE_TAGLINE}`,
 );
 /** URL https da logo da loja. Vazio = logo textual com o nome da loja. */
 export const STORE_LOGO_URL = fromEnv("VITE_STORE_LOGO_URL", "");
@@ -38,9 +35,9 @@ export const STORE_LOGO_TEXT = fromEnv("VITE_STORE_LOGO_TEXT", "");
  * variáveis --primary/--primary-dark/--ink na raiz (ver __root.tsx).
  */
 export const STORE_COLORS = {
-  primary: fromEnv("VITE_STORE_PRIMARY_COLOR", "oklch(0.52 0.23 293)"),
-  primaryDark: fromEnv("VITE_STORE_PRIMARY_DARK_COLOR", "oklch(0.44 0.21 293)"),
-  ink: fromEnv("VITE_STORE_INK_COLOR", "oklch(0.21 0.03 293)"),
+  primary: fromEnv("VITE_STORE_PRIMARY_COLOR", "#e00202"),
+  primaryDark: fromEnv("VITE_STORE_PRIMARY_DARK_COLOR", "#b30002"),
+  ink: fromEnv("VITE_STORE_INK_COLOR", "#171717"),
 } as const;
 
 /** Número real do WhatsApp da loja (só dígitos, com DDI+DDD). */
@@ -62,7 +59,7 @@ export function formatWhatsappDisplay(number: string = WHATSAPP_NUMBER): string 
   return m ? `(${m[1]}) ${m[2]}-${m[3]}` : number;
 }
 
-/** Título de página/SEO: "Carrinho | Nexxa e-commerce". */
+/** Título de página/SEO: "Carrinho | Mercado Matos". */
 export const storeTitle = (page?: string) => (page ? `${page} | ${STORE_NAME}` : STORE_NAME);
 
 /** Linhas para a seção de marca do admin (somente leitura, via ambiente). */
@@ -73,7 +70,7 @@ export const STORE_BRANDING_FIELDS = [
   { env: "VITE_STORE_DESCRIPTION", label: "Descrição (SEO)", value: STORE_DESCRIPTION },
   {
     env: "VITE_STORE_LOGO_URL",
-    label: "URL da logo (vazio = logo textual)",
+    label: "URL da logo (vazio = logo oficial Mercado Matos)",
     value: STORE_LOGO_URL,
   },
   {

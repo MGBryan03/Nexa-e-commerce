@@ -8,11 +8,11 @@ import {
   storeTitle,
 } from "./store";
 
-describe("branding white-label (padrão Nexxa)", () => {
+describe("identidade Mercado Matos (loja única)", () => {
   it("nome padrão, título e cores", () => {
-    expect(STORE_NAME).toBe("Nexxa e-commerce");
-    expect(storeTitle("Carrinho")).toBe("Carrinho | Nexxa e-commerce");
-    expect(STORE_COLORS.primary).toBeTruthy();
+    expect(STORE_NAME).toBe("Mercado Matos");
+    expect(storeTitle("Carrinho")).toBe("Carrinho | Mercado Matos");
+    expect(STORE_COLORS.primary).toBe("#e00202");
   });
   it("mantém WhatsApp e formas de pagamento", () => {
     expect(WHATSAPP_NUMBER).toMatch(/^\d{12,13}$/);

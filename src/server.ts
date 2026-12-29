@@ -49,7 +49,7 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    // Fase 35: manifest/ícones white-label gerados da marca da loja.
+    // Fase 35: manifest/ícones do Mercado Matos gerados da identidade da loja.
     const path = new URL(request.url).pathname;
     if (path === "/manifest.webmanifest")
       return new Response(

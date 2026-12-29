@@ -1,6 +1,6 @@
 /**
  * Fase 35 — núcleo puro da PWA (contrato docs/FASE35-PWA.md).
- * Sem DOM/rede: manifest white-label, política de cache do service worker
+ * Sem DOM/rede: manifest do Mercado Matos, política de cache do service worker
  * (espelhada em public/sw.js), instruções de instalação, estado offline e
  * push. Regra central: NUNCA cachear resposta autenticada/financeira/
  * endereço/pedido/admin — só estáticos, fontes, ícones, imagens públicas e
@@ -21,7 +21,7 @@ export interface PwaBrand {
 }
 const HEX = /^#[0-9a-fA-F]{6}$/;
 export const pwaThemeColor = (c: string) =>
-  HEX.test(c.trim()) ? c.trim().toLowerCase() : "#6d28d9";
+  HEX.test(c.trim()) ? c.trim().toLowerCase() : "#e00202";
 export function buildManifest(b: PwaBrand) {
   const short = (b.shortName || b.name).slice(0, 12);
   const icon = (s: number, purpose: string) => ({
