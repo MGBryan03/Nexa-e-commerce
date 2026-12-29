@@ -33,7 +33,8 @@ const EXPECTED_ORDER = [
 
 // Fase 29: funcionários/permissões e logs/auditoria ganharam painel real.
 // Fase 32: fidelidade e recorrências ganhou painel real (LoyaltyPanel).
-const UNAVAILABLE = ["clientes", "notificacoes", "relatorios"];
+// Fase 33: clientes e notificações ganharam o painel CRM (CrmPanel).
+const UNAVAILABLE = ["relatorios"];
 
 describe("registry de módulos do admin", () => {
   it("mantém a ordem combinada da navegação", () => {
@@ -83,6 +84,28 @@ describe("registry de módulos do admin", () => {
     expect(resolveAdminModule("logs-auditoria")).toBe("logs-auditoria");
   });
 
+  it("clientes e notificações compartilham o painel crm, com seção inicial distinta (Fase 33)", () => {
+    expect(getAdminModule("clientes")).toMatchObject({
+      available: true,
+      panel: "crm",
+      requiredPermission: "customers.view",
+      initialSection: "customers",
+    });
+    expect(getAdminModule("notificacoes")).toMatchObject({
+      available: true,
+      panel: "crm",
+      requiredPermission: "campaigns.view",
+      initialSection: "notifications",
+    });
+    expect(resolveAdminModule("clientes")).toBe("clientes");
+    expect(resolveAdminModule("notificacoes")).toBe("notificacoes");
+    // Marketing abre notificações (campaigns.view), mas não clientes (PII).
+    expect(canAccessAdminModule("notificacoes", permissionsForRole("marketing"))).toBe(true);
+    expect(canAccessAdminModule("clientes", permissionsForRole("marketing"))).toBe(false);
+    expect(canAccessAdminModule("clientes", permissionsForRole("atendimento"))).toBe(true);
+    expect(canAccessAdminModule("notificacoes", permissionsForRole("atendimento"))).toBe(false);
+  });
+
   it("fidelidade e recorrências está disponível no painel loyalty (Fase 32)", () => {
     expect(getAdminModule("fidelidade-recorrencias")).toMatchObject({
       available: true,
@@ -111,6 +134,8 @@ describe("registry de módulos do admin", () => {
       financeiro: "payments.view",
       "fidelidade-recorrencias": "customers.view",
       midia: "media.view",
+      notificacoes: "campaigns.view",
+      relatorios: "dashboard.export",
       integracoes: "integrations.view",
       "funcionarios-permissoes": "employees.view",
       "logs-auditoria": "audit.view",
@@ -150,7 +175,7 @@ describe("acesso por permissão (Fase 29)", () => {
     expect(canAccessAdminModule(getAdminModule("financeiro"), gerente)).toBe(true);
     expect(canAccessAdminModule("integracoes", gerente)).toBe(true);
     // Indisponível não abre nem com a permissão (sem tela falsa).
-    expect(canAccessAdminModule("clientes", permissionsForRole("proprietario"))).toBe(false);
+    expect(canAccessAdminModule("clientes", permissionsForRole("proprietario"))).toBe(true);
     expect(canAccessAdminModule("relatorios", permissionsForRole("proprietario"))).toBe(false);
   });
 
@@ -179,7 +204,9 @@ describe("acesso por permissão (Fase 29)", () => {
     );
     expect(proprietario).toContain("funcionarios-permissoes");
     expect(proprietario).toContain("logs-auditoria");
-    expect(proprietario).not.toContain("clientes");
+    expect(proprietario).toContain("clientes");
+    expect(proprietario).toContain("notificacoes");
+    expect(proprietario).not.toContain("relatorios");
   });
 
   it("rota permitida resolve para ela mesma com permissões", () => {
@@ -210,7 +237,8 @@ describe("acesso por permissão (Fase 29)", () => {
   it("chave inválida ou indisponível com permissões cai no primeiro permitido", () => {
     expect(resolveAdminModule("nao-existe", permissionsForRole("entregador"))).toBe("entregas");
     expect(resolveAdminModule(null, permissionsForRole("estoquista"))).toBe("produtos");
-    expect(resolveAdminModule("clientes", permissionsForRole("proprietario"))).toBe("visao-geral");
+    expect(resolveAdminModule("clientes", permissionsForRole("proprietario"))).toBe("clientes");
+    expect(resolveAdminModule("clientes", permissionsForRole("marketing"))).toBe("visao-geral");
     expect(resolveAdminModule("relatorios", permissionsForRole("financeiro"))).toBe("visao-geral");
   });
 

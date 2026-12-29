@@ -221,3 +221,12 @@
 - [x] Scheduler manual pelo painel (admin + RBAC, service role só nessa RPC) com resultado real; status pg_cron honesto, nunca presumido
 - [x] Cliente/checkout: saldo/nível/recompensas, recorrência multi-item custom, propostas confirmar/pular, resgate pontos+recompensa no checkout via place_order_loyalty
 - [x] `0023` provada em Postgres descartável (cadeia completa, earn/resgate/reversão-dívida/proposta idempotente) e aplicada em gslydyfzyzukxkpjzhxx com smoke (210 produtos, resgate ligado, tiers inativos); pg_cron ausente no projeto = scheduler manual/externo, sem cobrança automática
+
+# Fase 33 — CRM, segmentação e atendimento (entregue, migration 0024 aplicada)
+> Contrato em `docs/FASE33-CRM-ATENDIMENTO.md`.
+- [x] Admin Clientes/Notificações: histórico/ticket/frequência/última/pontos/chamados, PII mascarada sem edit/export, RBAC/RLS
+- [x] Segmentos transparentes novos/recorrentes/inativos/carrinho abandonado/fidelidade/categoria/aniversário voluntário, sem inferir sensível
+- [x] Campanhas oferta/cupom/reposição/aniversário/lembrete/fidelidade com agendamento/prévia/confirmação/cancelamento/relatório real
+- [x] Marketing opt-in por canal separado do transacional, opt-out imediato, frequency cap/dedupe/outbox; externos desativados sem adapter/credencial, nunca sent simulado
+- [x] Atendimento chamados/pedido/responsável/prioridade/mensagens/nota interna invisível ao cliente
+- [x] `0024` provada descartável (cadeia completa, idempotente, smoke 18/18) e aplicada gslydyfzyzukxkpjzhxx com smoke real

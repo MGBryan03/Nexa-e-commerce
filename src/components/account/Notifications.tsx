@@ -6,6 +6,14 @@ import { format } from "date-fns";
 import { Bell } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
+import { useServerFn } from "@tanstack/react-start";
+import {
+  getMyBirthDate,
+  getMyCrmConsent,
+  setMyBirthDate,
+  setMyCrmConsent,
+  type CrmChannel,
+} from "@/lib/crm.functions";
 import {
   DEFAULT_PREFS,
   NOTIFICATION_EVENTS,
@@ -117,6 +125,8 @@ export function Notifications({ userId }: { userId: string }) {
         </form>
       )}
 
+      <MarketingConsent userId={userId} />
+
       <div className="mt-6">
         <h3 className="text-sm font-semibold">Histórico de notificações</h3>
         {listQ.isLoading ? (
@@ -157,5 +167,166 @@ export function Notifications({ userId }: { userId: string }) {
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * Consentimento de MARKETING (Fase 33) — separado dos avisos de pedido
+ * acima (transacionais): desligar propaganda aqui nunca desliga aviso
+ * de pedido, e vice-versa. Estado real via `getMyCrmConsent`
+ * (sem registro = não consentiu); cada toggle grava na hora com
+ * `setMyCrmConsent({ channel, granted, source: "preferencias" })`.
+ * Opt-out vale imediatamente para as próximas campanhas do canal.
+ * Canais são só in_app/email/whatsapp/push. Nenhum outro
+ * dado é coletado aqui: sem endpoint de atualização no backend, nada
+ * é pedido nem guardado por esta tela.
+ */
+const MARKETING_CHANNELS: [CrmChannel, string, string][] = [
+  ["in_app", "Dentro da conta", "Ofertas e novidades aqui na sua conta da loja."],
+  ["email", "E-mail", "Ofertas e novidades no seu e-mail."],
+  ["whatsapp", "WhatsApp", "Ofertas e novidades no telefone cadastrado."],
+  ["push", "Push", "Ofertas e novidades como notificação no aparelho."],
+];
+
+function MarketingConsent({ userId }: { userId: string }) {
+  const qc = useQueryClient();
+  const getConsent = useServerFn(getMyCrmConsent);
+  const setConsent = useServerFn(setMyCrmConsent);
+  const getBirthDate = useServerFn(getMyBirthDate);
+  const setBirthDate = useServerFn(setMyBirthDate);
+  const birthQuery = useQuery({ queryKey: ["birth-date", userId], queryFn: () => getBirthDate() });
+  const saveBirthDate = useMutation({
+    mutationFn: async (birthDate: string | null) => setBirthDate({ data: { birthDate } }),
+    onSuccess: (result) => {
+      qc.setQueryData(["birth-date", userId], result);
+      toast.success("Aniversário salvo.");
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Não foi possível salvar."),
+  });
+  const query = useQuery({
+    queryKey: ["marketing-consent", userId],
+    queryFn: () => getConsent(),
+  });
+
+  const save = useMutation({
+    mutationFn: async (args: { channel: CrmChannel; granted: boolean }) =>
+      setConsent({ data: { ...args, source: "preferencias" } }),
+    onSuccess: (result) => {
+      qc.setQueryData(["marketing-consent", userId], result);
+      toast.success("Preferências de marketing salvas.");
+    },
+    onError: (e) => {
+      toast.error(e instanceof Error ? e.message : "Não foi possível salvar. Tente de novo.");
+      void query.refetch();
+    },
+  });
+  const optOutAll = useMutation({
+    mutationFn: async () => {
+      let last: Awaited<ReturnType<typeof setConsent>> | null = null;
+      for (const [channel] of MARKETING_CHANNELS) {
+        last = await setConsent({
+          data: { channel, granted: false, source: "preferencias" },
+        });
+      }
+      return last;
+    },
+    onSuccess: (result) => {
+      if (result) qc.setQueryData(["marketing-consent", userId], result);
+      toast.success("Marketing desligado em todos os canais.");
+    },
+    onError: (e) => {
+      toast.error(
+        e instanceof Error ? e.message : "Não foi possível desligar tudo. Tente de novo.",
+      );
+      void query.refetch();
+    },
+  });
+
+  const consentOf = (channel: CrmChannel) =>
+    query.data?.consents.find((c) => c.channel === channel);
+  const granted = (channel: CrmChannel) => consentOf(channel)?.state === "granted";
+  const anyOn = MARKETING_CHANNELS.some(([channel]) => granted(channel));
+  const busy = save.isPending || optOutAll.isPending;
+
+  return (
+    <div className="mt-6 border-t border-border pt-5">
+      <h3 className="text-sm font-semibold">Ofertas e novidades (marketing)</h3>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Isto é só propaganda: ofertas e novidades da loja. É separado dos avisos dos seus pedidos
+        acima — desligar aqui <strong>não</strong> desliga aviso de pedido, e você pode desligar
+        quando quiser (opt-out), sem precisar falar com a loja. Sem registro, a loja não manda
+        marketing naquele canal. Por e-mail, WhatsApp e push o consentimento fica registrado, mas o
+        envio externo ainda depende de a loja conectar o serviço de envio — só dentro da conta a
+        oferta chega de verdade por enquanto.
+      </p>
+      {query.isLoading ? (
+        <Loading className="mt-3" />
+      ) : query.isError ? (
+        <p className="mt-3 text-sm text-destructive">
+          Não foi possível carregar suas preferências de marketing.{" "}
+          <button
+            type="button"
+            className="font-semibold underline"
+            onClick={() => void query.refetch()}
+          >
+            Tentar de novo
+          </button>
+        </p>
+      ) : (
+        <>
+          <ul className="mt-2 divide-y divide-border">
+            {MARKETING_CHANNELS.map(([channel, text, description]) => {
+              const consent = consentOf(channel);
+              return (
+                <li key={channel} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <label htmlFor={`mkt-${channel}`}>
+                    {text}
+                    <span className="block text-xs text-muted-foreground">
+                      {description}
+                      {consent?.state === "granted" && consent.consentAt
+                        ? ` Autorizado em ${format(new Date(consent.consentAt), "dd/MM/yyyy")}.`
+                        : consent?.state === "denied" && consent.optoutAt
+                          ? ` Desligado em ${format(new Date(consent.optoutAt), "dd/MM/yyyy")}.`
+                          : consent?.state === "unknown"
+                            ? " Sem registro: a loja não manda marketing aqui."
+                            : ""}
+                    </span>
+                  </label>
+                  <Switch
+                    id={`mkt-${channel}`}
+                    checked={granted(channel)}
+                    disabled={busy}
+                    onCheckedChange={(v) => save.mutate({ channel, granted: v })}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+          <label className="mt-4 block text-sm">
+            Aniversário (opcional)
+            <span className="block text-xs text-muted-foreground">
+              Só se você quiser receber oferta de aniversário. Pode apagar quando quiser.
+            </span>
+            <input
+              type="date"
+              className="mt-2 h-10 rounded-lg border border-border bg-background px-3"
+              value={birthQuery.data?.birthDate ?? ""}
+              disabled={birthQuery.isLoading || saveBirthDate.isPending}
+              onChange={(e) => saveBirthDate.mutate(e.target.value || null)}
+            />
+          </label>
+          {anyOn && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => optOutAll.mutate()}
+              className="mt-2 h-10 rounded-lg border border-border px-4 text-sm font-semibold hover:bg-muted disabled:opacity-60"
+            >
+              {optOutAll.isPending ? "Desligando…" : "Não quero receber marketing em nenhum canal"}
+            </button>
+          )}
+        </>
+      )}
+    </div>
   );
 }

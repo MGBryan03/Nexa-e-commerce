@@ -1,5 +1,6 @@
 import { AdminShell } from "@/components/admin/AdminShell";
 import { ConfigPanel } from "@/components/admin/ConfigPanel";
+import { CrmPanel } from "@/components/admin/CrmPanel";
 import { DashboardPanel } from "@/components/admin/DashboardPanel";
 import { IntegrationsPanel } from "@/components/admin/IntegrationsPanel";
 import { LogisticsPanel } from "@/components/admin/LogisticsPanel";
@@ -149,6 +150,10 @@ function AdminModulePanel({
       return <ProductsPanel key="departamentos-categorias" initialSection="categories" />;
     case "estoque":
       return <StockPanel />;
+    case "clientes":
+      return <CrmPanel key="clientes" initialSection="customers" />;
+    case "notificacoes":
+      return <CrmPanel key="notificacoes" initialSection="notifications" />;
     case "promocoes":
       return <PromotionsPanel />;
     case "entregas":

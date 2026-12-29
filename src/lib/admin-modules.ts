@@ -46,6 +46,7 @@ export type AdminPanelId =
   | "logistics"
   | "payments"
   | "loyalty"
+  | "crm"
   | "media"
   | "integrations"
   | "rbac"
@@ -62,8 +63,11 @@ export interface AdminModuleDef {
   requiredPermission: Permission;
   /** Motivo curto exibido junto ao selo "Indisponível". Só nos indisponíveis. */
   unavailableReason?: string;
-  /** Seção inicial quando o painel tem seções (Produtos x Categorias). */
-  initialSection?: "products" | "categories";
+  /**
+   * Seção inicial quando o painel tem seções: Produtos x Categorias e,
+   * no CRM (Fase 33), Clientes x Notificações.
+   */
+  initialSection?: "products" | "categories" | "customers" | "notifications";
 }
 
 export const ADMIN_MODULES: readonly AdminModuleDef[] = [
@@ -107,10 +111,10 @@ export const ADMIN_MODULES: readonly AdminModuleDef[] = [
   {
     key: "clientes",
     label: "Clientes",
-    available: false,
-    panel: null,
+    available: true,
+    panel: "crm",
     requiredPermission: "customers.view",
-    unavailableReason: "Ainda sem painel de clientes.",
+    initialSection: "customers",
   },
   {
     key: "promocoes",
@@ -150,10 +154,10 @@ export const ADMIN_MODULES: readonly AdminModuleDef[] = [
   {
     key: "notificacoes",
     label: "Notificações",
-    available: false,
-    panel: null,
-    requiredPermission: "settings.view",
-    unavailableReason: "Avisos hoje são só dentro da conta do cliente.",
+    available: true,
+    panel: "crm",
+    requiredPermission: "campaigns.view",
+    initialSection: "notifications",
   },
   {
     key: "relatorios",
