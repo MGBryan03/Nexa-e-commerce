@@ -107,3 +107,13 @@
 - [x] ProductImage sem LoremFlickr: só foto cadastrada ou fallback neutro de indisponível
 - [x] Migration `0009` escrita: media_assets/media_links, bucket/policies restritos, exclusão em uso bloqueada (UI+servidor+trigger)
 - [ ] Aplicar a `0009` em ambiente identificado com backup/restore/homologação e provar upload→registro→vínculo→vitrine (produção só com autorização separada)
+
+# Fase 19 — Busca inteligente (código entregue, migration não aplicada)
+
+> Contrato em `docs/FASE19-BUSCA-INTELIGENTE.md`.
+
+- [x] Motor: acentos/caixa, parcial, typo (arros→arroz), sinônimos configuráveis (coca→Coca-Cola), nome/marca/SKU/EAN/categoria/subcategoria/características, leite sem lactose prioriza zero-lactose, inativos fora, did-you-mean do vocabulário real
+- [x] Filtros combináveis (departamento/subcategoria/marca/preço/disponibilidade/unidade/promoção/características), ordenação relevância/mais vendidos/preço/nome/desconto, chips ativos, contagem, limpar todos
+- [x] Busca global de qualquer rota, URL sincronizada/compartilhável, autocomplete debounce+cancelamento+teclado/a11y, histórico local excluível, populares de termos reais (sem PII)
+- [x] Servidor paginado (searchCatalogPage) + migration `0010` escrita: pg_trgm/FTS, search_synonyms/search_terms, RPCs search/record/popular; popularidade = vendas reais 30d, sem base cai p/ relevância
+- [ ] Aplicar a `0010` em ambiente identificado com backup/restore/homologação e smoke das RPCs (produção só com autorização separada); até lá resultados usam motor local e servidor cai p/ PostgREST paginado

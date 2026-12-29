@@ -1,0 +1,195 @@
+/**
+ * Busca inteligente paginada (Fase 19) — lado servidor.
+ *
+ * Caminho principal: RPC `search_products` (migration 0010) com normalização
+ * sem acento, sinônimos, trigram (erro de digitação), FTS português, filtros
+ * e popularidade real (vendas de 30 dias), paginando no banco.
+ *
+ * Enquanto a migration 0010 não é aplicada no ambiente, a RPC não existe e
+ * cai para o fallback: consulta PostgREST paginada (`range` + `count exact`)
+ * sobre produtos ativos, com os mesmos filtros. O fallback NÃO carrega o
+ * catálogo todo; as diferenças são só de qualidade da busca:
+ * - texto: `ilike` por palavra em nome/marca/SKU/EAN/departamento/subcategoria
+ *   (sem sinônimo, sem correção de digitação, sensível a acento);
+ * - ordenação: preço e nome de verdade; desconto aproxima por `old_price`
+ *   desc; relevância e popularidade não têm como ser calculadas aqui e usam
+ *   ordem estável por `id` (documentado, não é ranking disfarçado);
+ * - `popularity` ausente nos produtos (sem dado, não zero inventado).
+ */
+import { createServerFn } from "@tanstack/react-start";
+import type { Product } from "@/data/products";
+import { mapCatalogProduct, type CatalogProductRow } from "@/lib/catalog-map";
+import { PRODUCT_SELECT_FASE17, PRODUCT_SELECT_LEGACY, publicDb } from "@/lib/catalog.functions";
+import {
+  DIET_COLUMNS,
+  normalizeSearchTerm,
+  validateSearchPageInput,
+  type DietFilter,
+  type SearchPageInput,
+} from "@/lib/search-input";
+
+export type { SearchPageInput };
+
+export type SearchPageResult = {
+  products: Product[];
+  total: number;
+  page: number;
+  pageSize: number;
+  source: "rpc" | "fallback";
+};
+
+export type PopularSearchesResult = {
+  terms: { term: string; count: number }[];
+  source: "rpc" | "none";
+};
+
+type Db = ReturnType<typeof publicDb>;
+
+/** Página via PostgREST quando a RPC da migration 0010 ainda não existe. */
+async function fallbackPage(
+  db: Db,
+  input: SearchPageInput,
+  offset: number,
+): Promise<{ products: Product[]; total: number }> {
+  const run = (select: string) => {
+    let query = db
+      .from("products")
+      .select(select as typeof PRODUCT_SELECT_FASE17, { count: "exact" })
+      .eq("active", true)
+      .eq("status", "active");
+    if (input.cats.length) query = query.in("category_slug", input.cats);
+    if (input.brands.length) query = query.in("brand", input.brands);
+    if (input.subcats.length) query = query.in("subcategory", input.subcats);
+    if (input.units.length) query = query.in("unit", input.units);
+    if (input.min != null) query = query.gte("price", input.min);
+    if (input.max != null) query = query.lte("price", input.max);
+    // Oferta = old_price preenchido: a constraint do banco (0000) garante
+    // old_price > price quando não nulo, e o PostgREST não compara colunas.
+    if (input.offers) query = query.not("old_price", "is", null);
+    if (input.available) query = query.or("stock.is.null,stock.gt.0");
+    for (const diet of input.diets as DietFilter[]) query = query.eq(DIET_COLUMNS[diet], true);
+    // Cada palavra precisa aparecer em algum campo (or por palavra, AND entre elas).
+    const tokens = input.q
+      .replace(/[%_,()\\"]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 5);
+    for (const token of tokens) {
+      const like = `%${token}%`;
+      query = query.or(
+        `name.ilike.${like},brand.ilike.${like},sku.ilike.${like},ean.ilike.${like},` +
+          `category_slug.ilike.${like},subcategory.ilike.${like}`,
+      );
+    }
+    const ordered =
+      input.sort === "price-asc"
+        ? query.order("price", { ascending: true }).order("id")
+        : input.sort === "price-desc"
+          ? query.order("price", { ascending: false }).order("id")
+          : input.sort === "name"
+            ? query.order("name", { ascending: true }).order("id")
+            : input.sort === "discount"
+              ? query.order("old_price", { ascending: false, nullsFirst: false }).order("id")
+              : // relevance/popularity sem RPC: ordem estável por id.
+                query.order("id");
+    return ordered.range(offset, offset + input.pageSize - 1);
+  };
+
+  let result = await run(PRODUCT_SELECT_FASE17);
+  if (result.error) {
+    // Migration 0008 pendente neste ambiente: select legado, como no catálogo.
+    const legacy = await run(PRODUCT_SELECT_LEGACY);
+    if (!legacy.error) result = legacy;
+  }
+  if (result.error) {
+    console.error("searchCatalogPage fallback", result.error);
+    return { products: [], total: 0 };
+  }
+  return {
+    products: (result.data as unknown as CatalogProductRow[]).map((r) => mapCatalogProduct(r)),
+    total: result.count ?? 0,
+  };
+}
+
+/** Busca paginada do catálogo (ver cabeçalho: RPC, com fallback pré-migration). */
+export const searchCatalogPage = createServerFn({ method: "GET" })
+  .inputValidator((d: SearchPageInput) => validateSearchPageInput(d))
+  .handler(async ({ data: input }): Promise<SearchPageResult> => {
+    const db = publicDb();
+    const offset = (input.page - 1) * input.pageSize;
+    const base = { page: input.page, pageSize: input.pageSize };
+    try {
+      const { data: rows, error } = await db.rpc("search_products", {
+        _q: input.q,
+        _cats: input.cats,
+        _brands: input.brands,
+        _subcats: input.subcats,
+        _units: input.units,
+        _min: input.min ?? null,
+        _max: input.max ?? null,
+        _offers: input.offers,
+        _available: input.available,
+        _diets: input.diets,
+        _sort: input.sort,
+        _limit: input.pageSize,
+        _offset: offset,
+      });
+      if (!error && rows) {
+        return {
+          ...base,
+          products: rows.map((r) => ({
+            ...mapCatalogProduct(r),
+            popularity: Number(r.popularity ?? 0),
+          })),
+          total: Number(rows[0]?.total_count ?? 0),
+          source: "rpc",
+        };
+      }
+      // RPC ausente (migration 0010 pendente) ou erro: fallback paginado.
+      console.error("search_products", error);
+    } catch (e) {
+      console.error("search_products", e);
+    }
+    const fallback = await fallbackPage(db, input, offset);
+    return { ...base, ...fallback, source: "fallback" };
+  });
+
+/** Termos mais buscados (agregado sem PII); vazio enquanto a 0010 não roda. */
+export const getPopularSearches = createServerFn({ method: "GET" }).handler(
+  async (): Promise<PopularSearchesResult> => {
+    try {
+      const { data: rows, error } = await publicDb().rpc("popular_search_terms", { _limit: 8 });
+      if (error || !rows) {
+        console.error("popular_search_terms", error);
+        return { terms: [], source: "none" };
+      }
+      return {
+        terms: rows.map((r) => ({ term: r.term, count: Number(r.count) })),
+        source: "rpc",
+      };
+    } catch (e) {
+      console.error("popular_search_terms", e);
+      return { terms: [], source: "none" };
+    }
+  },
+);
+
+/** Registra um termo buscado (contagem agregada, sem PII). Nunca lança. */
+export const recordSearchTerm = createServerFn({ method: "POST" })
+  .inputValidator((d: { term: string }) => ({ term: normalizeSearchTerm(d?.term) }))
+  .handler(async ({ data }): Promise<{ recorded: boolean }> => {
+    if (!data.term) return { recorded: false };
+    try {
+      const { data: recorded, error } = await publicDb().rpc("record_search_term", {
+        _term: data.term,
+      });
+      if (error) {
+        console.error("record_search_term", error);
+        return { recorded: false };
+      }
+      return { recorded: recorded === true };
+    } catch (e) {
+      console.error("record_search_term", e);
+      return { recorded: false };
+    }
+  });

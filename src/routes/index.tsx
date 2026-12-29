@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { STORE_NAME } from "@/config/store";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { createFileRoute } from "@tanstack/react-router";
 import { Clock, ShieldCheck, Truck, Wallet } from "lucide-react";
 import { Header } from "@/components/Header";
@@ -10,12 +11,23 @@ import { CatalogResults, EMPTY_FILTERS } from "@/components/CatalogResults";
 import { CategorySkeleton, ProductGridSkeleton } from "@/components/Skeletons";
 import { dietFilters, type DietKey } from "@/data/products";
 import { useCatalog } from "@/lib/catalog";
-import { hasActiveFilters, type CatalogFilters } from "@/lib/catalog-search";
+import {
+  filtersToSearch,
+  hasActiveFilters,
+  parseCatalogSearch,
+  type CatalogFilters,
+} from "@/lib/catalog-search";
+import { addSearchHistory } from "@/lib/search-history";
+import { recordSearchTerm } from "@/lib/search.functions";
 import hero from "@/assets/hero-mercado.jpg";
 import { routeError } from "@/components/RouteError";
 import { SectionBoundary } from "@/components/SectionBoundary";
 
 export const Route = createFileRoute("/")({
+  // Busca/filtros vivem na URL (compartilhável, voltar/avançar funciona).
+  // parseCatalogSearch valida; filtersToSearch re-serializa só o não-padrão,
+  // para a URL não ganhar cats=[]&offers=false etc. a cada navegação.
+  validateSearch: (search: Record<string, unknown>) => filtersToSearch(parseCatalogSearch(search)),
   head: () => ({
     meta: [
       { title: `${STORE_NAME} | Compre online com entrega rápida` },
@@ -38,10 +50,28 @@ export const Route = createFileRoute("/")({
   errorComponent: routeError("catalogo", "o catálogo"),
 });
 
+/** Search da URL (já validado) -> filtros completos. */
+function toFilters(search: unknown): CatalogFilters {
+  return parseCatalogSearch(
+    search && typeof search === "object" ? (search as Record<string, unknown>) : {},
+  );
+}
+
+const searchKey = (f: CatalogFilters) => JSON.stringify(filtersToSearch(f));
+const hasUrlFilters = (f: CatalogFilters) =>
+  hasActiveFilters(f) || Object.keys(filtersToSearch(f)).length > 0;
+
 function Index() {
   const { products, categories, ready } = useCatalog();
-  const [filters, setFilters] = useState<CatalogFilters>(EMPTY_FILTERS);
-  const [browse, setBrowse] = useState(false);
+  const urlSearch = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const recordTerm = useServerFn(recordSearchTerm);
+  const [filters, setFilters] = useState<CatalogFilters>(() => toFilters(urlSearch));
+  const [browse, setBrowse] = useState(() => hasUrlFilters(toFilters(urlSearch)));
+  // Último search que NÓS escrevemos na URL: distingue eco da própria escrita
+  // (ignorar) de voltar/avançar ou link externo (aplicar aos filtros).
+  const lastUrlKeyRef = useRef(searchKey(toFilters(urlSearch)));
+  const lastRecordedRef = useRef<{ term: string; at: number } | null>(null);
   const query = filters.q;
   const diets = filters.diets;
   const setQuery = (q: string) => setFilters((f) => ({ ...f, q }));
@@ -51,12 +81,53 @@ function Index() {
       diets: f.diets.includes(k) ? f.diets.filter((d) => d !== k) : [...f.diets, k],
     }));
 
+  // Filtros -> URL (replace, com debounce p/ não gravar a cada tecla).
+  useEffect(() => {
+    const key = searchKey(filters);
+    if (key === lastUrlKeyRef.current) return;
+    const timer = window.setTimeout(() => {
+      lastUrlKeyRef.current = key;
+      void navigate({
+        search: filtersToSearch(filters) as never,
+        replace: true,
+        resetScroll: false,
+      });
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [filters, navigate]);
+
+  // URL -> filtros (voltar/avançar, link compartilhado, busca vinda de outra rota).
+  useEffect(() => {
+    const incoming = toFilters(urlSearch);
+    const key = searchKey(incoming);
+    if (key === lastUrlKeyRef.current) return;
+    lastUrlKeyRef.current = key;
+    setFilters(incoming);
+    setBrowse(hasUrlFilters(incoming));
+  }, [urlSearch]);
+
+  // Submissão real da busca (Enter/termo): registra uma vez, sem duplicar por tecla.
+  const submitSearch = (raw: string) => {
+    const term = raw.trim();
+    setFilters((f) => ({ ...f, q: term }));
+    setBrowse(term.length > 0);
+    if (!term) return;
+    addSearchHistory(term);
+    const now = Date.now();
+    const last = lastRecordedRef.current;
+    if (last && last.term === term.toLowerCase() && now - last.at < 3000) return;
+    lastRecordedRef.current = { term: term.toLowerCase(), at: now };
+    recordTerm({ data: { term } }).catch(() => {
+      /* registro de popularidade é best-effort */
+    });
+  };
+
   const showResults = browse || hasActiveFilters(filters);
   const offers = products.filter((p) => p.oldPrice);
 
   return (
     <div className="min-h-screen bg-background">
-      <Header query={query} onQueryChange={setQuery} />
+      <Header query={query} onQueryChange={setQuery} onSubmit={submitSearch} />
 
       <div className="border-b border-border bg-card">
         <div className="mx-auto flex max-w-7xl items-center gap-2 overflow-x-auto px-4 py-3">

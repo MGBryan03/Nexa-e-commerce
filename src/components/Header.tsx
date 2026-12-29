@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { STORE_NAME, STORE_TAGLINE, formatWhatsappDisplay } from "@/config/store";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { checkIsAdmin } from "@/lib/admin.functions";
+import { addSearchHistory } from "@/lib/search-history";
+import { recordSearchTerm } from "@/lib/search.functions";
 import { LayoutDashboard, MapPin, Menu, ShoppingCart, User, X } from "lucide-react";
 import { Logo } from "./Logo";
 import { SearchBox } from "./SearchBox";
@@ -15,10 +17,38 @@ import { ThemeToggle } from "./ThemeToggle";
 export function Header({
   query,
   onQueryChange,
+  onSubmit,
 }: {
   query?: string;
   onQueryChange?: (v: string) => void;
+  /** Submissão da busca na home (registra o termo e mostra resultados). */
+  onSubmit?: (q: string) => void;
 }) {
+  const navigate = useNavigate();
+  const recordTerm = useServerFn(recordSearchTerm);
+  const lastRecordedRef = useRef<{ term: string; at: number } | null>(null);
+  // Fora da home (sem onQueryChange) o Header guarda o texto localmente e, ao
+  // submeter, navega para a home já com a busca na URL.
+  const [localQuery, setLocalQuery] = useState("");
+  const searchValue = onQueryChange ? (query ?? "") : localQuery;
+  const handleQueryChange = onQueryChange ?? setLocalQuery;
+  const handleSearchSubmit = (q: string) => {
+    if (onSubmit) onSubmit(q);
+    else if (onQueryChange) onQueryChange(q);
+    else if (q.trim()) {
+      const term = q.trim();
+      addSearchHistory(term);
+      const now = Date.now();
+      const last = lastRecordedRef.current;
+      if (!last || last.term !== term.toLowerCase() || now - last.at >= 3000) {
+        lastRecordedRef.current = { term: term.toLowerCase(), at: now };
+        recordTerm({ data: { term } }).catch(() => {
+          /* registro de popularidade é best-effort */
+        });
+      }
+      void navigate({ to: "/", search: { q: term } as never });
+    } else void navigate({ to: "/" });
+  };
   const { count, setDrawerOpen } = useCart();
   const { categories } = useCatalog();
   const { user } = useAuth();
@@ -59,8 +89,9 @@ export function Header({
           <Logo className="h-8 sm:h-10" />
 
           <SearchBox
-            value={query ?? ""}
-            onChange={(v) => onQueryChange?.(v)}
+            value={searchValue}
+            onChange={handleQueryChange}
+            onSubmit={handleSearchSubmit}
             placeholder={`Buscar produtos — ${STORE_NAME}`}
             className="hidden flex-1 md:block"
             inputClassName="h-11 border border-transparent focus:border-ink"
@@ -119,8 +150,9 @@ export function Header({
 
         <div className="px-4 pb-3 md:hidden" data-mobile-search>
           <SearchBox
-            value={query ?? ""}
-            onChange={(v) => onQueryChange?.(v)}
+            value={searchValue}
+            onChange={handleQueryChange}
+            onSubmit={handleSearchSubmit}
             placeholder="Buscar produtos"
             inputClassName="h-10"
           />

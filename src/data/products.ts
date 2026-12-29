@@ -69,6 +69,10 @@ export type Product = {
   /** Tolerância de peso sem confirmação (%); padrão 0. */
   weightTolerancePercent?: number | undefined;
   variants?: ProductVariant[] | undefined;
+  /** Vendas/popularidade (ex.: unidades vendidas) p/ ordenação "Mais vendidos"; ausente = sem dado. */
+  popularity?: number | undefined;
+  /** Ausente/"active" = visível; "inactive"/"archived" = fora da busca e da vitrine. */
+  status?: "active" | "inactive" | "archived" | undefined;
 };
 
 export type SaleMode = "unit" | "weight";

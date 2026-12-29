@@ -23,14 +23,19 @@ export type Catalog = {
 /** Loja padrão desta vitrine enquanto não há resolução por domínio/slug. */
 export const DEFAULT_STORE_SLUG = "nexxa-ecommerce";
 
-const PRODUCT_SELECT_LEGACY =
+export const PRODUCT_SELECT_LEGACY =
   "id, name, brand, category_slug, price, old_price, unit, emoji, image_url, gluten_free, lactose_free, vegan, organic, high_protein, stock, slug, images, manufacturer, subcategory, short_description, description, net_content, pack_qty, ingredients, nutrition, allergens, origin, storage_info, notes, related_ids";
-const PRODUCT_SELECT_FASE17 =
+export const PRODUCT_SELECT_FASE17 =
   PRODUCT_SELECT_LEGACY +
   ", store_id, category_name, sku, ean, sale_mode, price_per_kg, min_increment_grams, default_grams, weight_tolerance_percent, weight_value, weight_unit, volume_value, volume_unit, external_id";
 
-/** Catálogo público (somente produtos ativos — garantido pela política de acesso do banco). */
-function publicDb() {
+/**
+ * Cliente público (chave publicável, sem sessão) do catálogo/busca.
+ * Exportado para `search.functions.ts` reutilizar a mesma configuração
+ * (inclusive o ajuste de Authorization da chave `sb_`) sem duplicar.
+ * Só deve ser chamado dentro de handlers de server function.
+ */
+export function publicDb() {
   const url = process.env["SUPABASE_URL"];
   const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
   if (!url || !key) throw new Error("Catálogo indisponível: servidor não configurado.");
@@ -134,6 +139,25 @@ export const getCatalog = createServerFn({ method: "GET" }).handler(async (): Pr
   const products: Product[] = (prods.data as CatalogProductRow[]).map((r) =>
     mapCatalogProduct(r, variantsByProduct.get(r.id) ?? []),
   );
+
+  // Popularidade real (Fase 19): unidades vendidas nos últimos 30 dias via
+  // `best_sellers` (só agregados, sem dados de clientes; retorna vazio com
+  // menos de 3 pedidos válidos no período). Só os 24 mais vendidos ganham
+  // `popularity`; os demais ficam sem o campo (sem dado, não zero inventado).
+  // Falha aqui não derruba o catálogo: a vitrine abre sem o ranking.
+  try {
+    const { data: best, error: bestError } = await db.rpc("best_sellers", { _limit: 24 });
+    if (bestError) console.error("getCatalog best_sellers", bestError);
+    else if (best?.length) {
+      const quantityById = new Map(best.map((r) => [r.product_id, Number(r.quantity)]));
+      for (const p of products) {
+        const quantity = quantityById.get(p.id);
+        if (quantity != null) p.popularity = quantity;
+      }
+    }
+  } catch (e) {
+    console.error("getCatalog best_sellers", e);
+  }
   // Ordena IDs numericamente para manter a ordem original da vitrine.
   products.sort((a, b) => Number(a.id) - Number(b.id) || a.id.localeCompare(b.id));
 

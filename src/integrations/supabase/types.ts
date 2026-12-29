@@ -1055,6 +1055,50 @@ export type Database = {
         };
         Relationships: [];
       };
+      search_synonyms: {
+        Row: {
+          active: boolean;
+          created_at: string;
+          expansion: string;
+          id: string;
+          term: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          active?: boolean;
+          created_at?: string;
+          expansion: string;
+          id?: string;
+          term: string;
+        };
+        Update: {
+          active?: boolean;
+          created_at?: string;
+          expansion?: string;
+          id?: string;
+          term?: string;
+        };
+        Relationships: [];
+      };
+      search_terms: {
+        Row: {
+          count: number;
+          last_at: string;
+          term: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          count?: number;
+          last_at?: string;
+          term: string;
+        };
+        Update: {
+          count?: number;
+          last_at?: string;
+          term?: string;
+        };
+        Relationships: [];
+      };
       stores: {
         Row: {
           active: boolean;
@@ -1279,9 +1323,84 @@ export type Database = {
         };
         Returns: Json;
       };
+      popular_search_terms: {
+        Args: { _limit?: number };
+        Returns: {
+          count: number;
+          term: string;
+        }[];
+      };
+      record_search_term: {
+        Args: { _term: string };
+        Returns: boolean;
+      };
       register_order_item_actual_weight: {
         Args: { _item_id: string; _actual_grams: number; _approved?: boolean | null };
         Returns: Json;
+      };
+      search_products: {
+        Args: {
+          _available?: boolean;
+          _brands?: string[];
+          _cats?: string[];
+          _diets?: string[];
+          _limit?: number;
+          _max?: number | null;
+          _min?: number | null;
+          _offers?: boolean;
+          _offset?: number;
+          _q?: string;
+          _sort?: string;
+          _subcats?: string[];
+          _units?: string[];
+        };
+        Returns: {
+          brand: string;
+          category_name: string | null;
+          category_slug: string;
+          default_grams: number | null;
+          description: string | null;
+          ean: string | null;
+          emoji: string;
+          external_id: string | null;
+          gluten_free: boolean | null;
+          high_protein: boolean | null;
+          id: string;
+          image_url: string | null;
+          images: string[];
+          ingredients: string | null;
+          lactose_free: boolean | null;
+          manufacturer: string | null;
+          min_increment_grams: number | null;
+          name: string;
+          net_content: string | null;
+          notes: string | null;
+          nutrition: string | null;
+          old_price: number | null;
+          organic: boolean | null;
+          origin: string | null;
+          pack_qty: number | null;
+          popularity: number;
+          price: number;
+          price_per_kg: number | null;
+          related_ids: string[];
+          sale_mode: string;
+          short_description: string | null;
+          sku: string | null;
+          slug: string | null;
+          stock: number | null;
+          storage_info: string | null;
+          store_id: string | null;
+          subcategory: string | null;
+          total_count: number;
+          unit: string;
+          vegan: boolean | null;
+          volume_unit: string | null;
+          volume_value: number | null;
+          weight_tolerance_percent: number | null;
+          weight_unit: string | null;
+          weight_value: number | null;
+        }[];
       };
       slot_availability: {
         Args: { _from: string; _to: string };
