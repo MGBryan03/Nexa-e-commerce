@@ -900,7 +900,7 @@ BEGIN
            sum(coalesce(x->>'qty', x->>'quantity')::numeric)::numeric(14,3) AS qty,
            bool_and(coalesce(x->>'unknown_stock_confirmed', '') = 'true') AS confirmed
     FROM jsonb_array_elements(_items) x GROUP BY 1, 2
-    ORDER BY 1, coalesce(nullif(x->>'variant_id', ''), '')
+    ORDER BY 1, 2
   LOOP
     SELECT * INTO p FROM public.products WHERE id = it.pid AND active;
     IF NOT FOUND THEN
@@ -953,7 +953,7 @@ BEGIN
            sum(coalesce(x->>'qty', x->>'quantity')::numeric)::numeric(14,3) AS qty,
            bool_and(coalesce(x->>'unknown_stock_confirmed', '') = 'true') AS confirmed
     FROM jsonb_array_elements(_items) x GROUP BY 1, 2
-    ORDER BY 1, coalesce(nullif(x->>'variant_id', ''), '')
+    ORDER BY 1, 2
   LOOP
     SELECT * INTO b FROM public.inventory_balances
     WHERE product_id = it.pid AND coalesce(variant_id, '') = coalesce(it.vid, '')
@@ -1566,7 +1566,7 @@ BEGIN
   FOR agg IN
     SELECT DISTINCT x->>'product_id' AS pid, nullif(x->>'variant_id', '') AS vid
     FROM jsonb_array_elements(_items) x
-    ORDER BY 1, coalesce(nullif(x->>'variant_id', ''), '')
+    ORDER BY 1, 2
   LOOP
     IF EXISTS (SELECT 1 FROM public.products WHERE id = agg.pid)
        AND (agg.vid IS NULL OR EXISTS (
@@ -1592,7 +1592,7 @@ BEGIN
            nullif(x->>'reservation_id', '')::uuid AS reservation_id,
            sum((x->>'quantity')::int)::int AS qty
     FROM jsonb_array_elements(_items) x GROUP BY 1, 2, 3, 4
-    ORDER BY 1, coalesce(nullif(x->>'variant_id', ''), '')
+    ORDER BY 1, 2
   LOOP
     SELECT * INTO p FROM public.products WHERE id = it.pid AND active;
     IF NOT FOUND THEN
