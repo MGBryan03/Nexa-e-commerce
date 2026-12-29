@@ -289,6 +289,111 @@ export type Database = {
           },
         ];
       };
+      media_assets: {
+        Row: {
+          alt_text: string | null;
+          bucket: string;
+          created_at: string;
+          created_by: string | null;
+          filename: string;
+          height: number | null;
+          id: string;
+          mime: string;
+          path: string;
+          size_bytes: number;
+          store_id: string | null;
+          updated_at: string;
+          variants: Json;
+          width: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          alt_text?: string | null;
+          bucket?: string;
+          created_at?: string;
+          created_by?: string | null;
+          filename: string;
+          height?: number | null;
+          id?: string;
+          mime: string;
+          path: string;
+          size_bytes: number;
+          store_id?: string | null;
+          updated_at?: string;
+          variants?: Json;
+          width?: number | null;
+        };
+        Update: {
+          alt_text?: string | null;
+          bucket?: string;
+          created_at?: string;
+          created_by?: string | null;
+          filename?: string;
+          height?: number | null;
+          id?: string;
+          mime?: string;
+          path?: string;
+          size_bytes?: number;
+          store_id?: string | null;
+          updated_at?: string;
+          variants?: Json;
+          width?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "media_assets_store_id_fkey";
+            columns: ["store_id"];
+            isOneToOne: false;
+            referencedRelation: "stores";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      media_links: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          entity_id: string;
+          entity_type: string;
+          id: string;
+          media_id: string;
+          role: string;
+          sort_order: number;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          entity_id: string;
+          entity_type: string;
+          id?: string;
+          media_id: string;
+          role?: string;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          entity_id?: string;
+          entity_type?: string;
+          id?: string;
+          media_id?: string;
+          role?: string;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "media_links_media_id_fkey";
+            columns: ["media_id"];
+            isOneToOne: false;
+            referencedRelation: "media_assets";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       notification_preferences: {
         Row: {
           back_in_stock: boolean;
@@ -1140,6 +1245,10 @@ export type Database = {
           expired: number;
           pending: number;
         }[];
+      };
+      media_usage: {
+        Args: { _media_id: string };
+        Returns: Json;
       };
       my_loyalty_balance: {
         Args: Record<PropertyKey, never>;

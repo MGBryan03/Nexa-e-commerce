@@ -1,4 +1,5 @@
 import { ProductCSVPanel } from "@/components/ProductCSVPanel";
+import { MediaCenter } from "@/components/admin/MediaCenter";
 import { STORE_BRANDING_FIELDS, STORE_COLORS, STORE_LOGO_URL, STORE_NAME } from "@/config/store";
 import { Logo } from "@/components/Logo";
 import { useStoreBranding } from "@/lib/catalog";
@@ -66,7 +67,7 @@ function AdminPage() {
     queryFn: () => check(),
     enabled: !!user,
   });
-  const [tab, setTab] = useState<"dash" | "products" | "orders" | "brand">("dash");
+  const [tab, setTab] = useState<"dash" | "products" | "media" | "orders" | "brand">("dash");
 
   let body;
   if (loading || (user && role.isLoading))
@@ -85,11 +86,12 @@ function AdminPage() {
   else
     body = (
       <>
-        <div className="mb-6 flex gap-2" role="tablist">
+        <div className="mb-6 flex flex-wrap gap-2" role="tablist">
           {(
             [
               ["dash", "Visão geral"],
               ["products", "Produtos"],
+              ["media", "Mídia"],
               ["orders", "Pedidos"],
               ["brand", "Marca"],
             ] as const
@@ -107,6 +109,7 @@ function AdminPage() {
         </div>
         {tab === "dash" && <Dashboard />}
         {tab === "products" && <Products />}
+        {tab === "media" && <MediaCenter />}
         {tab === "orders" && <Orders />}
         {tab === "brand" && <Branding />}
       </>

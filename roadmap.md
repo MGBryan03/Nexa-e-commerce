@@ -96,3 +96,14 @@
 - [ ] Aplicar a `0008` em ambiente identificado, com backup + restore provado e homologação (produção só com autorização separada e evidência)
 - [ ] Windows: validar e registrar prova (não marcar sem teste real)
 - [ ] Produção white-label/sync: ligar só após homologação registrada (não marcar sem prova)
+
+# Fase 18 — Central de mídia (código entregue, migration não aplicada)
+
+> Contrato em `docs/FASE18-CENTRAL-DE-MIDIA.md`.
+
+- [x] Aba Mídia: upload massa drag-drop com estado real por arquivo, busca nome/produto/SKU/EAN, vínculos produto/categoria/banner/receita, principal/secundárias/ordem, alt, girar/recortar/substituir, produtos sem foto
+- [x] Validação por magic bytes/dimensões, WebP principal+miniatura, limites 8MB/6000px, SVG/executável rejeitados
+- [x] Associação em massa SKU/EAN com prévia no servidor e ambíguos para revisão manual
+- [x] ProductImage sem LoremFlickr: só foto cadastrada ou fallback neutro de indisponível
+- [x] Migration `0009` escrita: media_assets/media_links, bucket/policies restritos, exclusão em uso bloqueada (UI+servidor+trigger)
+- [ ] Aplicar a `0009` em ambiente identificado com backup/restore/homologação e provar upload→registro→vínculo→vitrine (produção só com autorização separada)
