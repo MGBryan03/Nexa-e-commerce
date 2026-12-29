@@ -136,7 +136,7 @@ describe("registry de módulos do admin", () => {
       "fidelidade-recorrencias": "customers.view",
       midia: "media.view",
       notificacoes: "campaigns.view",
-      relatorios: "dashboard.view",
+      relatorios: "reports.view",
       integracoes: "integrations.view",
       "funcionarios-permissoes": "employees.view",
       "logs-auditoria": "audit.view",

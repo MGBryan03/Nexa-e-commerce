@@ -38,6 +38,7 @@ export const RBAC_RESOURCES = [
   "employees",
   "audit",
   "settings",
+  "reports",
 ] as const;
 
 export type RbacResource = (typeof RBAC_RESOURCES)[number];
@@ -165,6 +166,7 @@ export const ROLE_PERMISSIONS: Record<RbacRoleSlug, readonly Permission[]> = Obj
     costs: ["view", "export", "approve"],
     payments: ["view", "export", "approve"],
     refunds: ["view", "export", "approve"],
+    reports: VIEW_EXPORT,
   }),
 
   estoquista: expand({

@@ -1,4 +1,5 @@
 import { AdminShell } from "@/components/admin/AdminShell";
+import { BiPanel } from "@/components/admin/BiPanel";
 import { AssistantInsightsPanel } from "@/components/admin/AssistantInsightsPanel";
 import { ConfigPanel } from "@/components/admin/ConfigPanel";
 import { CrmPanel } from "@/components/admin/CrmPanel";
@@ -172,7 +173,12 @@ function AdminModulePanel({
     case "logs-auditoria":
       return <AuditPanel />;
     case "relatorios":
-      return <AssistantInsightsPanel />;
+      return (
+        <div className="space-y-6">
+          <BiPanel />
+          <AssistantInsightsPanel />
+        </div>
+      );
     case "configuracoes":
       return <ConfigPanel onNavigate={onNavigate} />;
     case "visao-geral":

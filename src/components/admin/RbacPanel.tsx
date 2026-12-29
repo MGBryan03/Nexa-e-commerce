@@ -75,6 +75,7 @@ const RESOURCE_LABELS: Record<RbacResource, string> = {
   employees: "Funcionários",
   audit: "Auditoria",
   settings: "Configurações",
+  reports: "Relatórios e BI",
 };
 
 const ACTION_LABELS: Record<RbacAction, string> = {

@@ -245,3 +245,12 @@
 - [x] SW versionado: estático cache-first, imagem pública SWR, navegação pública network-first; privado/autenticado/financeiro/pedido/admin nunca cacheia
 - [x] Offline rotulado com último online; listas/rascunhos locais; checkout/pagamento/estoque nunca offline; update só com confirmação; logout limpa cache privado
 - [x] Push voluntário por tópico/dispositivo (0026 RLS dono) desativado sem VAPID, tela honesta; aparelho real Android/iOS não validado nesta fase
+
+# Fase 36 — BI e relatórios comerciais (entregue, migration 0027 aplicada)
+> Contrato em `docs/FASE36-BI-RELATORIOS.md`.
+- [x] RPC bi_report agregação servidor centavos/timezone loja, fórmulas no payload, comparação sem base=null, sem PII
+- [x] Vendas bruto/desconto/líquido/confirmados/cancelados/recebidos/ticket/unidades, produto/categoria/depto/hora/dia semana
+- [x] Financeiro custo atual rotulado sem snapshot + cobertura/margem subconjunto, taxas/frete/estornos, sem lucro líquido
+- [x] Estoque giro/ruptura/mínimo/perdas/vencimentos, logística atrasos/ocupação, clientes/cupons/fidelidade/recorrência/carrinho
+- [x] Dashboard Recharts filtros/drilldown/vazio, export CSV/XLS SpreadsheetML/PDF sem lib, reports.view proprietário/admin/financeiro
+- [x] 0027 descartável cadeia completa + aplicada gslydyfzyzukxkpjzhxx smoke real

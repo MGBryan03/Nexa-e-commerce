@@ -48,6 +48,7 @@ describe("catálogo RBAC", () => {
       "employees",
       "audit",
       "settings",
+      "reports",
     ]);
     expect(RBAC_ACTIONS).toEqual([
       "view",

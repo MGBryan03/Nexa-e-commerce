@@ -142,7 +142,12 @@ describe("migration 0019 — matriz de menor privilégio", () => {
           actions.map((action) => `${resource}.${action}`),
       );
       expect(new Set(seeded), role).toEqual(
-        new Set(ROLE_PERMISSIONS[role as keyof typeof ROLE_PERMISSIONS]),
+        // reports.* entrou na Fase 36 (migration 0027), fora do seed da 0019.
+        new Set(
+          ROLE_PERMISSIONS[role as keyof typeof ROLE_PERMISSIONS].filter(
+            (p) => !p.startsWith("reports."),
+          ),
+        ),
       );
     }
   });
