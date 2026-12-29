@@ -1,19 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { Home, LayoutGrid, Search, ShoppingCart, User } from "lucide-react";
+import { Heart, Home, ListChecks, ShoppingCart, User } from "lucide-react";
 import { useCart } from "@/lib/cart";
 
-/** Navegação inferior só no celular: início, departamentos, busca, carrinho e conta. */
+/** Navegação inferior só no celular: início, favoritos, listas, carrinho e conta. (Departamentos/busca ficam no cabeçalho.) */
 export function MobileNav() {
   const { count, setDrawerOpen } = useCart();
   const item =
     "flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground hover:text-primary focus-visible:text-primary";
-  const focusSearch = () => {
-    const input = document.querySelector<HTMLInputElement>("[data-mobile-search] input");
-    if (input) {
-      input.scrollIntoView({ block: "center" });
-      input.focus();
-    }
-  };
   return (
     <>
       <div aria-hidden className="h-16 md:hidden" />
@@ -29,12 +22,12 @@ export function MobileNav() {
         >
           <Home className="size-5" aria-hidden /> Início
         </Link>
-        <Link to="/" hash="departamentos" className={item}>
-          <LayoutGrid className="size-5" aria-hidden /> Departamentos
+        <Link to="/favoritos" className={item} activeProps={{ className: "text-primary" }}>
+          <Heart className="size-5" aria-hidden /> Favoritos
         </Link>
-        <button type="button" onClick={focusSearch} className={item}>
-          <Search className="size-5" aria-hidden /> Buscar
-        </button>
+        <Link to="/listas" className={item} activeProps={{ className: "text-primary" }}>
+          <ListChecks className="size-5" aria-hidden /> Listas
+        </Link>
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}

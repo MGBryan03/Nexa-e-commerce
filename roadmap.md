@@ -198,3 +198,11 @@
 - [x] Matriz 17 recursos × 8 ações, 9 cargos menor privilégio + personalizados, anti-elevação subconjunto, último proprietário protegido
 - [x] Painel Funcionários/Logs, convite token hash, ativar/desativar/revogar, auditoria imutável, UI/servidor/RLS/storage
 - [ ] Aplicar `0019` na fila de homologação 0008–0019 (produção só autorização separada); até lá admin legado mantém acesso e mutação RBAC é erro honesto
+
+# Fase 30 — Favoritos e listas de compras (código entregue, migration 0021 aplicada no projeto novo)
+> Contrato em `docs/FASE30-FAVORITOS-LISTAS.md`.
+- [x] Favoritos com preço/disponibilidade atuais, variação desde o favorito e consentimento de alerta (volta ao estoque/queda de preço) sem nenhum envio — tela avisa que nenhum aviso será enviado por enquanto
+- [x] Listas reutilizáveis (produto XOR manual, quantidade/nota/concluído, renomear/duplicar/arquivar/excluir), importação da despensa/último pedido/receita, estimado com preço atual declarando manual sem preço e fora-de-catálogo fora da soma
+- [x] Compartilhamento só com conta: token devolvido uma vez, banco guarda só sha256, RPC `get_shared_list` sem PII (nome+itens), revogar/rotacionar mata o link, arquivada não é exposta
+- [x] Visitante no aparelho com merge idempotente ao entrar (client_key, quantidade = maior valor nunca soma, consentimento OR, aparelho só limpa após gravar); indisponível sempre visível/rotulado e relatório nomeado do que ficou fora do carrinho
+- [x] `0021` provada descartável e aplicada gslydyfzyzukxkpjzhxx; RLS/share/revogação provados, merge repetido nos testes

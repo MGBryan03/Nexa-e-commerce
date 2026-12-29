@@ -244,6 +244,51 @@ export type Database = {
         };
         Relationships: [];
       };
+      // Fase 30 (migration 0021): adicionado manualmente até a próxima
+      // regeneração dos tipos; regenerar sobrescreve sem perda.
+      favorite_products: {
+        Row: {
+          created_at: string;
+          notify_back_in_stock: boolean;
+          notify_price_drop: boolean;
+          price_at_favorite: number | null;
+          product_id: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          notify_back_in_stock?: boolean;
+          notify_price_drop?: boolean;
+          price_at_favorite?: number | null;
+          product_id: string;
+          user_id: string;
+        };
+        Update: {
+          created_at?: string;
+          notify_back_in_stock?: boolean;
+          notify_price_drop?: boolean;
+          price_at_favorite?: number | null;
+          product_id?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "favorite_products_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "favorite_products_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       loyalty_transactions: {
         Row: {
           confirmed_at: string | null;
@@ -1099,6 +1144,107 @@ export type Database = {
         };
         Relationships: [];
       };
+      // Fase 30 (migration 0021): manual até a próxima regeneração.
+      shopping_list_items: {
+        Row: {
+          client_key: string;
+          completed: boolean;
+          created_at: string;
+          id: string;
+          list_id: string;
+          manual_name: string | null;
+          note: string | null;
+          product_id: string | null;
+          quantity: number;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          client_key: string;
+          completed?: boolean;
+          created_at?: string;
+          id?: string;
+          list_id: string;
+          manual_name?: string | null;
+          note?: string | null;
+          product_id?: string | null;
+          quantity?: number;
+          updated_at?: string;
+        };
+        Update: {
+          client_key?: string;
+          completed?: boolean;
+          created_at?: string;
+          id?: string;
+          list_id?: string;
+          manual_name?: string | null;
+          note?: string | null;
+          product_id?: string | null;
+          quantity?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "shopping_list_items_list_id_fkey";
+            columns: ["list_id"];
+            isOneToOne: false;
+            referencedRelation: "shopping_lists";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "shopping_list_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      shopping_lists: {
+        Row: {
+          archived_at: string | null;
+          client_key: string;
+          created_at: string;
+          id: string;
+          name: string;
+          share_enabled: boolean;
+          share_token_hash: string | null;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          archived_at?: string | null;
+          client_key: string;
+          created_at?: string;
+          id?: string;
+          name: string;
+          share_enabled?: boolean;
+          share_token_hash?: string | null;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          archived_at?: string | null;
+          client_key?: string;
+          created_at?: string;
+          id?: string;
+          name?: string;
+          share_enabled?: boolean;
+          share_token_hash?: string | null;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "shopping_lists_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       stores: {
         Row: {
           active: boolean;
@@ -1273,6 +1419,11 @@ export type Database = {
           product_id: string;
           quantity: number;
         }[];
+      };
+      // Fase 30 (migration 0021): manual até a próxima regeneração.
+      get_shared_list: {
+        Args: { _token: string };
+        Returns: Json;
       };
       has_role: {
         Args: {

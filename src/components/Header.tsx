@@ -6,7 +6,16 @@ import { useServerFn } from "@tanstack/react-start";
 import { checkIsAdmin } from "@/lib/admin.functions";
 import { addSearchHistory } from "@/lib/search-history";
 import { recordSearchTerm } from "@/lib/search.functions";
-import { LayoutDashboard, MapPin, Menu, ShoppingCart, User, X } from "lucide-react";
+import {
+  Heart,
+  LayoutDashboard,
+  ListChecks,
+  MapPin,
+  Menu,
+  ShoppingCart,
+  User,
+  X,
+} from "lucide-react";
 import { Logo } from "./Logo";
 import { SearchBox } from "./SearchBox";
 import { useCart } from "@/lib/cart";
@@ -120,6 +129,22 @@ export function Header({
               </Link>
             )}
             <Link
+              to="/favoritos"
+              className="flex items-center gap-1.5 rounded-md p-3 hover:bg-primary-dark sm:p-2"
+              aria-label="Meus favoritos"
+            >
+              <Heart className="size-5" />
+              <span className="hidden text-xs font-semibold lg:inline">Favoritos</span>
+            </Link>
+            <Link
+              to="/listas"
+              className="flex items-center gap-1.5 rounded-md p-3 hover:bg-primary-dark sm:p-2"
+              aria-label="Minhas listas"
+            >
+              <ListChecks className="size-5" />
+              <span className="hidden text-xs font-semibold lg:inline">Listas</span>
+            </Link>
+            <Link
               to="/conta"
               className="flex items-center gap-1.5 rounded-md p-3 hover:bg-primary-dark sm:p-2"
               aria-label={user ? `Minha conta (${user.email})` : "Entrar na minha conta"}
@@ -170,6 +195,18 @@ export function Header({
           >
             Receitas
           </Link>
+          <Link
+            to="/favoritos"
+            className="whitespace-nowrap rounded-md px-3 py-2.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+          >
+            Favoritos
+          </Link>
+          <Link
+            to="/listas"
+            className="whitespace-nowrap rounded-md px-3 py-2.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+          >
+            Minhas listas
+          </Link>
           {categories.map((c) => (
             <a
               key={c.slug}
@@ -208,6 +245,20 @@ export function Header({
               className="rounded-md px-3 py-3 text-sm font-medium"
             >
               Minha Despensa
+            </Link>
+            <Link
+              to="/favoritos"
+              onClick={() => setOpen(false)}
+              className="rounded-md px-3 py-3 text-sm font-medium"
+            >
+              Favoritos
+            </Link>
+            <Link
+              to="/listas"
+              onClick={() => setOpen(false)}
+              className="rounded-md px-3 py-3 text-sm font-medium"
+            >
+              Minhas listas
             </Link>
             <Link
               to="/sobre"

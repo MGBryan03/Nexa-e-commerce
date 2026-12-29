@@ -14,10 +14,13 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as CarrinhoRouteImport } from './routes/carrinho'
 import { Route as ContaRouteImport } from './routes/conta'
 import { Route as EntregadorRouteImport } from './routes/entregador'
+import { Route as FavoritosRouteImport } from './routes/favoritos'
+import { Route as ListasRouteImport } from './routes/listas'
 import { Route as MeusPedidosRouteImport } from './routes/meus-pedidos'
 import { Route as MinhaDespensaRouteImport } from './routes/minha-despensa'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SobreRouteImport } from './routes/sobre'
+import { Route as ListaTokenRouteImport } from './routes/lista.$token'
 import { Route as ProdutoSlugRouteImport } from './routes/produto.$slug'
 import { Route as ReceitasIndexRouteImport } from './routes/receitas.index'
 import { Route as ReceitasSlugRouteImport } from './routes/receitas.$slug'
@@ -47,6 +50,16 @@ const EntregadorRoute = EntregadorRouteImport.update({
   path: '/entregador',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FavoritosRoute = FavoritosRouteImport.update({
+  id: '/favoritos',
+  path: '/favoritos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ListasRoute = ListasRouteImport.update({
+  id: '/listas',
+  path: '/listas',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MeusPedidosRoute = MeusPedidosRouteImport.update({
   id: '/meus-pedidos',
   path: '/meus-pedidos',
@@ -65,6 +78,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const SobreRoute = SobreRouteImport.update({
   id: '/sobre',
   path: '/sobre',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ListaTokenRoute = ListaTokenRouteImport.update({
+  id: '/lista/$token',
+  path: '/lista/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProdutoSlugRoute = ProdutoSlugRouteImport.update({
@@ -89,10 +107,13 @@ export interface FileRoutesByFullPath {
   '/carrinho': typeof CarrinhoRoute
   '/conta': typeof ContaRoute
   '/entregador': typeof EntregadorRoute
+  '/favoritos': typeof FavoritosRoute
+  '/listas': typeof ListasRoute
   '/meus-pedidos': typeof MeusPedidosRoute
   '/minha-despensa': typeof MinhaDespensaRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sobre': typeof SobreRoute
+  '/lista/$token': typeof ListaTokenRoute
   '/produto/$slug': typeof ProdutoSlugRoute
   '/receitas/$slug': typeof ReceitasSlugRoute
   '/receitas/': typeof ReceitasIndexRoute
@@ -103,10 +124,13 @@ export interface FileRoutesByTo {
   '/carrinho': typeof CarrinhoRoute
   '/conta': typeof ContaRoute
   '/entregador': typeof EntregadorRoute
+  '/favoritos': typeof FavoritosRoute
+  '/listas': typeof ListasRoute
   '/meus-pedidos': typeof MeusPedidosRoute
   '/minha-despensa': typeof MinhaDespensaRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sobre': typeof SobreRoute
+  '/lista/$token': typeof ListaTokenRoute
   '/produto/$slug': typeof ProdutoSlugRoute
   '/receitas/$slug': typeof ReceitasSlugRoute
   '/receitas': typeof ReceitasIndexRoute
@@ -118,10 +142,13 @@ export interface FileRoutesById {
   '/carrinho': typeof CarrinhoRoute
   '/conta': typeof ContaRoute
   '/entregador': typeof EntregadorRoute
+  '/favoritos': typeof FavoritosRoute
+  '/listas': typeof ListasRoute
   '/meus-pedidos': typeof MeusPedidosRoute
   '/minha-despensa': typeof MinhaDespensaRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sobre': typeof SobreRoute
+  '/lista/$token': typeof ListaTokenRoute
   '/produto/$slug': typeof ProdutoSlugRoute
   '/receitas/$slug': typeof ReceitasSlugRoute
   '/receitas/': typeof ReceitasIndexRoute
@@ -134,10 +161,13 @@ export interface FileRouteTypes {
     | '/carrinho'
     | '/conta'
     | '/entregador'
+    | '/favoritos'
+    | '/listas'
     | '/meus-pedidos'
     | '/minha-despensa'
     | '/reset-password'
     | '/sobre'
+    | '/lista/$token'
     | '/produto/$slug'
     | '/receitas/$slug'
     | '/receitas/'
@@ -148,10 +178,13 @@ export interface FileRouteTypes {
     | '/carrinho'
     | '/conta'
     | '/entregador'
+    | '/favoritos'
+    | '/listas'
     | '/meus-pedidos'
     | '/minha-despensa'
     | '/reset-password'
     | '/sobre'
+    | '/lista/$token'
     | '/produto/$slug'
     | '/receitas/$slug'
     | '/receitas'
@@ -162,10 +195,13 @@ export interface FileRouteTypes {
     | '/carrinho'
     | '/conta'
     | '/entregador'
+    | '/favoritos'
+    | '/listas'
     | '/meus-pedidos'
     | '/minha-despensa'
     | '/reset-password'
     | '/sobre'
+    | '/lista/$token'
     | '/produto/$slug'
     | '/receitas/$slug'
     | '/receitas/'
@@ -177,10 +213,13 @@ export interface RootRouteChildren {
   CarrinhoRoute: typeof CarrinhoRoute
   ContaRoute: typeof ContaRoute
   EntregadorRoute: typeof EntregadorRoute
+  FavoritosRoute: typeof FavoritosRoute
+  ListasRoute: typeof ListasRoute
   MeusPedidosRoute: typeof MeusPedidosRoute
   MinhaDespensaRoute: typeof MinhaDespensaRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SobreRoute: typeof SobreRoute
+  ListaTokenRoute: typeof ListaTokenRoute
   ProdutoSlugRoute: typeof ProdutoSlugRoute
   ReceitasSlugRoute: typeof ReceitasSlugRoute
   ReceitasIndexRoute: typeof ReceitasIndexRoute
@@ -223,6 +262,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EntregadorRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/favoritos': {
+      id: '/favoritos'
+      path: '/favoritos'
+      fullPath: '/favoritos'
+      preLoaderRoute: typeof FavoritosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/listas': {
+      id: '/listas'
+      path: '/listas'
+      fullPath: '/listas'
+      preLoaderRoute: typeof ListasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/meus-pedidos': {
       id: '/meus-pedidos'
       path: '/meus-pedidos'
@@ -249,6 +302,13 @@ declare module '@tanstack/react-router' {
       path: '/sobre'
       fullPath: '/sobre'
       preLoaderRoute: typeof SobreRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lista/$token': {
+      id: '/lista/$token'
+      path: '/lista/$token'
+      fullPath: '/lista/$token'
+      preLoaderRoute: typeof ListaTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/produto/$slug': {
@@ -281,10 +341,13 @@ const rootRouteChildren: RootRouteChildren = {
   CarrinhoRoute: CarrinhoRoute,
   ContaRoute: ContaRoute,
   EntregadorRoute: EntregadorRoute,
+  FavoritosRoute: FavoritosRoute,
+  ListasRoute: ListasRoute,
   MeusPedidosRoute: MeusPedidosRoute,
   MinhaDespensaRoute: MinhaDespensaRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SobreRoute: SobreRoute,
+  ListaTokenRoute: ListaTokenRoute,
   ProdutoSlugRoute: ProdutoSlugRoute,
   ReceitasSlugRoute: ReceitasSlugRoute,
   ReceitasIndexRoute: ReceitasIndexRoute,

@@ -7,6 +7,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { ProductImage } from "@/components/ProductImage";
 import { ProductCard } from "@/components/ProductCard";
+import { AddToListButton, FavoriteButton } from "@/components/lists-ui";
 import { PromotionConditions } from "@/components/promo-ui";
 import { routeError } from "@/components/RouteError";
 import { useCatalog } from "@/lib/catalog";
@@ -373,6 +374,11 @@ function ProductPage() {
                 {weightNotice(weightCfg)}
               </p>
             )}
+
+            <div className="flex flex-wrap gap-2">
+              <FavoriteButton product={p} labeled />
+              <AddToListButton product={p} labeled />
+            </div>
 
             <div className="flex flex-wrap gap-4">
               <button
