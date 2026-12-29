@@ -51,6 +51,7 @@ export type AdminPanelId =
   | "integrations"
   | "rbac"
   | "audit"
+  | "assistant"
   | "config";
 
 export interface AdminModuleDef {
@@ -162,10 +163,10 @@ export const ADMIN_MODULES: readonly AdminModuleDef[] = [
   {
     key: "relatorios",
     label: "Relatórios",
-    available: false,
-    panel: null,
-    requiredPermission: "dashboard.export",
-    unavailableReason: "Ainda sem relatórios dedicados.",
+    available: true,
+    panel: "assistant",
+    // Mesma permissão que o servidor impõe em getAssistantAdminInsights.
+    requiredPermission: "dashboard.view",
   },
   {
     key: "integracoes",

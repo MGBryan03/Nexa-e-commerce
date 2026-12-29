@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { Heart, Home, ListChecks, ShoppingCart, User } from "lucide-react";
+import { ClipboardList, Heart, Home, ListChecks, ShoppingCart, User } from "lucide-react";
 import { useCart } from "@/lib/cart";
 
-/** Navegação inferior só no celular: início, favoritos, listas, carrinho e conta. (Departamentos/busca ficam no cabeçalho.) */
+/** Navegação inferior só no celular: início, favoritos, listas, assistente, carrinho e conta. (Departamentos/busca ficam no cabeçalho.) */
 export function MobileNav() {
   const { count, setDrawerOpen } = useCart();
   const item =
@@ -27,6 +27,9 @@ export function MobileNav() {
         </Link>
         <Link to="/listas" className={item} activeProps={{ className: "text-primary" }}>
           <ListChecks className="size-5" aria-hidden /> Listas
+        </Link>
+        <Link to="/assistente" className={item} activeProps={{ className: "text-primary" }}>
+          <ClipboardList className="size-5" aria-hidden /> Assistente
         </Link>
         <button
           type="button"

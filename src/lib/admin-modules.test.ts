@@ -34,7 +34,8 @@ const EXPECTED_ORDER = [
 // Fase 29: funcionários/permissões e logs/auditoria ganharam painel real.
 // Fase 32: fidelidade e recorrências ganhou painel real (LoyaltyPanel).
 // Fase 33: clientes e notificações ganharam o painel CRM (CrmPanel).
-const UNAVAILABLE = ["relatorios"];
+// Fase 34: relatórios ganhou o painel de inteligência do assistente.
+const UNAVAILABLE: string[] = [];
 
 describe("registry de módulos do admin", () => {
   it("mantém a ordem combinada da navegação", () => {
@@ -135,7 +136,7 @@ describe("registry de módulos do admin", () => {
       "fidelidade-recorrencias": "customers.view",
       midia: "media.view",
       notificacoes: "campaigns.view",
-      relatorios: "dashboard.export",
+      relatorios: "dashboard.view",
       integracoes: "integrations.view",
       "funcionarios-permissoes": "employees.view",
       "logs-auditoria": "audit.view",
@@ -176,7 +177,7 @@ describe("acesso por permissão (Fase 29)", () => {
     expect(canAccessAdminModule("integracoes", gerente)).toBe(true);
     // Indisponível não abre nem com a permissão (sem tela falsa).
     expect(canAccessAdminModule("clientes", permissionsForRole("proprietario"))).toBe(true);
-    expect(canAccessAdminModule("relatorios", permissionsForRole("proprietario"))).toBe(false);
+    expect(canAccessAdminModule("relatorios", permissionsForRole("proprietario"))).toBe(true);
   });
 
   it("canAccessAdminModule é fail-closed sem permissão", () => {
@@ -206,7 +207,7 @@ describe("acesso por permissão (Fase 29)", () => {
     expect(proprietario).toContain("logs-auditoria");
     expect(proprietario).toContain("clientes");
     expect(proprietario).toContain("notificacoes");
-    expect(proprietario).not.toContain("relatorios");
+    expect(proprietario).toContain("relatorios");
   });
 
   it("rota permitida resolve para ela mesma com permissões", () => {
@@ -239,7 +240,7 @@ describe("acesso por permissão (Fase 29)", () => {
     expect(resolveAdminModule(null, permissionsForRole("estoquista"))).toBe("produtos");
     expect(resolveAdminModule("clientes", permissionsForRole("proprietario"))).toBe("clientes");
     expect(resolveAdminModule("clientes", permissionsForRole("marketing"))).toBe("visao-geral");
-    expect(resolveAdminModule("relatorios", permissionsForRole("financeiro"))).toBe("visao-geral");
+    expect(resolveAdminModule("relatorios", permissionsForRole("financeiro"))).toBe("relatorios");
   });
 
   it("sem nenhum módulo permitido cai no padrão, mas o acesso continua negado", () => {

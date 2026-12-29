@@ -196,6 +196,12 @@ export function Header({
             Receitas
           </Link>
           <Link
+            to="/assistente"
+            className="whitespace-nowrap rounded-md px-3 py-2.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+          >
+            Assistente
+          </Link>
+          <Link
             to="/favoritos"
             className="whitespace-nowrap rounded-md px-3 py-2.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
           >
@@ -238,6 +244,13 @@ export function Header({
               className="rounded-md px-3 py-3 text-sm font-medium"
             >
               🍳 Receitas
+            </Link>
+            <Link
+              to="/assistente"
+              onClick={() => setOpen(false)}
+              className="rounded-md px-3 py-3 text-sm font-medium"
+            >
+              Assistente de compras
             </Link>
             <Link
               to="/minha-despensa"

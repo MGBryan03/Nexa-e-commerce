@@ -230,3 +230,11 @@
 - [x] Marketing opt-in por canal separado do transacional, opt-out imediato, frequency cap/dedupe/outbox; externos desativados sem adapter/credencial, nunca sent simulado
 - [x] Atendimento chamados/pedido/responsável/prioridade/mensagens/nota interna invisível ao cliente
 - [x] `0024` provada descartável (cadeia completa, idempotente, smoke 18/18) e aplicada gslydyfzyzukxkpjzhxx com smoke real
+
+# Fase 34 — Assistente de compras e inteligência comercial (entregue, migration 0025 aplicada)
+> Contrato em `docs/FASE34-ASSISTENTE-COMPRAS.md`.
+- [x] Rota /assistente conversacional estruturada (semanal R$200, churrasco, lasanha, econômicos, limpeza, alternativas), orçamento/pessoas/preferências/restrições voluntárias
+- [x] Recomendações determinísticas identificadas, provedor IA desativado honestamente; servidor valida catálogo real, centavos, missing/warnings, alergia só dado cadastrado
+- [x] Favoritos/histórico/despensa opt-in por IDs; carrinho/lista só com confirmação, nunca finaliza/paga/altera admin
+- [x] Admin Relatórios: insights somente leitura (estoque baixo/esgotados/promo/populares reais), sugestões sem certeza nem alteração automática
+- [x] Segurança: schemas strict sem preço do cliente, sanitização/anti-injection/PII mínima, rate limit memória+RPC quota, secret só nome no servidor, tetos de custo
