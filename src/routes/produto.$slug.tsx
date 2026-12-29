@@ -7,6 +7,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { ProductImage } from "@/components/ProductImage";
 import { ProductCard } from "@/components/ProductCard";
+import { PromotionConditions } from "@/components/promo-ui";
 import { routeError } from "@/components/RouteError";
 import { useCatalog } from "@/lib/catalog";
 import { useCart } from "@/lib/cart";
@@ -288,6 +289,8 @@ function ProductPage() {
                 </p>
               )}
             </div>
+
+            <PromotionConditions product={{ ...p, subcategory: getSubcategory(p) ?? undefined }} />
 
             <p className="text-sm">
               {available ? "Disponível" : "Esgotado"}

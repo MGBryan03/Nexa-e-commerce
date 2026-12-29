@@ -61,6 +61,9 @@ type CartCtx = {
   count: number;
   subtotal: number;
   syncState: SyncState;
+  /** Fase 22: só o código do cupom (nunca desconto confiado do cliente). */
+  couponCode: string | null;
+  setCouponCode: (code: string | null) => void;
   drawerOpen: boolean;
   setDrawerOpen: (v: boolean) => void;
 };
@@ -74,6 +77,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [removedCount, setRemovedCount] = useState(0);
+  const [couponCode, setCouponCodeState] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncState>("idle");
   const [retry, setRetry] = useState(0);
   const { byId, ready } = useCatalog();
@@ -84,6 +88,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       setLines(parseStoredCart(localStorage.getItem(STORAGE_KEY)));
+      const savedCoupon = localStorage.getItem("nexxa-coupon-code");
+      if (savedCoupon) setCouponCodeState(savedCoupon.slice(0, 40));
     } catch {
       /* armazenamento indisponível */
     }
@@ -120,6 +126,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
         syncedFor.current = null;
         remoteIds.current = new Set();
         setLines([]);
+        setCouponCodeState(null);
+        try {
+          localStorage.removeItem("nexxa-coupon-code");
+        } catch {
+          /* ignore */
+        }
       }
       setSyncState("idle");
       return;
@@ -275,14 +287,33 @@ export function CartProvider({ children }: { children: ReactNode }) {
       add,
       remove,
       setQty,
-      clear: () => setLines([]),
+      clear: () => {
+        setLines([]);
+        setCouponCodeState(null);
+        try {
+          localStorage.removeItem("nexxa-coupon-code");
+        } catch {
+          /* ignore */
+        }
+      },
+      couponCode,
+      setCouponCode: (code: string | null) => {
+        const clean = code?.trim().toUpperCase().slice(0, 40) || null;
+        setCouponCodeState(clean);
+        try {
+          if (clean) localStorage.setItem("nexxa-coupon-code", clean);
+          else localStorage.removeItem("nexxa-coupon-code");
+        } catch {
+          /* ignore */
+        }
+      },
       count: view.count,
       subtotal: view.subtotal,
       syncState,
       drawerOpen,
       setDrawerOpen,
     };
-  }, [view, byId, removedCount, add, syncState, drawerOpen]);
+  }, [view, byId, removedCount, add, syncState, drawerOpen, couponCode]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

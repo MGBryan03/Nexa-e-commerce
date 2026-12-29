@@ -16,6 +16,7 @@ import { cartLineKey } from "@/lib/cart-core";
 import { formatGrams, getWeightConfig } from "@/lib/product-sale";
 import { routeError } from "@/components/RouteError";
 import { SectionBoundary } from "@/components/SectionBoundary";
+import { PromotionConditions, legacySavings, useCouponEstimate } from "@/components/promo-ui";
 
 export const Route = createFileRoute("/carrinho")({
   head: () => ({
@@ -45,6 +46,9 @@ function CarrinhoPage() {
   const cfg = useDeliveryConfig();
   const delivery = calcDelivery(subtotal, cfg);
   const total = subtotal + delivery;
+  const coupon = useCouponEstimate();
+  const estimatedDiscount = (coupon.discountCents + coupon.shippingDiscountCents) / 100;
+  const offersSavings = legacySavings(items);
 
   return (
     <div className="min-h-screen bg-background">
@@ -88,6 +92,7 @@ function CarrinhoPage() {
           <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
             <div className="min-w-0 space-y-3">
               <FreeShippingBar subtotal={subtotal} />
+              <PromotionConditions />
               <ul className="space-y-3">
                 {items.map((item) => {
                   const { product, qty, variant, variantId, saleMode } = item;
@@ -173,9 +178,25 @@ function CarrinhoPage() {
                   <dt className="text-muted-foreground">Entrega</dt>
                   <dd className="font-medium">{delivery === 0 ? "Grátis" : formatBRL(delivery)}</dd>
                 </div>
+                {offersSavings > 0 && (
+                  <div className="flex justify-between">
+                    <dt className="text-muted-foreground">Economia nas ofertas (preço “de”)</dt>
+                    <dd className="font-medium">−{formatBRL(offersSavings)}</dd>
+                  </div>
+                )}
+                {estimatedDiscount > 0 && (
+                  <div className="flex justify-between">
+                    <dt className="text-muted-foreground">
+                      Cupom {coupon.couponCode} (estimado, confirmado no fechamento)
+                    </dt>
+                    <dd className="font-medium">−{formatBRL(estimatedDiscount)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between border-t border-border pt-3 text-base">
-                  <dt className="font-semibold">Total</dt>
-                  <dd className="font-bold text-primary">{formatBRL(total)}</dd>
+                  <dt className="font-semibold">Total{estimatedDiscount > 0 ? " estimado" : ""}</dt>
+                  <dd className="font-bold text-primary">
+                    {formatBRL(Math.max(0, total - estimatedDiscount))}
+                  </dd>
                 </div>
               </dl>
               {items.some((i) => i.saleMode === "weight") && (

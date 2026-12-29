@@ -138,3 +138,13 @@
 - [x] Checklist de informações do fabricante do SIP (docs API/arquivo, auth, homologação, IDs, preços/estoque/pedidos/cancelamento/devolução/ack, limites, suporte) e NexaPDV como adaptador futuro sem acoplar no oficial
 - [ ] Aplicar a migration da Fase 21 em ambiente identificado com backup/restore/homologação (produção só com autorização separada); até lá a aba mostra erro honesto de migration ausente
 - [ ] Ativar qualquer provider só nesta ordem: documentação do fabricante + credenciais no cofre do servidor + homologação registrada + autorização explícita — SIP segue NÃO integrado até lá
+
+# Fase 22 — Promoções, ofertas e cupons (código entregue, migration não aplicada)
+
+> Contrato em `docs/FASE22-PROMOCOES-CUPONS.md`.
+
+- [x] Motor central em centavos (`promo-core`): %/fixo/preço promo/leve X pague Y/progressivo/combo/departamento/marca/relâmpago/primeira compra/cupom exclusivo/frete grátis/mínimo, prioridade/acumulação/grupo exclusivo, janela dias/horários no timezone da loja, nunca negativo
+- [x] Cupom validado no servidor e na RPC `place_order_promo` sob lock (limites total/por cliente, expirado/inválido = rollback), snapshot em `order_promotions`, cancelamento libera uso uma vez
+- [x] Admin Promoções: CRUD/duplicar/ativar/agendar/encerrar/preview/desempenho/banners-vitrines, alerta abaixo do custo só admin
+- [x] Cliente: preço original real/condições/validade, campo cupom com economia estimada confirmada no fechamento, sem contador falso/escassez inventada; fallback promo legada `oldPrice`
+- [ ] Aplicar migration `0013` em ambiente identificado com backup/restore/homologação e provar paridade SQL×motor, limites simultâneos e cancelamento (produção só autorização separada)

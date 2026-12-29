@@ -22,9 +22,13 @@ import { CartNotices } from "./CartNotices";
 import { ShoppingBasket } from "lucide-react";
 import { cartLineKey } from "@/lib/cart-core";
 import { formatGrams, getWeightConfig } from "@/lib/product-sale";
+import { CouponField, PromotionConditions, legacySavings, useCouponEstimate } from "./promo-ui";
 
 export function CartDrawer() {
   const { items, setQty, remove, subtotal, count, drawerOpen, setDrawerOpen } = useCart();
+  const coupon = useCouponEstimate();
+  const estimatedDiscount = (coupon.discountCents + coupon.shippingDiscountCents) / 100;
+  const offersSavings = legacySavings(items);
   const delivery = calcDelivery(subtotal, useDeliveryConfig());
   const { byId } = useCatalog();
 
@@ -70,6 +74,7 @@ export function CartDrawer() {
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
               <FreeShippingBar subtotal={subtotal} />
               <CartNotices />
+              <PromotionConditions />
               <ul className="space-y-2">
                 {items.map((item) => {
                   const { product, qty, variant, variantId, saleMode } = item;
@@ -148,6 +153,7 @@ export function CartDrawer() {
             </div>
 
             <div className="space-y-2 border-t border-border p-4">
+              <CouponField compact />
               <dl className="space-y-1 text-sm">
                 <div className="flex justify-between">
                   <dt className="text-muted-foreground">
@@ -159,9 +165,25 @@ export function CartDrawer() {
                   <dt className="text-muted-foreground">Entrega</dt>
                   <dd className="font-medium">{delivery === 0 ? "Grátis" : formatBRL(delivery)}</dd>
                 </div>
+                {offersSavings > 0 && (
+                  <div className="flex justify-between">
+                    <dt className="text-muted-foreground">Economia nas ofertas (preço “de”)</dt>
+                    <dd className="font-medium">−{formatBRL(offersSavings)}</dd>
+                  </div>
+                )}
+                {estimatedDiscount > 0 && (
+                  <div className="flex justify-between">
+                    <dt className="text-muted-foreground">
+                      Cupom {coupon.couponCode} (estimado, confirmado no fechamento)
+                    </dt>
+                    <dd className="font-medium">−{formatBRL(estimatedDiscount)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between text-base">
-                  <dt className="font-semibold">Total</dt>
-                  <dd className="font-bold text-primary">{formatBRL(subtotal + delivery)}</dd>
+                  <dt className="font-semibold">Total{estimatedDiscount > 0 ? " estimado" : ""}</dt>
+                  <dd className="font-bold text-primary">
+                    {formatBRL(Math.max(0, subtotal + delivery - estimatedDiscount))}
+                  </dd>
                 </div>
               </dl>
               {items.some((i) => i.saleMode === "weight") && (

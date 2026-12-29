@@ -10,6 +10,12 @@ import { dietFilters, formatBRL, isAvailable, type Product } from "@/data/produc
 import { useCart } from "@/lib/cart";
 import { useCatalog } from "@/lib/catalog";
 import {
+  describePromotion,
+  promotionAppliesTo,
+  useActivePromotions,
+  validityLabel,
+} from "./promo-ui";
+import {
   estimatedGrams,
   formatGrams,
   getSaleMode,
@@ -43,6 +49,10 @@ export function ProductCard({ product }: { product: Product }) {
   const { byId } = useCatalog();
   const complements = getComplements(product.id, byId);
   const available = isAvailable(product);
+  const { promotions } = useActivePromotions();
+  const promo = promotions.find((x) =>
+    promotionAppliesTo(x, { ...product, subcategory: subcategory ?? undefined }),
+  );
   const discount = product.oldPrice
     ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100)
     : 0;
@@ -52,6 +62,11 @@ export function ProductCard({ product }: { product: Product }) {
       {discount > 0 && (
         <span className="absolute left-3 top-3 z-10 rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground shadow-sm">
           -{discount}%
+        </span>
+      )}
+      {discount <= 0 && promo && (
+        <span className="absolute left-3 top-3 z-10 max-w-[80%] truncate rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground shadow-sm">
+          {promo.bannerTitle ?? promo.name}
         </span>
       )}
       {product.slug ? (
@@ -130,6 +145,13 @@ export function ProductCard({ product }: { product: Product }) {
                 : product.price,
             )}
             <span className="ml-1 text-xs font-normal text-muted-foreground">/{product.unit}</span>
+          </p>
+        )}
+        {promo && (
+          <p className="mt-1 text-[11px] font-medium text-primary">
+            {describePromotion(promo)}
+            {validityLabel(promo) ? ` · ${validityLabel(promo)}` : ""} · desconto confirmado no
+            fechamento
           </p>
         )}
         {available && hasVariants && product.slug ? (

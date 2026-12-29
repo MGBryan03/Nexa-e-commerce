@@ -24,6 +24,8 @@ import { saveOrder } from "@/lib/orders";
 import { useAuth } from "@/lib/auth";
 import { fetchAddresses, fetchProfile } from "@/lib/account";
 import { formatGrams } from "@/lib/product-sale";
+import { CouponField } from "./promo-ui";
+import type { PlaceOrderInput } from "@/lib/orders.functions";
 
 const empty: CheckoutForm = {
   name: "",
@@ -48,6 +50,12 @@ const ERRORS: Record<string, string> = {
   duplicate_booking: "Já existe um pedido neste telefone para esta data e horário.",
   below_minimum: "O pedido não atingiu o valor mínimo.",
   items: "Alguns produtos mudaram de estoque. Revise o carrinho e tente novamente.",
+  invalid_coupon: "O cupom não é válido para este pedido. Remova ou confira o código.",
+  coupon_expired: "O cupom venceu. Remova o cupom para finalizar sem desconto.",
+  coupon_not_applicable: "O cupom não vale para os itens deste pedido.",
+  coupon_limit: "O cupom já atingiu o limite de usos.",
+  coupon_unavailable:
+    "Cupom indisponível: o módulo de promoções ainda não foi ativado nesta loja. Remova o cupom para concluir ou tente mais tarde.",
 };
 
 export function CheckoutScheduler({
@@ -56,7 +64,7 @@ export function CheckoutScheduler({
   delivery: number;
   onSent: (o: PlacedOrder) => void;
 }) {
-  const { items, clear, subtotal } = useCart();
+  const { items, clear, subtotal, couponCode } = useCart();
   const cfg = useDeliveryConfig();
   const loadAvailability = useServerFn(getSlotAvailability);
   const [remaining, setRemaining] = useState<Record<string, number> | null>(null);
@@ -128,6 +136,7 @@ export function CheckoutScheduler({
     slotId,
     payment,
     notes.trim(),
+    couponCode ?? "",
   ]);
   // Persistida na sessão: recarregar a página ou falha de conexão reaproveita a mesma chave.
   const idempotencyKey = useMemo(() => {
@@ -163,6 +172,8 @@ export function CheckoutScheduler({
           deliverySlot: slot.id,
           paymentMethod: payment,
           notes: notes.trim(),
+          // Fase 22: só o código; desconto é recalculado e confirmado no servidor.
+          ...(couponCode ? { couponCode } : {}),
           // Peso: quantity=1 item pesado + estimatedGrams totais (contrato
           // place_order: price_per_kg * estimated_grams/1000). Campos extras
           // em camelCase e snake_case; o servidor ignora o que não conhece.
@@ -179,11 +190,15 @@ export function CheckoutScheduler({
                 }
               : {}),
           })) as { productId: string; quantity: number }[],
-        },
+        } as PlaceOrderInput,
       });
       if (!res.ok) {
         if (res.error === "slot_full" || res.error === "closed_day") refreshAvailability();
-        setFailure(ERRORS[res.error] ?? "Não foi possível registrar o pedido. Tente novamente.");
+        setFailure(
+          res.message ??
+            ERRORS[res.error] ??
+            "Não foi possível registrar o pedido. Tente novamente.",
+        );
         return;
       }
       const message = buildOrderMessage(
@@ -219,6 +234,8 @@ export function CheckoutScheduler({
           total: res.total,
           paymentMethod: payment,
           notes: notes.trim(),
+          // Fase 22: só o código; desconto é recalculado e confirmado no servidor.
+          ...(couponCode ? { couponCode } : {}),
         },
         formatBRL,
       );
@@ -416,6 +433,17 @@ export function CheckoutScheduler({
             className="mt-1 w-full rounded-md border border-input bg-background px-2 py-1 text-sm outline-none focus:border-primary"
           />
         </label>
+      </div>
+
+      <div>
+        <h3 className="text-sm font-semibold">5. Cupom de desconto (opcional)</h3>
+        <div className="mt-2">
+          <CouponField compact />
+        </div>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          A economia mostrada é uma estimativa validada no servidor e é confirmada no fechamento do
+          pedido.
+        </p>
       </div>
 
       {errors.minimum && (
