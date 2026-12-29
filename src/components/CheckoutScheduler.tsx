@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -32,6 +33,14 @@ import { useAuth } from "@/lib/auth";
 import { fetchAddresses, fetchProfile, lookupCep, type Address } from "@/lib/account";
 import { formatGrams } from "@/lib/product-sale";
 import { CouponField, legacySavings, useCouponEstimate } from "./promo-ui";
+import {
+  LOCAL_LOYALTY_SETTINGS,
+  fetchLoyaltyProgramDefensive,
+  maxRedeemPoints,
+  pointsValueBRL,
+  rewardEstimateBRL,
+} from "./account/Loyalty";
+import { fetchLoyaltyBalance } from "@/lib/engagement";
 import { CartSyncStatus, UnavailableItems, useRemoveWithUndo } from "./CartNotices";
 
 /**
@@ -96,6 +105,10 @@ export type PlacedOrder = {
   dateLabel?: string;
   slotLabel?: string;
   paymentLabel?: string | null;
+  /** Fase 32: resgate confirmado pelo servidor, quando houve. */
+  loyaltyPoints?: number;
+  loyaltyDiscountCents?: number;
+  rewardId?: string | null;
 };
 
 const ERRORS: Record<string, string> = {
@@ -124,6 +137,14 @@ const ERRORS: Record<string, string> = {
   invalid_checkout: "Confira os dados do checkout e tente novamente.",
   coupon_unavailable:
     "Cupom indisponível: o módulo de promoções ainda não foi ativado nesta loja. Remova o cupom para concluir ou tente mais tarde.",
+  loyalty_unavailable:
+    "Pontos/recompensa indisponíveis: o resgate ainda não foi ativado nesta loja. Remova o resgate para concluir ou tente mais tarde.",
+  loyalty_insufficient:
+    "Seu saldo de pontos não cobre este resgate. Ajuste os pontos/recompensa e tente novamente.",
+  loyalty_reward_unavailable:
+    "Esta recompensa não está mais disponível. Escolha outra ou finalize sem recompensa.",
+  loyalty_invalid:
+    "Não foi possível aplicar o resgate de pontos. Confira saldo, mínimo e limite, ou finalize sem resgate.",
 };
 
 const formatCep = (v: string) => {
@@ -183,6 +204,10 @@ export function CheckoutScheduler({
   const [failure, setFailure] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<PlacedOrder | null>(null);
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
+  // Fase 32: resgate de fidelidade (só logado; pontos XOR recompensa).
+  const [usePoints, setUsePoints] = useState(false);
+  const [pointsInput, setPointsInput] = useState("");
+  const [rewardId, setRewardId] = useState<string | null>(null);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [cepStatus, setCepStatus] = useState<"idle" | "searching" | "found" | "notfound">("idle");
 
@@ -228,6 +253,50 @@ export function CheckoutScheduler({
         /* sem preenchimento automático; cliente digita normalmente */
       });
   }, [user]);
+
+  // Fase 32: programa + saldo só p/ cliente logado. Visitante não vê nem
+  // envia resgate. Programa ausente (migration/contrato pendente) usa as
+  // regras locais como ESTIMATIVA e o servidor decide (loyalty_unavailable
+  // honesto se o resgate não estiver ativo) — nunca desconto prometido.
+  const qc = useQueryClient();
+  const { data: loyaltyProgram } = useQuery({
+    queryKey: ["loyalty-program", user?.id],
+    queryFn: fetchLoyaltyProgramDefensive,
+    enabled: !!user,
+  });
+  const { data: loyaltyBalance } = useQuery({
+    queryKey: ["loyalty-balance", user?.id],
+    queryFn: fetchLoyaltyBalance,
+    enabled: !!user,
+  });
+  const loyaltySettings = loyaltyProgram?.settings ?? LOCAL_LOYALTY_SETTINGS;
+  const loyaltyAvailable = loyaltyProgram?.balance?.available ?? loyaltyBalance?.available ?? 0;
+  const loyaltyRewards = loyaltyProgram?.rewards ?? [];
+  const loyaltyDisabled =
+    !!loyaltyProgram && (!loyaltySettings.enabled || !loyaltySettings.redemptionEnabled);
+  const chosenReward = loyaltyRewards.find((r) => r.id === rewardId) ?? null;
+  // Pontos e recompensa podem ir juntos (RPC soma o custo): o teto de
+  // pontos diretos considera o que sobra do saldo após a recompensa.
+  const redeemCap = maxRedeemPoints(
+    loyaltySettings,
+    Math.max(0, loyaltyAvailable - (chosenReward?.pointsCost ?? 0)),
+    subtotal,
+  );
+  const requestedPoints = usePoints
+    ? Math.min(redeemCap, Math.max(0, Math.floor(Number(pointsInput) || redeemCap)))
+    : 0;
+  const loyaltyPointsValid = !usePoints || requestedPoints >= loyaltySettings.minRedeemPoints;
+  const loyaltyEstimate =
+    (requestedPoints > 0 ? pointsValueBRL(loyaltySettings, requestedPoints) : 0) +
+    (chosenReward
+      ? (rewardEstimateBRL(
+          chosenReward,
+          subtotal,
+          fulfillment === "pickup" ? 0 : calcDelivery(subtotal, cfg, form.cep),
+        ) ?? 0)
+      : 0);
+  const loyaltyTotalPoints = requestedPoints + (chosenReward?.pointsCost ?? 0);
+  const loyaltyRequested = !!user && (requestedPoints > 0 || !!chosenReward);
 
   const selectAddress = (a: Address) => {
     setSelectedAddressId(a.id);
@@ -296,7 +365,7 @@ export function CheckoutScheduler({
   const priceNotices = notices.filter((n) => n.kind === "price");
   const couponBlocked = !!couponCode && coupon.state.status === "rejected";
   const deliveryFee = fulfillment === "pickup" ? 0 : calcDelivery(subtotal, cfg, form.cep);
-  const estimatedTotal = Math.max(0, subtotal + deliveryFee - estimatedDiscount);
+  const estimatedTotal = Math.max(0, subtotal + deliveryFee - estimatedDiscount - loyaltyEstimate);
   const paymentLabel = PAYMENT_METHODS.find((p) => p.id === payment)?.label ?? null;
   const substitutionLabel =
     SUBSTITUTION_OPTIONS.find((o) => o.id === substitution)?.label ?? substitution;
@@ -315,7 +384,7 @@ export function CheckoutScheduler({
         !errors.district &&
         !errors.date &&
         !errors.slot,
-    !couponBlocked,
+    !couponBlocked && loyaltyPointsValid,
     // Revisão: tudo válido + reconfirmação de preço/indisponível quando houver aviso.
     items.length > 0 &&
       !errors.name &&
@@ -326,6 +395,7 @@ export function CheckoutScheduler({
       (fulfillment === "pickup" ||
         (!errors.cep && !errors.address && !errors.number && !errors.district)) &&
       !couponBlocked &&
+      loyaltyPointsValid &&
       priceNotices.length === 0 &&
       !priceChangedPending &&
       (unavailable.length === 0 || confirmWithoutUnavailable),
@@ -385,6 +455,8 @@ export function CheckoutScheduler({
     substitution,
     recoveryConsent,
     couponCode ?? "",
+    loyaltyRequested ? requestedPoints : 0,
+    loyaltyRequested ? (chosenReward?.id ?? "") : "",
   ]);
   const idempotencyKey = useMemo(() => {
     const fresh = crypto.randomUUID();
@@ -432,6 +504,10 @@ export function CheckoutScheduler({
         paymentMethod: payment,
         notes,
         ...(couponCode ? { couponCode } : {}),
+        // Fase 32: só logado e só quando pediu resgate (pontos XOR recompensa).
+        ...(loyaltyRequested
+          ? { loyaltyPoints: requestedPoints, rewardId: chosenReward?.id ?? null }
+          : {}),
         items: items.map((i) => ({
           productId: i.product.id,
           quantity: i.saleMode === "weight" ? 1 : i.qty,
@@ -526,6 +602,7 @@ export function CheckoutScheduler({
           res.message ?? ERRORS[code] ?? "Não foi possível registrar o pedido. Tente novamente.",
         );
         if (code === "items" || code === "unavailable" || code === "empty_cart") goTo(0);
+        if (code.startsWith("loyalty_")) goTo(3);
         return;
       }
       const raw = res as unknown as Record<string, unknown>;
@@ -585,6 +662,11 @@ export function CheckoutScheduler({
         })),
         total: res.total,
       });
+      if (loyaltyRequested) {
+        qc.invalidateQueries({ queryKey: ["loyalty", user?.id] });
+        qc.invalidateQueries({ queryKey: ["loyalty-balance", user?.id] });
+        qc.invalidateQueries({ queryKey: ["loyalty-program", user?.id] });
+      }
       const placed: PlacedOrder = {
         orderNumber: res.orderNumber,
         total: res.total,
@@ -594,6 +676,11 @@ export function CheckoutScheduler({
         dateLabel,
         slotLabel: slot.label,
         paymentLabel,
+        ...(res.loyaltyPoints != null ? { loyaltyPoints: res.loyaltyPoints } : {}),
+        ...(res.loyaltyDiscountCents != null
+          ? { loyaltyDiscountCents: res.loyaltyDiscountCents }
+          : {}),
+        ...(res.rewardId !== undefined ? { rewardId: res.rewardId } : {}),
       };
       setReceipt(placed);
       goTo(5);
@@ -671,6 +758,20 @@ export function CheckoutScheduler({
           {estimatedDiscount > 0 ? `−${formatBRL(estimatedDiscount)}` : formatBRL(0)}
         </dd>
       </div>
+      {loyaltyRequested && (
+        <div className="flex justify-between">
+          <dt className="text-muted-foreground">
+            {chosenReward && requestedPoints > 0
+              ? `Pontos + recompensa (${loyaltyTotalPoints} pts, estimado)`
+              : chosenReward
+                ? `Recompensa (${chosenReward.name}, estimada)`
+                : `Pontos (${requestedPoints} pts, estimado)`}
+          </dt>
+          <dd className="font-medium">
+            {loyaltyEstimate > 0 ? `−${formatBRL(loyaltyEstimate)}` : "a confirmar"}
+          </dd>
+        </div>
+      )}
       <div className="flex justify-between">
         <dt className="text-muted-foreground">
           {fulfillment === "pickup" ? "Frete (retirada na loja)" : "Frete"}
@@ -1273,6 +1374,145 @@ export function CheckoutScheduler({
               </p>
             )}
           </div>
+
+          {/* Fase 32: fidelidade — só cliente logado; pontos XOR recompensa. */}
+          {user ? (
+            <fieldset className="rounded-md border border-border p-3">
+              <legend className="px-1 text-sm font-semibold">Pontos e recompensas</legend>
+              <p className="text-xs text-muted-foreground">
+                Saldo disponível: <strong>{loyaltyAvailable} pts</strong>. Pontos e recompensa podem
+                ir juntos — o custo total é a soma dos dois. Valores abaixo são estimativas; o
+                servidor confirma saldo, limite e desconto final no fechamento.
+              </p>
+              {loyaltyDisabled ? (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  O resgate de pontos está pausado pela loja no momento. Você continua acumulando
+                  pontos normalmente.
+                </p>
+              ) : (
+                <>
+                  <label className="mt-3 flex min-h-11 items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={usePoints}
+                      disabled={redeemCap < loyaltySettings.minRedeemPoints}
+                      onChange={(e) => {
+                        setUsePoints(e.target.checked);
+                        if (e.target.checked) setPointsInput(String(redeemCap));
+                      }}
+                      className="mt-1 size-4 shrink-0 accent-primary"
+                    />
+                    <span>
+                      <span className="font-medium">Usar pontos como desconto</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {redeemCap >= loyaltySettings.minRedeemPoints
+                          ? `Mínimo de ${loyaltySettings.minRedeemPoints} pts · neste pedido, até ${redeemCap} pts (${Math.round(loyaltySettings.maxRedeemShareOfOrder * 100)}% dos produtos, estimativa).`
+                          : loyaltyAvailable < loyaltySettings.minRedeemPoints
+                            ? `Resgate a partir de ${loyaltySettings.minRedeemPoints} pts — faltam ${loyaltySettings.minRedeemPoints - loyaltyAvailable} pts.`
+                            : `Neste pedido o limite de ${Math.round(loyaltySettings.maxRedeemShareOfOrder * 100)}% dos produtos fica abaixo do mínimo de ${loyaltySettings.minRedeemPoints} pts.`}
+                      </span>
+                    </span>
+                  </label>
+                  {usePoints && (
+                    <div className="mt-2 flex flex-wrap items-end gap-3 pl-6">
+                      <label className="text-xs font-medium">
+                        Quantos pontos?
+                        <input
+                          inputMode="numeric"
+                          value={pointsInput}
+                          onChange={(e) =>
+                            setPointsInput(e.target.value.replace(/\D/g, "").slice(0, 7))
+                          }
+                          aria-invalid={!loyaltyPointsValid || undefined}
+                          className="mt-1 h-11 w-36 rounded-md border border-input bg-background px-3 text-base outline-none focus:border-primary sm:text-sm"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setPointsInput(String(redeemCap))}
+                        className="min-h-11 rounded-md border border-border px-3 text-xs font-semibold"
+                      >
+                        Usar o máximo ({redeemCap} pts)
+                      </button>
+                      <p className="text-xs text-muted-foreground" aria-live="polite">
+                        {loyaltyPointsValid
+                          ? `Estimativa: −${formatBRL(pointsValueBRL(loyaltySettings, requestedPoints))} por ${requestedPoints} pts (servidor confirma).`
+                          : `Informe pelo menos ${loyaltySettings.minRedeemPoints} pts (máximo ${redeemCap} neste pedido).`}
+                      </p>
+                    </div>
+                  )}
+
+                  {loyaltyRewards.length > 0 && (
+                    <div className="mt-4">
+                      <p className="text-sm font-medium">Recompensa (opcional)</p>
+                      <div className="mt-1 space-y-1.5" role="radiogroup" aria-label="Recompensa">
+                        <label
+                          className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-md border p-2.5 text-sm ${rewardId === null ? "border-primary bg-accent" : "border-border"}`}
+                        >
+                          <input
+                            type="radio"
+                            name="loyalty-reward"
+                            checked={rewardId === null}
+                            onChange={() => setRewardId(null)}
+                            className="size-4 shrink-0 accent-primary"
+                          />
+                          Nenhuma recompensa
+                        </label>
+                        {loyaltyRewards.map((r) => {
+                          const affordable = loyaltyAvailable - requestedPoints >= r.pointsCost;
+                          const belowMin =
+                            r.minSubtotalCents != null && subtotal * 100 < r.minSubtotalCents;
+                          const estimate = rewardEstimateBRL(r, subtotal);
+                          return (
+                            <label
+                              key={r.id}
+                              className={`flex min-h-11 items-start gap-2 rounded-md border p-2.5 text-sm ${rewardId === r.id ? "border-primary bg-accent" : "border-border"} ${affordable && !belowMin ? "cursor-pointer" : "opacity-60"}`}
+                            >
+                              <input
+                                type="radio"
+                                name="loyalty-reward"
+                                checked={rewardId === r.id}
+                                disabled={!affordable || belowMin}
+                                onChange={() => setRewardId(r.id)}
+                                className="mt-1 size-4 shrink-0 accent-primary"
+                              />
+                              <span>
+                                <span className="font-medium">{r.name}</span> · {r.pointsCost} pts
+                                <span className="block text-xs text-muted-foreground">
+                                  {r.description ? `${r.description} · ` : ""}
+                                  {estimate != null
+                                    ? `desconto estimado de ${formatBRL(estimate)} (servidor confirma)`
+                                    : "valor do desconto confirmado pelo servidor"}
+                                  {!affordable
+                                    ? ` · faltam ${r.pointsCost - (loyaltyAvailable - requestedPoints)} pts (considerando os pontos escolhidos)`
+                                    : belowMin
+                                      ? ` · exige ${formatBRL((r.minSubtotalCents ?? 0) / 100)} em produtos`
+                                      : ""}
+                                </span>
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      {loyaltyRequested && (
+                        <p className="mt-2 text-xs font-medium" aria-live="polite">
+                          Total a debitar: {loyaltyTotalPoints} pts de {loyaltyAvailable} pts
+                          {loyaltyEstimate > 0
+                            ? ` · desconto estimado de ${formatBRL(loyaltyEstimate)} (servidor confirma)`
+                            : " · desconto confirmado pelo servidor"}
+                          .
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </fieldset>
+          ) : (
+            <p className="rounded-md border border-border p-3 text-xs text-muted-foreground">
+              Comprando como visitante: pontos e recompensas são só para clientes com conta.
+            </p>
+          )}
           {totals}
         </div>
       )}
@@ -1401,6 +1641,21 @@ export function CheckoutScheduler({
                   : `A combinar com a loja na ${whenLabel} — nada cobrado agora`}
               </p>
               <p>Cupom: {couponCode ?? "nenhum"}</p>
+              <p>
+                Fidelidade:{" "}
+                {loyaltyRequested
+                  ? `${[
+                      requestedPoints > 0 ? `${requestedPoints} pts` : null,
+                      chosenReward
+                        ? `recompensa ${chosenReward.name} (${chosenReward.pointsCost} pts)`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(
+                        " + ",
+                      )} — total ${loyaltyTotalPoints} pts, desconto estimado${loyaltyEstimate > 0 ? ` de ${formatBRL(loyaltyEstimate)}` : ""} (servidor confirma)`
+                  : "sem resgate neste pedido"}
+              </p>
             </>,
           )}
           <section className="rounded-lg border border-border p-3">{totals}</section>
@@ -1436,6 +1691,19 @@ export function CheckoutScheduler({
                 {receipt.slotLabel ? `, das ${receipt.slotLabel}` : ""}
               </dd>
             </div>
+            {(receipt.loyaltyPoints != null || receipt.loyaltyDiscountCents != null) && (
+              <div className="flex justify-between gap-2">
+                <dt>Fidelidade</dt>
+                <dd className="text-right text-foreground">
+                  {receipt.loyaltyPoints != null
+                    ? `${receipt.loyaltyPoints} pts resgatados`
+                    : "Recompensa aplicada"}
+                  {receipt.loyaltyDiscountCents != null
+                    ? ` · desconto de ${formatBRL(receipt.loyaltyDiscountCents / 100)}`
+                    : ""}
+                </dd>
+              </div>
+            )}
             <div className="flex justify-between gap-2">
               <dt>Pagamento</dt>
               <dd className="text-foreground">{receipt.paymentLabel ?? "A combinar"}</dd>

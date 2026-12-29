@@ -23,6 +23,12 @@ import {
   type SubstitutionPreference,
 } from "@/lib/checkout.functions";
 import {
+  isMissingLoyaltyMigrationError,
+  LOYALTY_UNAVAILABLE_MESSAGE,
+  loyaltyErrorCode,
+  loyaltyErrorMessage,
+} from "@/lib/loyalty-checkout";
+import {
   COUPON_UNAVAILABLE_MESSAGE,
   couponCodeSchema,
   couponErrorMessage,
@@ -92,6 +98,14 @@ const placeOrderSchema = z
      * confirmou. Sem isso, preço diferente do esperado recusa o pedido.
      */
     confirmChanges: z.boolean().default(false),
+    /**
+     * Fase 32 (opcional, só cliente logado): pontos a resgatar e/ou
+     * recompensa escolhida. Só a intenção vai ao servidor — saldo, teto,
+     * mínimo e desconto são recalculados na RPC place_order_loyalty.
+     * Ausente/0 = pedido sem fidelidade, fluxo atual intacto.
+     */
+    loyaltyPoints: z.number().int().min(0).max(1_000_000).default(0),
+    rewardId: z.string().uuid().nullable().optional(),
     /** Sessão do carrinho abandonado a marcar como convertida (opcional). */
     abandonedSessionId: z.string().trim().min(16).max(128).optional(),
     items: z.array(checkoutItemSchema).min(1).max(200),
@@ -139,6 +153,10 @@ export type PlaceOrderResult =
           }[]
         | undefined;
       couponCode?: string | null;
+      /** Fase 32: resgate efetivamente aplicado pelo servidor, quando houve. */
+      loyaltyPoints?: number;
+      loyaltyDiscountCents?: number;
+      rewardId?: string | null;
       /** Fase 23: como o pedido será entregue/retirado, como gravado. */
       fulfillmentType: FulfillmentType;
       deliveryInstructions: string;
@@ -172,7 +190,11 @@ export type PlaceOrderResult =
         | "pickup_unavailable"
         | "rate_limited"
         | "idempotency_conflict"
-        | "invalid_checkout";
+        | "invalid_checkout"
+        | "loyalty_unavailable"
+        | "loyalty_insufficient"
+        | "loyalty_reward_unavailable"
+        | "loyalty_invalid";
       /** Fase 22: motivo/mensagem do cupom recusado, quando error é de cupom. */
       couponError?: string;
       message?: string;
@@ -196,6 +218,17 @@ export const placeOrder = createServerFn({ method: "POST" })
     const fulfillmentType = data.fulfillmentType;
     const couponCode = normalizeCouponCode(data.couponCode);
     const phoneDigits = data.customerPhone.replace(/\D/g, "");
+    const loyaltyPoints = data.loyaltyPoints ?? 0;
+    const rewardId = data.rewardId ?? null;
+    const loyaltyRequested = loyaltyPoints > 0 || !!rewardId;
+    // Resgate é da conta: visitante nunca resgata (UI nem mostra o seletor).
+    if (loyaltyRequested && !userId) {
+      return {
+        ok: false,
+        error: "loyalty_unavailable",
+        message: "Entre na sua conta para usar pontos ou recompensa neste pedido.",
+      } as PlaceOrderResult;
+    }
 
     // Antiabuso persistente (0014): sem a migration, libera (fail-open
     // documentado em checkout.functions.ts); bloqueio só é explícito.
@@ -302,10 +335,7 @@ export const placeOrder = createServerFn({ method: "POST" })
       args: Record<string, unknown>,
     ) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
 
-    // Fase 23: wrapper com fulfillment/token/fingerprint. Sem a 0014,
-    // fallback honesto abaixo (entrega legada; retirada indisponível).
-    let checkoutMigrationApplied = true;
-    let { data: res, error } = await rpc("place_order_checkout", {
+    const checkoutArgs = {
       ...baseOrderArgs,
       _coupon_code: couponCode,
       _fulfillment_type: fulfillmentType,
@@ -323,9 +353,36 @@ export const placeOrder = createServerFn({ method: "POST" })
       _abandoned_session_key_hash: data.abandonedSessionId
         ? await sha256Hex(`nexxa-abandoned-session:${data.abandonedSessionId}`)
         : null,
-    });
+    };
 
-    if (error && isMissingCheckoutMigrationError(error)) {
+    // Fase 32: com resgate pedido, só a RPC de fidelidade cria o pedido
+    // (args do checkout + pontos/recompensa, mesma transação). Sem a
+    // migration, erro honesto loyalty_unavailable — NUNCA cai para o fluxo
+    // sem desconto ignorando o resgate em silêncio. Sem resgate, o fluxo
+    // atual (checkout/promo/legado) segue exatamente como antes.
+    let checkoutMigrationApplied = true;
+    let res: unknown;
+    let error: { code?: string; message?: string } | null;
+    if (loyaltyRequested) {
+      ({ data: res, error } = await rpc("place_order_loyalty", {
+        ...checkoutArgs,
+        _loyalty_points: loyaltyPoints,
+        _reward_id: rewardId,
+      }));
+      if (error && isMissingLoyaltyMigrationError(error)) {
+        return {
+          ok: false,
+          error: "loyalty_unavailable",
+          message: LOYALTY_UNAVAILABLE_MESSAGE,
+        } as PlaceOrderResult;
+      }
+    } else {
+      // Fase 23: wrapper com fulfillment/token/fingerprint. Sem a 0014,
+      // fallback honesto abaixo (entrega legada; retirada indisponível).
+      ({ data: res, error } = await rpc("place_order_checkout", checkoutArgs));
+    }
+
+    if (!loyaltyRequested && error && isMissingCheckoutMigrationError(error)) {
       checkoutMigrationApplied = false;
       if (fulfillmentType === "pickup") {
         return {
@@ -374,6 +431,14 @@ export const placeOrder = createServerFn({ method: "POST" })
       }
     }
     if (error || !res) {
+      const loyaltyCode = loyaltyRequested ? loyaltyErrorCode(error?.message) : null;
+      if (loyaltyCode) {
+        return {
+          ok: false,
+          error: loyaltyCode,
+          message: loyaltyErrorMessage(loyaltyCode),
+        } as PlaceOrderResult;
+      }
       const reason = couponErrorReason(error);
       if (reason) {
         return {
@@ -389,10 +454,12 @@ export const placeOrder = createServerFn({ method: "POST" })
     const r = res as Record<string, unknown>;
     if (r["ok"] !== true) {
       const rpcError = String(r["error"] ?? "unavailable");
+      const loyaltyCode = loyaltyErrorCode(rpcError);
       return {
         ok: false,
-        error: rpcError as never,
+        error: (loyaltyCode ?? rpcError) as never,
         ...(rpcError === "pickup_unavailable" ? { message: PICKUP_UNAVAILABLE_MESSAGE } : {}),
+        ...(loyaltyCode ? { message: loyaltyErrorMessage(loyaltyCode) } : {}),
         problems: r["problems"] as never,
       } as PlaceOrderResult;
     }
@@ -416,6 +483,24 @@ export const placeOrder = createServerFn({ method: "POST" })
       discount: Number(r["discount"]),
       total: Number(r["total"]),
       couponCode: (r["coupon_code"] as string | null) ?? couponCode,
+      ...(r["loyalty_points"] != null || r["loyaltyPoints"] != null
+        ? { loyaltyPoints: Number(r["loyalty_points"] ?? r["loyaltyPoints"]) }
+        : loyaltyRequested
+          ? { loyaltyPoints }
+          : {}),
+      ...(r["loyalty_discount_cents"] != null || r["loyaltyDiscountCents"] != null
+        ? {
+            loyaltyDiscountCents: Number(r["loyalty_discount_cents"] ?? r["loyaltyDiscountCents"]),
+          }
+        : {}),
+      ...((r["reward_id"] as string | null | undefined) !== undefined ||
+      (r["rewardId"] as string | null | undefined) !== undefined
+        ? {
+            rewardId: (r["reward_id"] as string | null) ?? (r["rewardId"] as string | null) ?? null,
+          }
+        : loyaltyRequested
+          ? { rewardId }
+          : {}),
       promotions: Array.isArray(r["promotions"])
         ? (r["promotions"] as Record<string, unknown>[]).map((promo) => ({
             promotionId: (promo["promotion_id"] as string | null) ?? null,

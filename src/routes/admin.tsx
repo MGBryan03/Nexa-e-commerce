@@ -3,6 +3,7 @@ import { ConfigPanel } from "@/components/admin/ConfigPanel";
 import { DashboardPanel } from "@/components/admin/DashboardPanel";
 import { IntegrationsPanel } from "@/components/admin/IntegrationsPanel";
 import { LogisticsPanel } from "@/components/admin/LogisticsPanel";
+import { LoyaltyPanel } from "@/components/admin/LoyaltyPanel";
 import { MediaCenter } from "@/components/admin/MediaCenter";
 import { OrdersPanel } from "@/components/admin/OrdersPanel";
 import { PaymentsPanel } from "@/components/admin/PaymentsPanel";
@@ -154,6 +155,8 @@ function AdminModulePanel({
       return <LogisticsPanel />;
     case "financeiro":
       return <PaymentsPanel />;
+    case "fidelidade-recorrencias":
+      return <LoyaltyPanel />;
     case "midia":
       return <MediaCenter />;
     case "integracoes":

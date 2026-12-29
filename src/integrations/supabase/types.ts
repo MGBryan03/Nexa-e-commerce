@@ -289,38 +289,272 @@ export type Database = {
           },
         ];
       };
+      // Fase 32 (migration 0023): manual até a próxima regeneração.
+      loyalty_campaigns: {
+        Row: {
+          active: boolean;
+          bonus_points: number;
+          created_at: string;
+          description: string | null;
+          ends_at: string | null;
+          id: string;
+          min_subtotal: number;
+          multiplier: number;
+          name: string;
+          starts_at: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          active?: boolean;
+          bonus_points?: number;
+          created_at?: string;
+          description?: string | null;
+          ends_at?: string | null;
+          id?: string;
+          min_subtotal?: number;
+          multiplier?: number;
+          name: string;
+          starts_at?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          active?: boolean;
+          bonus_points?: number;
+          created_at?: string;
+          description?: string | null;
+          ends_at?: string | null;
+          id?: string;
+          min_subtotal?: number;
+          multiplier?: number;
+          name?: string;
+          starts_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      // Fase 32 (migration 0023): manual até a próxima regeneração.
+      loyalty_point_allocations: {
+        Row: {
+          created_at: string;
+          credit_id: string;
+          debit_id: string;
+          id: string;
+          points: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          credit_id: string;
+          debit_id: string;
+          id?: string;
+          points: number;
+        };
+        Update: {
+          created_at?: string;
+          credit_id?: string;
+          debit_id?: string;
+          id?: string;
+          points?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "loyalty_point_allocations_debit_id_fkey";
+            columns: ["debit_id"];
+            isOneToOne: false;
+            referencedRelation: "loyalty_transactions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      // Fase 32 (migration 0023): manual até a próxima regeneração.
+      loyalty_rewards: {
+        Row: {
+          active: boolean;
+          created_at: string;
+          description: string | null;
+          discount_type: string;
+          ends_at: string | null;
+          id: string;
+          limit_per_user: number | null;
+          name: string;
+          points_cost: number;
+          sort_order: number;
+          starts_at: string | null;
+          stock: number | null;
+          updated_at: string;
+          value: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          active?: boolean;
+          created_at?: string;
+          description?: string | null;
+          discount_type: string;
+          ends_at?: string | null;
+          id?: string;
+          limit_per_user?: number | null;
+          name: string;
+          points_cost: number;
+          sort_order?: number;
+          starts_at?: string | null;
+          stock?: number | null;
+          updated_at?: string;
+          value?: number | null;
+        };
+        Update: {
+          active?: boolean;
+          created_at?: string;
+          description?: string | null;
+          discount_type?: string;
+          ends_at?: string | null;
+          id?: string;
+          limit_per_user?: number | null;
+          name?: string;
+          points_cost?: number;
+          sort_order?: number;
+          starts_at?: string | null;
+          stock?: number | null;
+          updated_at?: string;
+          value?: number | null;
+        };
+        Relationships: [];
+      };
+      // Fase 32 (migration 0023): manual até a próxima regeneração.
+      loyalty_settings: {
+        Row: {
+          active: boolean;
+          expiration_months: number;
+          id: boolean;
+          max_redeem_share_of_order: number;
+          min_redeem_points: number;
+          points_per_real: number;
+          points_per_real_redeemed: number;
+          redemption_enabled: boolean;
+          scheduler_enabled: boolean;
+          scheduler_status: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          active?: boolean;
+          expiration_months?: number;
+          id?: boolean;
+          max_redeem_share_of_order?: number;
+          min_redeem_points?: number;
+          points_per_real?: number;
+          points_per_real_redeemed?: number;
+          redemption_enabled?: boolean;
+          scheduler_enabled?: boolean;
+          scheduler_status?: string;
+          updated_at?: string;
+        };
+        Update: {
+          active?: boolean;
+          expiration_months?: number;
+          id?: boolean;
+          max_redeem_share_of_order?: number;
+          min_redeem_points?: number;
+          points_per_real?: number;
+          points_per_real_redeemed?: number;
+          redemption_enabled?: boolean;
+          scheduler_enabled?: boolean;
+          scheduler_status?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      // Fase 32 (migration 0023): manual até a próxima regeneração.
+      loyalty_tiers: {
+        Row: {
+          active: boolean;
+          benefit: string | null;
+          created_at: string;
+          id: string;
+          min_lifetime_points: number;
+          multiplier: number;
+          name: string;
+          sort_order: number;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          active?: boolean;
+          benefit?: string | null;
+          created_at?: string;
+          id?: string;
+          min_lifetime_points?: number;
+          multiplier?: number;
+          name: string;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Update: {
+          active?: boolean;
+          benefit?: string | null;
+          created_at?: string;
+          id?: string;
+          min_lifetime_points?: number;
+          multiplier?: number;
+          name?: string;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       loyalty_transactions: {
         Row: {
+          campaign_id: string | null;
           confirmed_at: string | null;
           created_at: string;
           description: string;
+          earn_key: string | null;
+          expires_at: string | null;
           id: string;
+          idempotency_key: string | null;
           kind: string;
+          metadata: Json;
           order_ref: string | null;
           points: number;
+          reversal_of: string | null;
+          reward_id: string | null;
           status: string;
           user_id: string;
         };
         ComputedFields: never;
         Insert: {
+          campaign_id?: string | null;
           confirmed_at?: string | null;
           created_at?: string;
           description: string;
+          earn_key?: string | null;
+          expires_at?: string | null;
           id?: string;
+          idempotency_key?: string | null;
           kind: string;
+          metadata?: Json;
           order_ref?: string | null;
           points: number;
+          reversal_of?: string | null;
+          reward_id?: string | null;
           status?: string;
           user_id: string;
         };
         Update: {
+          campaign_id?: string | null;
           confirmed_at?: string | null;
           created_at?: string;
           description?: string;
+          earn_key?: string | null;
+          expires_at?: string | null;
           id?: string;
+          idempotency_key?: string | null;
           kind?: string;
+          metadata?: Json;
           order_ref?: string | null;
           points?: number;
+          reversal_of?: string | null;
+          reward_id?: string | null;
           status?: string;
           user_id?: string;
         };
@@ -640,6 +874,64 @@ export type Database = {
             columns: ["product_id"];
             isOneToOne: false;
             referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      // Fase 32 (migration 0023): manual até a próxima regeneração.
+      order_loyalty_redemptions: {
+        Row: {
+          base_cents: number;
+          created_at: string;
+          discount_cents: number;
+          discount_type: string;
+          id: string;
+          order_id: string;
+          points: number;
+          reversal_transaction_id: string | null;
+          reversed_at: string | null;
+          reward_id: string | null;
+          transaction_id: string;
+          user_id: string;
+          value_snapshot: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          base_cents: number;
+          created_at?: string;
+          discount_cents: number;
+          discount_type: string;
+          id?: string;
+          order_id: string;
+          points: number;
+          reversal_transaction_id?: string | null;
+          reversed_at?: string | null;
+          reward_id?: string | null;
+          transaction_id: string;
+          user_id: string;
+          value_snapshot?: number | null;
+        };
+        Update: {
+          base_cents?: number;
+          created_at?: string;
+          discount_cents?: number;
+          discount_type?: string;
+          id?: string;
+          order_id?: string;
+          points?: number;
+          reversal_transaction_id?: string | null;
+          reversed_at?: string | null;
+          reward_id?: string | null;
+          transaction_id?: string;
+          user_id?: string;
+          value_snapshot?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "order_loyalty_redemptions_order_id_fkey";
+            columns: ["order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
             referencedColumns: ["id"];
           },
         ];
@@ -1498,6 +1790,119 @@ export type Database = {
         };
         Relationships: [];
       };
+      // Fase 32 (migration 0023): manual até a próxima regeneração.
+      subscription_items: {
+        Row: {
+          created_at: string;
+          estimated_grams: number | null;
+          id: string;
+          product_id: string;
+          quantity: number;
+          subscription_id: string;
+          updated_at: string;
+          variant_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          estimated_grams?: number | null;
+          id?: string;
+          product_id: string;
+          quantity?: number;
+          subscription_id: string;
+          updated_at?: string;
+          variant_id?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          estimated_grams?: number | null;
+          id?: string;
+          product_id?: string;
+          quantity?: number;
+          subscription_id?: string;
+          updated_at?: string;
+          variant_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "subscription_items_subscription_id_fkey";
+            columns: ["subscription_id"];
+            isOneToOne: false;
+            referencedRelation: "subscriptions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      // Fase 32 (migration 0023): manual até a próxima regeneração.
+      subscription_occurrences: {
+        Row: {
+          confirmed_at: string | null;
+          created_at: string;
+          delivery_fee_cents: number;
+          id: string;
+          items_snapshot: Json;
+          notified_at: string | null;
+          occurrence_date: string;
+          order_id: string | null;
+          problems: Json;
+          savings_cents: number;
+          skipped_at: string | null;
+          status: string;
+          subtotal_cents: number;
+          subscription_id: string;
+          total_cents: number;
+          updated_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          confirmed_at?: string | null;
+          created_at?: string;
+          delivery_fee_cents?: number;
+          id?: string;
+          items_snapshot?: Json;
+          notified_at?: string | null;
+          occurrence_date: string;
+          order_id?: string | null;
+          problems?: Json;
+          savings_cents?: number;
+          skipped_at?: string | null;
+          status?: string;
+          subtotal_cents?: number;
+          subscription_id: string;
+          total_cents?: number;
+          updated_at?: string;
+          user_id: string;
+        };
+        Update: {
+          confirmed_at?: string | null;
+          created_at?: string;
+          delivery_fee_cents?: number;
+          id?: string;
+          items_snapshot?: Json;
+          notified_at?: string | null;
+          occurrence_date?: string;
+          order_id?: string | null;
+          problems?: Json;
+          savings_cents?: number;
+          skipped_at?: string | null;
+          status?: string;
+          subtotal_cents?: number;
+          subscription_id?: string;
+          total_cents?: number;
+          updated_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "subscription_occurrences_subscription_id_fkey";
+            columns: ["subscription_id"];
+            isOneToOne: false;
+            referencedRelation: "subscriptions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       subscription_events: {
         Row: {
           created_at: string;
@@ -1544,11 +1949,19 @@ export type Database = {
       subscriptions: {
         Row: {
           cancelled_at: string | null;
+          cep: string | null;
           created_at: string;
+          delivery_address: string | null;
+          delivery_slot: string | null;
           frequency_days: number;
+          frequency_type: string | null;
+          fulfillment_type: string;
           id: string;
+          interval_days: number | null;
+          name: string | null;
           next_date: string;
-          product_id: string;
+          notes: string | null;
+          product_id: string | null;
           quantity: number;
           status: string;
           updated_at: string;
@@ -1557,23 +1970,39 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           cancelled_at?: string | null;
+          cep?: string | null;
           created_at?: string;
+          delivery_address?: string | null;
+          delivery_slot?: string | null;
           frequency_days: number;
+          frequency_type?: string | null;
+          fulfillment_type?: string;
           id?: string;
+          interval_days?: number | null;
+          name?: string | null;
           next_date: string;
-          product_id: string;
-          quantity: number;
+          notes?: string | null;
+          product_id?: string | null;
+          quantity?: number;
           status?: string;
           updated_at?: string;
           user_id: string;
         };
         Update: {
           cancelled_at?: string | null;
+          cep?: string | null;
           created_at?: string;
+          delivery_address?: string | null;
+          delivery_slot?: string | null;
           frequency_days?: number;
+          frequency_type?: string | null;
+          fulfillment_type?: string;
           id?: string;
+          interval_days?: number | null;
+          name?: string | null;
           next_date?: string;
-          product_id?: string;
+          notes?: string | null;
+          product_id?: string | null;
           quantity?: number;
           status?: string;
           updated_at?: string;
@@ -1654,6 +2083,8 @@ export type Database = {
           earned_total: number;
           expired: number;
           pending: number;
+          debt: number;
+          lifetime_points: number;
         }[];
       };
       media_usage: {
@@ -1667,6 +2098,8 @@ export type Database = {
           earned_total: number;
           expired: number;
           pending: number;
+          debt: number;
+          lifetime_points: number;
         }[];
       };
       order_status_transition_ok: {
@@ -1676,6 +2109,56 @@ export type Database = {
       // Fase 31 (migration 0022): manual até a próxima regeneração.
       pantry_apply_change: {
         Args: { _item_id: string; _kind: string; _note?: string; _qty: number };
+        Returns: Json;
+      };
+      // Fase 32 (migration 0023): manual até a próxima regeneração.
+      confirm_subscription_occurrence: {
+        Args: { _occurrence_id: string };
+        Returns: Json;
+      };
+      loyalty_admin_report: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      loyalty_reverse_order_points: {
+        Args: { _fraction: number; _order_id: string; _reason?: string | null };
+        Returns: Json;
+      };
+      place_order_loyalty: {
+        Args: {
+          _abandoned_session_key_hash?: string | null;
+          _cep: string;
+          _checkout_fingerprint?: string | null;
+          _coupon_code?: string | null;
+          _customer_name: string;
+          _customer_phone: string;
+          _delivery_address: string;
+          _delivery_date: string;
+          _delivery_instructions?: string | null;
+          _delivery_slot: string;
+          _fulfillment_type?: string;
+          _guest_token_hash?: string | null;
+          _idempotency_key: string;
+          _items: Json;
+          _loyalty_points?: number;
+          _notes: string;
+          _payment_method: string;
+          _reward_id?: string | null;
+          _substitution_preference?: string;
+          _user_id: string;
+        };
+        Returns: Json;
+      };
+      process_due_subscriptions: {
+        Args: { _limit?: number; _now?: string };
+        Returns: Json;
+      };
+      recurrence_admin_report: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      skip_subscription_occurrence: {
+        Args: { _occurrence_id: string };
         Returns: Json;
       };
       place_order: {

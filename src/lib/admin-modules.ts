@@ -45,6 +45,7 @@ export type AdminPanelId =
   | "promotions"
   | "logistics"
   | "payments"
+  | "loyalty"
   | "media"
   | "integrations"
   | "rbac"
@@ -135,10 +136,9 @@ export const ADMIN_MODULES: readonly AdminModuleDef[] = [
   {
     key: "fidelidade-recorrencias",
     label: "Fidelidade e recorrências",
-    available: false,
-    panel: null,
+    available: true,
+    panel: "loyalty",
     requiredPermission: "customers.view",
-    unavailableReason: "Regras ativas na loja, ainda sem painel de gestão.",
   },
   {
     key: "midia",

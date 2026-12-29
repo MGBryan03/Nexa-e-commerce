@@ -32,7 +32,8 @@ const EXPECTED_ORDER = [
 ];
 
 // Fase 29: funcionários/permissões e logs/auditoria ganharam painel real.
-const UNAVAILABLE = ["clientes", "fidelidade-recorrencias", "notificacoes", "relatorios"];
+// Fase 32: fidelidade e recorrências ganhou painel real (LoyaltyPanel).
+const UNAVAILABLE = ["clientes", "notificacoes", "relatorios"];
 
 describe("registry de módulos do admin", () => {
   it("mantém a ordem combinada da navegação", () => {
@@ -82,6 +83,21 @@ describe("registry de módulos do admin", () => {
     expect(resolveAdminModule("logs-auditoria")).toBe("logs-auditoria");
   });
 
+  it("fidelidade e recorrências está disponível no painel loyalty (Fase 32)", () => {
+    expect(getAdminModule("fidelidade-recorrencias")).toMatchObject({
+      available: true,
+      panel: "loyalty",
+      requiredPermission: "customers.view",
+    });
+    expect(resolveAdminModule("fidelidade-recorrencias")).toBe("fidelidade-recorrencias");
+    expect(canAccessAdminModule("fidelidade-recorrencias", permissionsForRole("gerente"))).toBe(
+      true,
+    );
+    expect(canAccessAdminModule("fidelidade-recorrencias", permissionsForRole("entregador"))).toBe(
+      false,
+    );
+  });
+
   it("todo módulo declara requiredPermission válida do RBAC", () => {
     const expected: Partial<Record<AdminModuleKey, string>> = {
       "visao-geral": "dashboard.view",
@@ -93,6 +109,7 @@ describe("registry de módulos do admin", () => {
       promocoes: "campaigns.view",
       entregas: "deliveries.view",
       financeiro: "payments.view",
+      "fidelidade-recorrencias": "customers.view",
       midia: "media.view",
       integracoes: "integrations.view",
       "funcionarios-permissoes": "employees.view",

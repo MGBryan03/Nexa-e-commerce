@@ -1777,7 +1777,7 @@ function DespensaPage() {
               ) : (
                 <ul className="mt-3 divide-y divide-border text-sm">
                   {subscriptions.data.map((s) => {
-                    const p = byId(s.product_id);
+                    const p = s.product_id ? byId(s.product_id) : undefined;
                     return (
                       <li key={s.id} className="flex flex-wrap items-center gap-3 py-2.5">
                         <span className="min-w-0 flex-1">
@@ -1785,21 +1785,25 @@ function DespensaPage() {
                             {p?.name ?? "Produto fora do catálogo"}
                           </span>
                           <span className="text-xs text-muted-foreground">
-                            {s.quantity}x · {FREQUENCY_LABEL[s.frequency_days]} · próxima em{" "}
-                            {fmtDate(s.next_date)} · {STATUS_LABEL[s.status]}
+                            {s.quantity}x ·{" "}
+                            {FREQUENCY_LABEL[s.frequency_days as 7 | 15 | 30] ??
+                              `A cada ${s.frequency_days} dias`}{" "}
+                            · próxima em {fmtDate(s.next_date)} · {STATUS_LABEL[s.status]}
                           </span>
                         </span>
                         <button
                           className={outlineBtn}
-                          disabled={pantry.has(s.product_id)}
+                          disabled={!s.product_id || pantry.has(s.product_id)}
                           onClick={() =>
                             pantry.addMany(
-                              [{ productId: s.product_id, qty: s.quantity }],
+                              s.product_id ? [{ productId: s.product_id, qty: s.quantity }] : [],
                               "subscription",
                             )
                           }
                         >
-                          {pantry.has(s.product_id) ? "Já está na despensa" : "Salvar na despensa"}
+                          {s.product_id && pantry.has(s.product_id)
+                            ? "Já está na despensa"
+                            : "Salvar na despensa"}
                         </button>
                       </li>
                     );

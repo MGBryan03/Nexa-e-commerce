@@ -214,3 +214,10 @@
 - [x] Alertas configuráveis acabando/mínimo/validade informada/recompra sem envio simulado; recomendações/receitas desligáveis
 - [x] Pedido entregue importa uma vez (RPC idempotente), listas/favoritos/recorrências/receitas integrados, reposição e selecionados ao carrinho com relatório
 - [x] RLS dono, visitante merge idempotente, exportar/excluir; `0022` descartável + aplicada gslydyfzyzukxkpjzhxx com smoke
+
+# Fase 32 — Fidelidade e recorrências (entregue, migration 0023 aplicada)
+> Contrato em `docs/FASE32-FIDELIDADE-RECORRENCIA.md`.
+- [x] Admin Fidelidade e recorrências: regras acúmulo/resgate/validade (settings singleton), níveis Bronze–Diamante sem benefício fictício, recompensas, campanhas, recorrências/propostas e resgates (leitura), relatórios reais das RPCs
+- [x] Scheduler manual pelo painel (admin + RBAC, service role só nessa RPC) com resultado real; status pg_cron honesto, nunca presumido
+- [x] Cliente/checkout: saldo/nível/recompensas, recorrência multi-item custom, propostas confirmar/pular, resgate pontos+recompensa no checkout via place_order_loyalty
+- [x] `0023` provada em Postgres descartável (cadeia completa, earn/resgate/reversão-dívida/proposta idempotente) e aplicada em gslydyfzyzukxkpjzhxx com smoke (210 produtos, resgate ligado, tiers inativos); pg_cron ausente no projeto = scheduler manual/externo, sem cobrança automática
