@@ -14,6 +14,7 @@ export type OrderMessageInput = {
   total: number;
   paymentMethod: PaymentMethod | null;
   notes?: string;
+  fulfillmentType?: "delivery" | "pickup";
 };
 
 /** Mensagem do WhatsApp com os valores registrados pelo servidor. */
@@ -24,8 +25,10 @@ export function buildOrderMessage(o: OrderMessageInput, fmt: (v: number) => stri
     "",
     `Nome: ${o.name}`,
     `Telefone: ${o.phone}`,
-    `Endereço: ${o.address}`,
-    `Entrega: ${o.date}, ${o.slot}`,
+    ...(o.fulfillmentType === "pickup"
+      ? ["Retirada na loja pelo cliente"]
+      : [`Endereço: ${o.address}`]),
+    `${o.fulfillmentType === "pickup" ? "Retirada" : "Entrega"}: ${o.date}, ${o.slot}`,
     "",
     "Produtos:",
     ...o.items.map((i) =>

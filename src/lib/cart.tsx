@@ -16,17 +16,25 @@ import { useAuth } from "@/lib/auth";
 import {
   MAX_QTY,
   STORAGE_KEY,
+  UNDO_REMOVE_WINDOW_MS,
+  canContinueSavedCart,
   cartLineKey,
   effectiveUnitPrice,
+  isUndoRemoveAvailable,
   mergeCarts,
-  parseStoredCart,
+  parseSavedCart,
   reconcile,
+  removeCartLines,
+  restoreRemovedCart,
   serializeCart,
+  suggestSubstitutions,
   type CartItem,
   type CartLine,
   type CartNotice,
+  type LastRemovedCart,
+  type SubstitutionSuggestion,
 } from "@/lib/cart-core";
-import { fetchAccountCart, pushAccountCart } from "@/lib/cart-sync";
+import { fetchAccountCartDetailed, pushAccountCart, type CartSyncMode } from "@/lib/cart-sync";
 import {
   defaultVariant,
   findVariant,
@@ -39,10 +47,20 @@ import {
   type SaleMode,
 } from "@/lib/product-sale";
 
-export type { CartItem, CartNotice } from "@/lib/cart-core";
+export type {
+  CartItem,
+  CartNotice,
+  LastRemovedCart,
+  SubstitutionSuggestion,
+} from "@/lib/cart-core";
+export type { CartSyncMode } from "@/lib/cart-sync";
 
-/** idle = só neste aparelho; synced = salvo na conta; pending = aguardando conexão. */
-export type SyncState = "idle" | "syncing" | "synced" | "pending";
+/**
+ * idle = só neste aparelho; synced = salvo na conta; pending = aguardando
+ * conexão; partial = parte salva na conta e parte só neste aparelho
+ * (variação/peso enquanto o backend não tem as colunas — Fase 23).
+ */
+export type SyncState = "idle" | "syncing" | "synced" | "pending" | "partial";
 
 type CartCtx = {
   /** Itens disponíveis (entram no subtotal e no pedido). */
@@ -60,7 +78,35 @@ type CartCtx = {
   clear: () => void;
   count: number;
   subtotal: number;
+  /** Economia do oldPrice real já embutida no subtotal (Fase 23). */
+  savings: number;
+  subtotalBeforeSavings: number;
+  /**
+   * Fase 23: última remoção desfazível (null fora da janela). A UI mostra o
+   * toast com "Desfazer" chamando `undoRemove` — o estado mora aqui.
+   */
+  lastRemoved: LastRemovedCart | null;
+  undoRemove: () => boolean;
+  dismissLastRemoved: () => void;
+  /** Sugestões de substituição do catálogo atual (exclui o que já está no carrinho). */
+  getSubstitutionSuggestions: (
+    target: Product,
+    opts?: { variantId?: string; limit?: number },
+  ) => SubstitutionSuggestion[];
+  /** ISO da última gravação local do carrinho (null se nunca salvou). */
+  savedAt: string | null;
+  /** Grava agora com carimbo de tempo ("salvar para continuar depois"). */
+  saveCart: () => string | null;
+  /**
+   * Retoma o carrinho salvo neste aparelho, mesclando com o atual sem
+   * perder nada (maior quantidade por linha). False se não há salvo.
+   */
+  continueSavedCart: () => boolean;
   syncState: SyncState;
+  /** Esquema usado no último sync com a conta (null = ainda não sincronizou). */
+  syncMode: CartSyncMode | null;
+  /** Linhas só neste aparelho no modo legado (variação/peso). */
+  unsyncedCount: number;
   /** Fase 22: só o código do cupom (nunca desconto confiado do cliente). */
   couponCode: string | null;
   setCouponCode: (code: string | null) => void;
@@ -79,15 +125,28 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [removedCount, setRemovedCount] = useState(0);
   const [couponCode, setCouponCodeState] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncState>("idle");
+  const [syncMode, setSyncMode] = useState<CartSyncMode | null>(null);
+  const [unsyncedCount, setUnsyncedCount] = useState(0);
+  const [lastRemoved, setLastRemoved] = useState<LastRemovedCart | null>(null);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
-  const { byId, ready } = useCatalog();
+  const { byId, products, ready } = useCatalog();
   const { user, loading: authLoading } = useAuth();
   const userId = user?.id ?? null;
 
-  // 1) Recupera o carrinho local (JSON inválido/antigo é tratado em parseStoredCart).
+  const linesRef = useRef<CartLine[]>([]);
+  linesRef.current = lines;
+  // Linhas como vieram do aparelho: a 1ª gravação não pode carimbar "agora"
+  // por cima do savedAt antigo, senão "continuar de onde parou" perde a idade.
+  const restoredLinesJson = useRef<string | null>(null);
+
+  // 1) Recupera o carrinho local (JSON inválido/antigo é tratado em parseSavedCart).
   useEffect(() => {
     try {
-      setLines(parseStoredCart(localStorage.getItem(STORAGE_KEY)));
+      const snapshot = parseSavedCart(localStorage.getItem(STORAGE_KEY));
+      restoredLinesJson.current = JSON.stringify(snapshot.lines);
+      setLines(snapshot.lines);
+      setSavedAt(snapshot.savedAt);
       const savedCoupon = localStorage.getItem("nexxa-coupon-code");
       if (savedCoupon) setCouponCodeState(savedCoupon.slice(0, 40));
     } catch {
@@ -98,12 +157,24 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
+    if (restoredLinesJson.current === JSON.stringify(lines)) return;
+    restoredLinesJson.current = null;
+    const iso = new Date().toISOString();
     try {
-      localStorage.setItem(STORAGE_KEY, serializeCart(lines));
+      localStorage.setItem(STORAGE_KEY, serializeCart(lines, iso));
+      setSavedAt(iso);
     } catch {
       /* ignore */
     }
   }, [lines, hydrated]);
+
+  // A janela do "desfazer" expira sozinha (o toast da UI acompanha lastRemoved).
+  useEffect(() => {
+    if (!lastRemoved) return;
+    const ms = Math.max(0, Date.parse(lastRemoved.expiresAt) - Date.now());
+    const t = window.setTimeout(() => setLastRemoved(null), Math.min(ms, UNDO_REMOVE_WINDOW_MS));
+    return () => window.clearTimeout(t);
+  }, [lastRemoved]);
 
   const view = useMemo(() => reconcile(lines, byId), [lines, byId]);
 
@@ -116,7 +187,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   // 3) Sincronização com a conta.
   const syncedFor = useRef<string | null>(null);
-  const remoteIds = useRef<Set<string>>(new Set());
+  // Linhas que estão de fato na conta (no legado, só as simples): é contra
+  // elas que calculamos o que foi removido, sem apagar variação alheia.
+  const remoteLines = useRef<CartLine[]>([]);
 
   useEffect(() => {
     if (!hydrated || authLoading) return;
@@ -124,7 +197,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       if (syncedFor.current) {
         // Saiu da conta: o carrinho da conta não fica exposto neste aparelho.
         syncedFor.current = null;
-        remoteIds.current = new Set();
+        remoteLines.current = [];
+        setSyncMode(null);
+        setUnsyncedCount(0);
+        setLastRemoved(null);
         setLines([]);
         setCouponCodeState(null);
         try {
@@ -139,11 +215,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (syncedFor.current === userId) return;
     let cancelled = false;
     setSyncState("syncing");
-    fetchAccountCart()
-      .then((remote) => {
+    fetchAccountCartDetailed()
+      .then(({ lines: remote, mode }) => {
         if (cancelled) return;
-        remoteIds.current = new Set(remote.map((l) => l.id));
+        remoteLines.current = remote;
+        setSyncMode(mode);
         syncedFor.current = userId;
+        // Visitante -> conta: mescla sem duplicar (maior quantidade por
+        // produto/variação/modo, ver mergeCarts).
         setLines((cur) => mergeCarts(cur, remote));
       })
       .catch(() => {
@@ -159,16 +238,32 @@ export function CartProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId || syncedFor.current !== userId || !ready) return;
     const t = window.setTimeout(() => {
-      // A tabela da conta ainda guarda só produto+qty: linhas com variação ou
-      // por peso ficam neste aparelho até o backend ganhar essas colunas.
-      const current = view.kept.filter((l) => !l.variantId && l.saleMode !== "weight");
-      const ids = new Set(current.map((l) => l.id));
-      const removed = [...remoteIds.current].filter((id) => !ids.has(id));
+      // Manda o carrinho inteiro (com variação/peso): cart-sync tenta as
+      // colunas novas e, se o backend ainda não as tem, grava só o que o
+      // legado representa e devolve o resto como não sincronizado.
+      // Peso precisa das gramas estimadas p/ gravar na conta (migration
+      // 0014): vêm do item reconciliado; sem elas a linha fica local.
+      const gramsByKey = new Map(
+        [...view.items, ...view.unavailable]
+          .filter((i) => i.estimatedGrams != null)
+          .map((i) => [
+            cartLineKey({ id: i.product.id, variantId: i.variantId, saleMode: i.saleMode }),
+            i.estimatedGrams as number,
+          ]),
+      );
+      const current = view.kept.map((l) => {
+        const grams = gramsByKey.get(cartLineKey(l)) ?? l.estimatedGrams;
+        return l.saleMode === "weight" && grams ? { ...l, estimatedGrams: grams } : l;
+      });
+      const keys = new Set(current.map(cartLineKey));
+      const removed = remoteLines.current.filter((l) => !keys.has(cartLineKey(l)));
       setSyncState("syncing");
       pushAccountCart(userId, current, removed)
-        .then(() => {
-          remoteIds.current = ids;
-          setSyncState("synced");
+        .then((result) => {
+          remoteLines.current = result.syncedLines;
+          setSyncMode(result.mode);
+          setUnsyncedCount(result.unsyncedLines.length);
+          setSyncState(result.unsyncedLines.length ? "partial" : "synced");
         })
         .catch(() => {
           setSyncState("pending");
@@ -176,7 +271,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         });
     }, 600);
     return () => window.clearTimeout(t);
-  }, [view.kept, userId, ready, retry]);
+  }, [view, userId, ready, retry]);
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -213,12 +308,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return;
       }
       const seenPrice = effectiveUnitPrice(p, { variantId, saleMode });
+      const nextQty = Math.min(inCart + increment, limit);
+      const estimatedGrams = cfg ? nextQty * cfg.stepGrams : undefined;
       setLines((cur) => {
         const found = cur.find((l) => cartLineKey(l) === key);
         if (found)
           return cur.map((l) =>
             cartLineKey(l) === key
-              ? { ...l, qty: Math.min(inCart + increment, limit), seenPrice }
+              ? {
+                  ...l,
+                  qty: nextQty,
+                  seenPrice,
+                  ...(estimatedGrams ? { estimatedGrams } : {}),
+                }
               : l,
           );
         return [
@@ -229,6 +331,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
             seenPrice,
             ...(variantId ? { variantId } : {}),
             ...(saleMode === "weight" ? { saleMode } : {}),
+            ...(estimatedGrams ? { estimatedGrams } : {}),
           },
         ];
       });
@@ -243,12 +346,25 @@ export function CartProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<CartCtx>(() => {
-    const remove = (id: string, variantId?: string, saleMode?: SaleMode) =>
-      setLines((cur) =>
-        variantId || saleMode
-          ? cur.filter((l) => cartLineKey(l) !== cartLineKey({ id, variantId, saleMode }))
-          : cur.filter((l) => l.id !== id),
+    // Remoção guarda o registro desfazível; o toast "Desfazer" é da UI.
+    const remove = (id: string, variantId?: string, saleMode?: SaleMode) => {
+      const key = cartLineKey({ id, variantId, saleMode });
+      const result = removeCartLines(linesRef.current, (l) =>
+        variantId || saleMode ? cartLineKey(l) === key : l.id === id,
       );
+      if (result.lastRemoved) setLastRemoved(result.lastRemoved);
+      setLines(result.lines);
+    };
+    const undoRemove = () => {
+      if (!isUndoRemoveAvailable(lastRemoved)) {
+        setLastRemoved(null);
+        return false;
+      }
+      const result = restoreRemovedCart(linesRef.current, lastRemoved);
+      if (result.restored) setLines(result.lines);
+      setLastRemoved(null);
+      return result.restored;
+    };
     const setQty = (id: string, qty: number, variantId?: string, saleMode?: SaleMode) => {
       const p = byId(id);
       const mode = saleMode ?? (p ? getSaleMode(p) : "unit");
@@ -264,10 +380,24 @@ export function CartProvider({ children }: { children: ReactNode }) {
             : `Temos só ${limit} unidade(s) de ${p.name} no momento.`,
         );
       const key = cartLineKey({ id, variantId, saleMode: mode });
+      if (qty <= 0) {
+        // Zerar a quantidade também é remoção desfazível.
+        const result = removeCartLines(linesRef.current, (l) => cartLineKey(l) === key);
+        if (result.lastRemoved) setLastRemoved(result.lastRemoved);
+        setLines(result.lines);
+        return;
+      }
+      const nextQty = Math.min(qty, limit);
       setLines((cur) =>
-        qty <= 0
-          ? cur.filter((l) => cartLineKey(l) !== key)
-          : cur.map((l) => (cartLineKey(l) === key ? { ...l, qty: Math.min(qty, limit) } : l)),
+        cur.map((l) =>
+          cartLineKey(l) === key
+            ? {
+                ...l,
+                qty: nextQty,
+                ...(cfg ? { estimatedGrams: nextQty * cfg.stepGrams } : {}),
+              }
+            : l,
+        ),
       );
     };
     const acknowledgePrices = () =>
@@ -288,6 +418,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       remove,
       setQty,
       clear: () => {
+        // Limpar (ex.: após o pedido) NÃO é desfazível de propósito.
+        setLastRemoved(null);
         setLines([]);
         setCouponCodeState(null);
         try {
@@ -309,11 +441,61 @@ export function CartProvider({ children }: { children: ReactNode }) {
       },
       count: view.count,
       subtotal: view.subtotal,
+      savings: view.savings,
+      subtotalBeforeSavings: view.subtotalBeforeSavings,
+      lastRemoved,
+      undoRemove,
+      dismissLastRemoved: () => setLastRemoved(null),
+      getSubstitutionSuggestions: (target, opts) =>
+        suggestSubstitutions(target, products, {
+          variantId: opts?.variantId,
+          limit: opts?.limit,
+          excludeIds: linesRef.current.map((l) => l.id).filter((id) => id !== target.id),
+        }),
+      savedAt,
+      saveCart: () => {
+        if (!linesRef.current.length) return null;
+        const iso = new Date().toISOString();
+        try {
+          localStorage.setItem(STORAGE_KEY, serializeCart(linesRef.current, iso));
+        } catch {
+          return null;
+        }
+        restoredLinesJson.current = JSON.stringify(linesRef.current);
+        setSavedAt(iso);
+        return iso;
+      },
+      continueSavedCart: () => {
+        try {
+          const snapshot = parseSavedCart(localStorage.getItem(STORAGE_KEY));
+          if (!canContinueSavedCart(snapshot)) return false;
+          setLines((cur) => mergeCarts(cur, snapshot.lines));
+          if (snapshot.savedAt) setSavedAt(snapshot.savedAt);
+          return true;
+        } catch {
+          return false;
+        }
+      },
       syncState,
+      syncMode,
+      unsyncedCount,
       drawerOpen,
       setDrawerOpen,
     };
-  }, [view, byId, removedCount, add, syncState, drawerOpen, couponCode]);
+  }, [
+    view,
+    byId,
+    products,
+    removedCount,
+    add,
+    syncState,
+    syncMode,
+    unsyncedCount,
+    lastRemoved,
+    savedAt,
+    drawerOpen,
+    couponCode,
+  ]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

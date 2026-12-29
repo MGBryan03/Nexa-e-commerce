@@ -148,3 +148,10 @@
 - [x] Admin Promoções: CRUD/duplicar/ativar/agendar/encerrar/preview/desempenho/banners-vitrines, alerta abaixo do custo só admin
 - [x] Cliente: preço original real/condições/validade, campo cupom com economia estimada confirmada no fechamento, sem contador falso/escassez inventada; fallback promo legada `oldPrice`
 - [ ] Aplicar migration `0013` em ambiente identificado com backup/restore/homologação e provar paridade SQL×motor, limites simultâneos e cancelamento (produção só autorização separada)
+
+# Fase 23 — Checkout profissional (código entregue, migration não aplicada)
+> Contrato em `docs/FASE23-CHECKOUT-PROFISSIONAL.md`.
+- [x] Carrinho: desfazer remoção, indisponíveis/substituições, economia real, salvar/continuar, sync autenticado variação/peso com fallback legado honesto
+- [x] Checkout 6 etapas, visitante mínimo + token, entrega/retirada, CEP ViaCEP, endereços salvos, instruções/substituição, revisão/reconfirmação
+- [x] Servidor recalcula, price_changed sem criar pedido, idempotência+fingerprint, rate limit, WhatsApp do pedido persistido, abandono só com consentimento
+- [ ] Aplicar `0014` em ambiente identificado com backup/restore/homologação (produção só com autorização separada)

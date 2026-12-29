@@ -18,14 +18,15 @@ import { useDeliveryConfig } from "@/lib/catalog";
 import { ProductImage } from "./ProductImage";
 import { FreeShippingBar } from "./FreeShippingBar";
 import { Complements } from "./Complements";
-import { CartNotices } from "./CartNotices";
+import { CartNotices, CartSyncStatus, useRemoveWithUndo } from "./CartNotices";
 import { ShoppingBasket } from "lucide-react";
 import { cartLineKey } from "@/lib/cart-core";
 import { formatGrams, getWeightConfig } from "@/lib/product-sale";
 import { CouponField, PromotionConditions, legacySavings, useCouponEstimate } from "./promo-ui";
 
 export function CartDrawer() {
-  const { items, setQty, remove, subtotal, count, drawerOpen, setDrawerOpen } = useCart();
+  const { items, setQty, subtotal, count, drawerOpen, setDrawerOpen } = useCart();
+  const removeWithUndo = useRemoveWithUndo();
   const coupon = useCouponEstimate();
   const estimatedDiscount = (coupon.discountCents + coupon.shippingDiscountCents) / 100;
   const offersSavings = legacySavings(items);
@@ -110,14 +111,14 @@ export function CartDrawer() {
                         <div className="mt-1 flex w-fit items-center rounded-md border border-border">
                           <button
                             onClick={() => setQty(product.id, qty - 1, variantId, saleMode)}
-                            className="p-1.5 hover:text-primary"
+                            className="grid size-11 place-items-center hover:text-primary"
                             aria-label={
                               cfg
                                 ? `Diminuir ${formatGrams(cfg.stepGrams)} de ${product.name}`
                                 : `Diminuir ${product.name}`
                             }
                           >
-                            <Minus className="size-3.5" />
+                            <Minus className="size-4" />
                           </button>
                           <span
                             className="min-w-10 px-1 text-center text-xs font-semibold"
@@ -127,20 +128,20 @@ export function CartDrawer() {
                           </span>
                           <button
                             onClick={() => setQty(product.id, qty + 1, variantId, saleMode)}
-                            className="p-1.5 hover:text-primary"
+                            className="grid size-11 place-items-center hover:text-primary"
                             aria-label={
                               cfg
                                 ? `Adicionar ${formatGrams(cfg.stepGrams)} de ${product.name}`
                                 : `Aumentar ${product.name}`
                             }
                           >
-                            <Plus className="size-3.5" />
+                            <Plus className="size-4" />
                           </button>
                         </div>
                       </div>
                       <button
-                        onClick={() => remove(product.id, variantId, saleMode)}
-                        className="p-2 text-muted-foreground hover:text-primary"
+                        onClick={() => removeWithUndo(item)}
+                        className="grid size-11 shrink-0 place-items-center text-muted-foreground hover:text-primary"
                         aria-label={`Remover ${product.name}${variant ? ` (${variant.name})` : ""}`}
                       >
                         <Trash2 className="size-4" />
@@ -171,14 +172,17 @@ export function CartDrawer() {
                     <dd className="font-medium">−{formatBRL(offersSavings)}</dd>
                   </div>
                 )}
-                {estimatedDiscount > 0 && (
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">
-                      Cupom {coupon.couponCode} (estimado, confirmado no fechamento)
-                    </dt>
-                    <dd className="font-medium">−{formatBRL(estimatedDiscount)}</dd>
-                  </div>
-                )}
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">
+                    Desconto
+                    {coupon.couponCode
+                      ? ` (cupom ${coupon.couponCode}, estimado, confirmado no fechamento)`
+                      : ""}
+                  </dt>
+                  <dd className="font-medium">
+                    {estimatedDiscount > 0 ? `−${formatBRL(estimatedDiscount)}` : formatBRL(0)}
+                  </dd>
+                </div>
                 <div className="flex justify-between text-base">
                   <dt className="font-semibold">Total{estimatedDiscount > 0 ? " estimado" : ""}</dt>
                   <dd className="font-bold text-primary">
@@ -186,6 +190,10 @@ export function CartDrawer() {
                   </dd>
                 </div>
               </dl>
+              <p className="text-xs text-muted-foreground">
+                No checkout você pode escolher retirada na loja, sem frete.
+              </p>
+              <CartSyncStatus />
               {items.some((i) => i.saleMode === "weight") && (
                 <p className="text-xs text-muted-foreground">
                   Itens por peso: o valor final é calculado pelo peso efetivamente separado.
@@ -202,7 +210,7 @@ export function CartDrawer() {
                 onClick={() => setDrawerOpen(false)}
                 className="w-full rounded-lg border border-border px-4 py-2.5 text-sm text-foreground hover:bg-muted"
               >
-                Continuar comprando
+                Salvar e continuar comprando
               </button>
             </div>
           </>

@@ -30,6 +30,12 @@ export type CartLine = {
   seenPrice?: number | undefined;
   variantId?: string | undefined;
   saleMode?: SaleMode | undefined;
+  /**
+   * Peso estimado total da linha (modo peso). Guardado para o sync com a
+   * conta (a tabela exige gramas no modo peso) e para retomar o carrinho;
+   * o valor cobrado continua vindo do catálogo/peso separado.
+   */
+  estimatedGrams?: number | undefined;
 };
 
 export type CartItem = {
@@ -83,33 +89,92 @@ function toLine(raw: unknown): CartLine | null {
         : undefined;
   const saleMode =
     raw["saleMode"] === "weight" || raw["sale_mode"] === "weight" ? ("weight" as const) : undefined;
+  const grams = Math.floor(Number(raw["estimatedGrams"] ?? raw["estimated_grams"]));
   return {
     id,
     qty: Math.min(qty, MAX_QTY),
     ...(Number.isFinite(price) && price > 0 ? { seenPrice: price } : {}),
     ...(variantId ? { variantId } : {}),
     ...(saleMode ? { saleMode } : {}),
+    ...(saleMode && Number.isFinite(grams) && grams > 0 ? { estimatedGrams: grams } : {}),
   };
 }
 
-/** Lê o carrinho salvo; JSON inválido ou formato desconhecido vira carrinho vazio. */
-export function parseStoredCart(raw: string | null): CartLine[] {
-  if (!raw) return [];
+export type SavedCartSnapshot = {
+  lines: CartLine[];
+  /** ISO de quando foi salvo; null em carrinhos antigos (anteriores à Fase 23). */
+  savedAt: string | null;
+  version: 2;
+};
+
+const validIso = (v: unknown): string | null => {
+  if (typeof v !== "string" || !v) return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+};
+
+/**
+ * Lê o carrinho salvo com o `savedAt` (Fase 23: "continuar de onde parou").
+ * JSON inválido ou formato desconhecido vira carrinho vazio; `savedAt`
+ * inválido/ausente vira null sem descartar as linhas (formato antigo).
+ */
+export function parseSavedCart(raw: string | null): SavedCartSnapshot {
+  if (!raw) return { lines: [], savedAt: null, version: 2 };
   let data: unknown;
   try {
     data = JSON.parse(raw);
   } catch {
-    return [];
+    return { lines: [], savedAt: null, version: 2 };
   }
   const list = Array.isArray(data)
     ? data
     : isObj(data) && Array.isArray(data["lines"])
       ? data["lines"]
       : [];
-  return dedupe(list.map(toLine).filter((l): l is CartLine => l !== null));
+  return {
+    lines: dedupe(list.map(toLine).filter((l): l is CartLine => l !== null)),
+    savedAt: isObj(data) ? validIso(data["savedAt"] ?? data["saved_at"]) : null,
+    version: 2,
+  };
 }
 
-export const serializeCart = (lines: CartLine[]) => JSON.stringify({ v: 2, lines });
+/** Lê o carrinho salvo; JSON inválido ou formato desconhecido vira carrinho vazio. */
+export const parseStoredCart = (raw: string | null): CartLine[] => parseSavedCart(raw).lines;
+
+export function serializeCart(lines: CartLine[], savedAt?: string | Date): string {
+  const iso = savedAt instanceof Date ? validIso(savedAt.toISOString()) : validIso(savedAt);
+  return JSON.stringify({ v: 2, lines, ...(iso ? { savedAt: iso } : {}) });
+}
+
+/** Salva explicitamente com carimbo de tempo (padrão: agora). */
+export const serializeSavedCart = (lines: CartLine[], savedAt: string | Date = new Date()) =>
+  serializeCart(lines, savedAt);
+
+/** Idade do carrinho salvo em ms; null sem `savedAt` válido. Relógio adiantado conta como 0. */
+export function savedCartAgeMs(
+  snapshot: Pick<SavedCartSnapshot, "savedAt">,
+  now: Date | number = new Date(),
+): number | null {
+  if (!snapshot.savedAt) return null;
+  const t = Date.parse(snapshot.savedAt);
+  if (!Number.isFinite(t)) return null;
+  return Math.max(0, (now instanceof Date ? now.getTime() : now) - t);
+}
+
+/**
+ * Dá para oferecer "continuar o carrinho salvo"? Precisa ter linhas; sem
+ * `savedAt` (formato antigo) continua valendo. `maxAgeMs` é opcional — sem
+ * ele não inventamos expiração para o carrinho do cliente.
+ */
+export function canContinueSavedCart(
+  snapshot: SavedCartSnapshot,
+  opts: { now?: Date | number; maxAgeMs?: number } = {},
+): boolean {
+  if (!snapshot.lines.length) return false;
+  if (opts.maxAgeMs == null) return true;
+  const age = savedCartAgeMs(snapshot, opts.now ?? new Date());
+  return age == null || age <= opts.maxAgeMs;
+}
 
 /** Junta linhas repetidas do mesmo produto/variação/modo (fica a maior quantidade). */
 export function dedupe(lines: CartLine[]): CartLine[] {
@@ -117,7 +182,8 @@ export function dedupe(lines: CartLine[]): CartLine[] {
   for (const l of lines) {
     const key = cartLineKey(l);
     const cur = map.get(key);
-    map.set(key, cur ? { ...cur, qty: Math.max(cur.qty, l.qty) } : l);
+    // A linha vencedora (maior qty) leva junto as gramas estimadas dela.
+    map.set(key, !cur || l.qty > cur.qty ? l : cur);
   }
   return [...map.values()];
 }
@@ -134,7 +200,18 @@ export function mergeCarts(guest: CartLine[], account: CartLine[]): CartLine[] {
     const cur = map.get(key);
     map.set(
       key,
-      cur ? { ...cur, qty: Math.max(cur.qty, l.qty), seenPrice: l.seenPrice ?? cur.seenPrice } : l,
+      cur
+        ? {
+            ...cur,
+            qty: Math.max(cur.qty, l.qty),
+            seenPrice: l.seenPrice ?? cur.seenPrice,
+            // Gramas acompanham a quantidade vencedora (peso não descola).
+            estimatedGrams:
+              l.qty >= cur.qty
+                ? (l.estimatedGrams ?? cur.estimatedGrams)
+                : (cur.estimatedGrams ?? l.estimatedGrams),
+          }
+        : l,
     );
   }
   return [...map.values()];
@@ -247,7 +324,257 @@ export function reconcile(lines: CartLine[], byId: (id: string) => Product | und
     items.push(toItem(p, l, qty));
   }
   const subtotal = Math.round(items.reduce((s, i) => s + i.lineTotal, 0) * 100) / 100;
+  const savings = cartSavings(items);
   // Item por peso conta como 1 item (não como nº de incrementos/gramas).
   const count = items.reduce((s, i) => s + (i.saleMode === "weight" ? 1 : i.qty), 0);
-  return { items, unavailable, notices, kept, subtotal, count };
+  return {
+    items,
+    unavailable,
+    notices,
+    kept,
+    subtotal,
+    savings,
+    subtotalBeforeSavings: Math.round((subtotal + savings) * 100) / 100,
+    count,
+  };
 }
+
+/* ------------------------------------------------------------------ */
+/* Fase 23 — desfazer remoção, economia e sugestões de substituição    */
+/* ------------------------------------------------------------------ */
+
+/** Janela para desfazer uma remoção (a UI mostra o toast nesse intervalo). */
+export const UNDO_REMOVE_WINDOW_MS = 10_000;
+
+export type RemovedCartEntry = { line: CartLine; index: number };
+
+/**
+ * Última remoção desfazível. Guarda TODAS as linhas removidas de uma vez
+ * (remover um produto sem indicar variação apaga as linhas dele) com a
+ * posição original de cada uma, para restaurar no mesmo lugar.
+ */
+export type LastRemovedCart = {
+  entries: RemovedCartEntry[];
+  removedAt: string;
+  expiresAt: string;
+};
+
+const toMs = (now: Date | number) => (now instanceof Date ? now.getTime() : now);
+
+/**
+ * Remove as linhas que casam com `match` e devolve o registro desfazível
+ * (null se nada foi removido). Puro: quem chama guarda o `lastRemoved`.
+ */
+export function removeCartLines(
+  lines: CartLine[],
+  match: (line: CartLine) => boolean,
+  now: Date | number = new Date(),
+): { lines: CartLine[]; lastRemoved: LastRemovedCart | null } {
+  const entries: RemovedCartEntry[] = [];
+  const kept: CartLine[] = [];
+  lines.forEach((line, index) => {
+    if (match(line)) entries.push({ line, index });
+    else kept.push(line);
+  });
+  if (!entries.length) return { lines: kept, lastRemoved: null };
+  const t = toMs(now);
+  return {
+    lines: kept,
+    lastRemoved: {
+      entries,
+      removedAt: new Date(t).toISOString(),
+      expiresAt: new Date(t + UNDO_REMOVE_WINDOW_MS).toISOString(),
+    },
+  };
+}
+
+export const isUndoRemoveAvailable = (
+  lastRemoved: LastRemovedCart | null | undefined,
+  now: Date | number = new Date(),
+): boolean => !!lastRemoved?.entries.length && toMs(now) <= Date.parse(lastRemoved.expiresAt);
+
+/**
+ * Desfaz a remoção: linhas voltam à posição original. Se a mesma linha já
+ * foi readicionada nesse meio-tempo, fica a MAIOR quantidade (desfazer duas
+ * vezes / readicionar não dobra o carrinho). Fora da janela, não restaura.
+ */
+export function restoreRemovedCart(
+  lines: CartLine[],
+  lastRemoved: LastRemovedCart | null | undefined,
+  now: Date | number = new Date(),
+): { lines: CartLine[]; restored: boolean; expired: boolean } {
+  if (!lastRemoved?.entries.length) return { lines, restored: false, expired: false };
+  if (!isUndoRemoveAvailable(lastRemoved, now)) return { lines, restored: false, expired: true };
+  const out = [...lines];
+  for (const { line, index } of [...lastRemoved.entries].sort((a, b) => a.index - b.index)) {
+    const at = out.findIndex((l) => cartLineKey(l) === cartLineKey(line));
+    if (at >= 0) {
+      const cur = out[at] as CartLine;
+      out[at] = {
+        ...cur,
+        qty: Math.max(cur.qty, line.qty),
+        seenPrice: line.seenPrice ?? cur.seenPrice,
+      };
+    } else {
+      out.splice(Math.min(index, out.length), 0, line);
+    }
+  }
+  return { lines: out, restored: true, expired: false };
+}
+
+/**
+ * Economia já embutida no preço (oldPrice real do catálogo maior que o preço
+ * vigente). Por peso fica fora: `oldPrice` legado é por unidade/embalagem e
+ * multiplicá-lo por incrementos inventaria economia. Nunca negativa.
+ */
+export function cartSavings(
+  items: Pick<CartItem, "qty" | "unitPrice" | "saleMode" | "variant" | "product">[],
+): number {
+  let cents = 0;
+  for (const i of items) {
+    if (i.saleMode === "weight") continue;
+    const old = i.variant?.oldPrice ?? i.product.oldPrice;
+    if (old != null && old > i.unitPrice) cents += Math.round((old - i.unitPrice) * i.qty * 100);
+  }
+  return cents / 100;
+}
+
+export type CartTotals = {
+  subtotal: number;
+  savings: number;
+  /** Subtotal sem a economia (preço "de"), para exibição honesta. */
+  subtotalBeforeSavings: number;
+  savingsPercent: number;
+  count: number;
+};
+
+export function cartTotals(items: CartItem[]): CartTotals {
+  const subtotal = Math.round(items.reduce((s, i) => s + i.lineTotal, 0) * 100) / 100;
+  const savings = cartSavings(items);
+  const subtotalBeforeSavings = Math.round((subtotal + savings) * 100) / 100;
+  return {
+    subtotal,
+    savings,
+    subtotalBeforeSavings,
+    savingsPercent:
+      subtotalBeforeSavings > 0 ? Math.round((savings / subtotalBeforeSavings) * 1000) / 10 : 0,
+    count: items.reduce((s, i) => s + (i.saleMode === "weight" ? 1 : i.qty), 0),
+  };
+}
+
+export type SubstitutionReason =
+  "same_product_variant" | "same_brand_and_category" | "same_category" | "same_brand";
+
+export type SubstitutionSuggestion = {
+  product: Product;
+  variant?: ProductVariant;
+  variantId?: string;
+  saleMode: SaleMode;
+  reason: SubstitutionReason;
+  score: number;
+  /** Preço vigente da sugestão menos o do item substituído (pode ser negativo). */
+  priceDifference: number;
+};
+
+const normText = (v: string | undefined | null) =>
+  (v ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+
+const isProductAvailable = (p: Product) =>
+  p.status !== "inactive" && p.status !== "archived" && p.stock !== 0;
+
+/**
+ * Sugestões puras de substituição para um item (ex.: esgotado): outra
+ * variação disponível do mesmo produto primeiro; depois mesma categoria
+ * (mesma marca/subcategoria sobem no ranking) e, por último, só mesma marca.
+ * Só entra quem está disponível de verdade (produto e variação). Ordenação
+ * determinística: score, proximidade de preço, popularidade real (quando
+ * existe) e nome — sem número inventado.
+ */
+export function suggestSubstitutions(
+  target: Product,
+  catalog: Product[],
+  opts: {
+    limit?: number | undefined;
+    /** Variação do item substituído (para sugerir as outras do mesmo produto). */
+    variantId?: string | undefined;
+    excludeIds?: Iterable<string>;
+  } = {},
+): SubstitutionSuggestion[] {
+  const limit = Math.max(0, Math.floor(opts.limit ?? 4));
+  if (!limit) return [];
+  const excluded = new Set(opts.excludeIds ?? []);
+  const targetPrice = effectiveUnitPrice(target, { variantId: opts.variantId });
+  const targetMode = getSaleMode(target);
+  const out: (SubstitutionSuggestion & { popularity: number })[] = [];
+
+  const push = (
+    product: Product,
+    variant: ProductVariant | undefined,
+    reason: SubstitutionReason,
+    base: number,
+  ) => {
+    const saleMode = getSaleMode(product);
+    const price = effectiveUnitPrice(product, { variantId: variant?.id, saleMode });
+    out.push({
+      product,
+      ...(variant ? { variant, variantId: variant.id } : {}),
+      saleMode,
+      reason,
+      score: base + (saleMode === targetMode ? 5 : 0),
+      priceDifference: Math.round((price - targetPrice) * 100) / 100,
+      popularity: product.popularity ?? 0,
+    });
+  };
+
+  // 1) Outra variação disponível do mesmo produto é a troca mais fiel.
+  if (opts.variantId && isProductAvailable(target)) {
+    for (const v of getVariants(target)) {
+      if (v.id !== opts.variantId && isVariantAvailable(v))
+        push(target, v, "same_product_variant", 100);
+    }
+  }
+
+  const tCat = normText(target.category);
+  const tBrand = normText(target.brand);
+  const tSub = normText(target.subcategory ?? target.details?.subcategory);
+  for (const p of catalog) {
+    if (p.id === target.id || excluded.has(p.id) || !isProductAvailable(p)) continue;
+    const sameCategory = !!tCat && normText(p.category) === tCat;
+    const sameBrand = !!tBrand && normText(p.brand) === tBrand;
+    if (!sameCategory && !sameBrand) continue;
+    const variants = getVariants(p);
+    const available = variants.filter(isVariantAvailable);
+    if (variants.length && !available.length) continue;
+    // Variação sugerida: a de preço mais próximo do item substituído.
+    const variant = available.length
+      ? [...available].sort(
+          (a, b) =>
+            Math.abs(effectiveUnitPrice(p, { variantId: a.id }) - targetPrice) -
+            Math.abs(effectiveUnitPrice(p, { variantId: b.id }) - targetPrice),
+        )[0]
+      : undefined;
+    const sameSub = !!tSub && normText(p.subcategory ?? p.details?.subcategory) === tSub;
+    if (sameCategory && sameBrand) push(p, variant, "same_brand_and_category", sameSub ? 90 : 80);
+    else if (sameCategory) push(p, variant, "same_category", sameSub ? 70 : 60);
+    else push(p, variant, "same_brand", 50);
+  }
+
+  return out
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        Math.abs(a.priceDifference) - Math.abs(b.priceDifference) ||
+        b.popularity - a.popularity ||
+        a.product.name.localeCompare(b.product.name, "pt-BR") ||
+        a.product.id.localeCompare(b.product.id),
+    )
+    .slice(0, limit)
+    .map(({ popularity: _popularity, ...s }) => s);
+}
+
+/** Alias com o nome que a UI costuma procurar. */
+export const substitutionSuggestions = suggestSubstitutions;

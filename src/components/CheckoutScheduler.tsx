@@ -1,13 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { Check, ChevronLeft, ChevronRight, Store, Truck } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { formatBRL } from "@/data/products";
 import { useCart } from "@/lib/cart";
-import { PAYMENT_METHODS, WHATSAPP_NUMBER, type PaymentMethod } from "@/config/store";
+import {
+  PAYMENT_METHODS,
+  STORE_CONTACT,
+  WHATSAPP_NUMBER,
+  type PaymentMethod,
+} from "@/config/store";
 import { buildOrderMessage } from "@/lib/order-message";
-import { placeOrder } from "@/lib/orders.functions";
+import { placeOrder, type PlaceOrderInput } from "@/lib/orders.functions";
 import { useDeliveryConfig } from "@/lib/catalog";
 import { getSlotAvailability } from "@/lib/catalog.functions";
 import {
@@ -20,12 +26,55 @@ import {
   validateCheckout,
   type CheckoutForm,
 } from "@/lib/delivery";
+import { calcDelivery } from "@/lib/shipping";
 import { saveOrder } from "@/lib/orders";
 import { useAuth } from "@/lib/auth";
-import { fetchAddresses, fetchProfile } from "@/lib/account";
+import { fetchAddresses, fetchProfile, lookupCep, type Address } from "@/lib/account";
 import { formatGrams } from "@/lib/product-sale";
-import { CouponField } from "./promo-ui";
-import type { PlaceOrderInput } from "@/lib/orders.functions";
+import { CouponField, legacySavings, useCouponEstimate } from "./promo-ui";
+import { CartSyncStatus, UnavailableItems, useRemoveWithUndo } from "./CartNotices";
+
+/**
+ * Fase 23 (unidade C) — checkout em 6 etapas, estado todo neste componente:
+ * avançar/voltar (e "Editar" na revisão) nunca perde o que foi preenchido.
+ * Etapas locais (a UI inclui comprovante como 6ª; o `checkout-core` modela
+ * preferências como etapa própria e para na revisão).
+ * CONFLITO DE CONTRATO: `checkout-core` usa substituição
+ * allow_similar/remove_unavailable/no_substitution, mas o schema do
+ * servidor (`checkout.functions`/`orders.functions`) valida
+ * contact_me/replace_similar/remove_item — a UI envia os valores do
+ * servidor, senão o zod recusa o pedido inteiro.
+ */
+export const CHECKOUT_STEPS = [
+  { id: "conferencia", label: "Conferência" },
+  { id: "identificacao", label: "Identificação" },
+  { id: "entrega", label: "Entrega ou retirada" },
+  { id: "pagamento", label: "Pagamento" },
+  { id: "revisao", label: "Revisão" },
+  { id: "comprovante", label: "Comprovante" },
+] as const;
+export type CheckoutStepId = (typeof CHECKOUT_STEPS)[number]["id"];
+export type Fulfillment = "delivery" | "pickup";
+/** Valores validados pelo schema do servidor (ver conflito no topo). */
+export type SubstitutionPreference = "contact_me" | "replace_similar" | "remove_item";
+
+export const SUBSTITUTION_OPTIONS: { id: SubstitutionPreference; label: string; hint: string }[] = [
+  {
+    id: "replace_similar",
+    label: "Pode substituir por item semelhante",
+    hint: "Se faltar algo, a loja troca por um produto parecido e confirma a diferença com você.",
+  },
+  {
+    id: "contact_me",
+    label: "Me avisem antes de substituir",
+    hint: "A loja entra em contato antes de substituir ou retirar qualquer item.",
+  },
+  {
+    id: "remove_item",
+    label: "Removam o item que faltar",
+    hint: "Item em falta sai do pedido, sem substituição.",
+  },
+];
 
 const empty: CheckoutForm = {
   name: "",
@@ -37,7 +86,17 @@ const empty: CheckoutForm = {
   district: "",
 };
 
-export type PlacedOrder = { orderNumber: string; total: number; whatsappUrl: string };
+export type PlacedOrder = {
+  orderNumber: string;
+  total: number;
+  whatsappUrl: string;
+  /** Token de acompanhamento do visitante, quando o servidor devolver. */
+  guestToken?: string;
+  fulfillment?: Fulfillment;
+  dateLabel?: string;
+  slotLabel?: string;
+  paymentLabel?: string | null;
+};
 
 const ERRORS: Record<string, string> = {
   empty_cart: "Seu carrinho está vazio.",
@@ -46,25 +105,46 @@ const ERRORS: Record<string, string> = {
   slot_full: "Esta faixa de horário acabou de lotar. Escolha outro horário.",
   invalid_cep: "Confira o CEP informado.",
   out_of_area: "Ainda não entregamos neste CEP.",
-  closed_day: "Não fazemos entregas nesta data. Escolha outro dia.",
+  closed_day: "Não operamos nesta data. Escolha outro dia.",
   duplicate_booking: "Já existe um pedido neste telefone para esta data e horário.",
   below_minimum: "O pedido não atingiu o valor mínimo.",
   items: "Alguns produtos mudaram de estoque. Revise o carrinho e tente novamente.",
+  unavailable: "Alguns produtos ficaram indisponíveis. Revise a conferência e tente novamente.",
+  price_changed:
+    "Alguns preços mudaram desde a sua conferência. Confira os valores atualizados na revisão e confirme para continuar — nada foi cobrado.",
   invalid_coupon: "O cupom não é válido para este pedido. Remova ou confira o código.",
   coupon_expired: "O cupom venceu. Remova o cupom para finalizar sem desconto.",
   coupon_not_applicable: "O cupom não vale para os itens deste pedido.",
   coupon_limit: "O cupom já atingiu o limite de usos.",
+  pickup_unavailable:
+    "Retirada na loja ainda não foi ativada nesta loja. Escolha entrega para concluir o pedido.",
+  rate_limited: "Muitas tentativas em pouco tempo. Aguarde um instante e tente de novo.",
+  idempotency_conflict:
+    "Este pedido já foi registrado com outros dados. Confira o comprovante/WhatsApp antes de tentar de novo.",
+  invalid_checkout: "Confira os dados do checkout e tente novamente.",
   coupon_unavailable:
     "Cupom indisponível: o módulo de promoções ainda não foi ativado nesta loja. Remova o cupom para concluir ou tente mais tarde.",
 };
 
+const formatCep = (v: string) => {
+  const d = v.replace(/\D/g, "").slice(0, 8);
+  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+};
+
 export function CheckoutScheduler({
   onSent,
+  onFulfillmentChange,
 }: {
+  /** Frete estimado da página; aqui recalculamos com CEP/zona e retirada (frete zero). */
   delivery: number;
   onSent: (o: PlacedOrder) => void;
+  onFulfillmentChange?: (f: Fulfillment) => void;
 }) {
-  const { items, clear, subtotal, couponCode } = useCart();
+  const { items, unavailable, notices, clear, subtotal, couponCode, acknowledgePrices } = useCart();
+  const removeWithUndo = useRemoveWithUndo();
+  const coupon = useCouponEstimate();
+  const estimatedDiscount = (coupon.discountCents + coupon.shippingDiscountCents) / 100;
+  const offersSavings = legacySavings(items);
   const cfg = useDeliveryConfig();
   const loadAvailability = useServerFn(getSlotAvailability);
   const [remaining, setRemaining] = useState<Record<string, number> | null>(null);
@@ -80,14 +160,46 @@ export function CheckoutScheduler({
   const open = (d: Date, s: (typeof cfg.slots)[number]) =>
     isSlotAvailable(d, s, new Date(), cfg) && left(d, s.id) !== 0;
   const submit = useServerFn(placeOrder);
-  const [payment, setPayment] = useState<PaymentMethod | null>(null);
-  const [notes, setNotes] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+
+  // --- Estado das 6 etapas (nada se perde ao avançar/voltar) ---
+  const [step, setStep] = useState(0);
+  const [maxStep, setMaxStep] = useState(0);
+  const [attempted, setAttempted] = useState<number | null>(null);
+  const [returnToReview, setReturnToReview] = useState(false);
+  const [fulfillment, setFulfillment] = useState<Fulfillment>("delivery");
   const [form, setForm] = useState<CheckoutForm>(empty);
+  const [city, setCity] = useState("");
+  const [uf, setUf] = useState("");
   const [date, setDate] = useState<Date | undefined>();
   const [slotId, setSlotId] = useState<string | null>(null);
-  const [tried, setTried] = useState(false);
+  const [payment, setPayment] = useState<PaymentMethod | null>(null);
+  const [instructions, setInstructions] = useState("");
+  const [substitution, setSubstitution] = useState<SubstitutionPreference>("contact_me");
+  const [recoveryConsent, setRecoveryConsent] = useState(false);
+  const [confirmWithoutUnavailable, setConfirmWithoutUnavailable] = useState(false);
+  const [priceChangedPending, setPriceChangedPending] = useState(false);
+  const [reconfirmed, setReconfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<PlacedOrder | null>(null);
+  const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+  const [cepStatus, setCepStatus] = useState<"idle" | "searching" | "found" | "notfound">("idle");
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    headingRef.current?.focus({ preventScroll: false });
+  }, [step]);
+
+  const chooseFulfillment = (f: Fulfillment) => {
+    setFulfillment(f);
+    onFulfillmentChange?.(f);
+  };
 
   // Cliente com conta: preenche nome, telefone e endereço principal (só campos ainda vazios).
   const { user } = useAuth();
@@ -97,48 +209,183 @@ export function CheckoutScheduler({
     prefilled.current = user.id;
     Promise.all([fetchProfile(user.id), fetchAddresses()])
       .then(([p, addrs]) => {
+        setSavedAddresses(addrs);
         const a = addrs.find((x) => x.is_default) ?? addrs[0];
+        if (a) setSelectedAddressId((cur) => cur ?? a.id);
         setForm((f) => ({
           name: f.name || p?.full_name || "",
           phone: f.phone || p?.phone || "",
-          cep: f.cep || a?.cep || "",
+          cep: f.cep || (a ? formatCep(a.cep) : ""),
           address: f.address || a?.street || "",
           number: f.number || a?.number || "",
           complement: f.complement || a?.complement || "",
           district: f.district || a?.district || "",
         }));
+        setCity((c) => c || a?.city || "");
+        setUf((u) => u || a?.state || "");
       })
       .catch(() => {
         /* sem preenchimento automático; cliente digita normalmente */
       });
   }, [user]);
 
+  const selectAddress = (a: Address) => {
+    setSelectedAddressId(a.id);
+    setCepStatus("idle");
+    setForm((f) => ({
+      ...f,
+      cep: formatCep(a.cep),
+      address: a.street,
+      number: a.number,
+      complement: a.complement ?? "",
+      district: a.district,
+    }));
+    setCity(a.city);
+    setUf(a.state);
+  };
+
+  // CEP completo (8 dígitos) busca rua/bairro/cidade/UF sem sobrescrever o que o cliente digitou.
+  const autoFilled = useRef({ address: "", district: "", city: "", uf: "" });
+  const lastCepLookup = useRef("");
+  useEffect(() => {
+    const digits = form.cep.replace(/\D/g, "");
+    if (fulfillment !== "delivery" || digits.length !== 8 || lastCepLookup.current === digits)
+      return;
+    const t = window.setTimeout(() => {
+      lastCepLookup.current = digits;
+      setCepStatus("searching");
+      lookupCep(digits)
+        .then((r) => {
+          if (!r) {
+            setCepStatus("notfound");
+            return;
+          }
+          setCepStatus("found");
+          const fill = (cur: string, auto: string, next: string) =>
+            next && (!cur.trim() || cur === auto) ? next : cur;
+          setForm((f) => ({
+            ...f,
+            address: fill(f.address, autoFilled.current.address, r.street),
+            district: fill(f.district, autoFilled.current.district, r.district),
+          }));
+          setCity((c) => fill(c, autoFilled.current.city, r.city));
+          setUf((u) => fill(u, autoFilled.current.uf, r.state));
+          autoFilled.current = {
+            address: r.street,
+            district: r.district,
+            city: r.city,
+            uf: r.state,
+          };
+        })
+        .catch(() => setCepStatus("notfound"));
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [form.cep, fulfillment]);
+
   const errors = validateCheckout(form, date, slotId, new Date(), cfg, subtotal);
   if (date && slotId && left(date, slotId) === 0) errors.slot = "Esta faixa está lotada.";
+  if (fulfillment === "pickup") {
+    // Retirada não pede CEP nem endereço.
+    delete errors.cep;
+    delete errors.address;
+    delete errors.number;
+    delete errors.district;
+  }
   const zone = findZone(form.cep, cfg);
-  const valid = Object.keys(errors).length === 0;
   const slot = cfg.slots.find((s) => s.id === slotId);
+  const priceNotices = notices.filter((n) => n.kind === "price");
+  const couponBlocked = !!couponCode && coupon.state.status === "rejected";
+  const deliveryFee = fulfillment === "pickup" ? 0 : calcDelivery(subtotal, cfg, form.cep);
+  const estimatedTotal = Math.max(0, subtotal + deliveryFee - estimatedDiscount);
+  const paymentLabel = PAYMENT_METHODS.find((p) => p.id === payment)?.label ?? null;
+  const substitutionLabel =
+    SUBSTITUTION_OPTIONS.find((o) => o.id === substitution)?.label ?? substitution;
 
-  const address = [
-    `${form.address.trim()}, ${form.number.trim()}`,
-    form.complement.trim(),
-    form.district.trim(),
-    `CEP ${form.cep.trim()}`,
-  ]
-    .filter(Boolean)
-    .join(" - ");
+  const stepValid = [
+    items.length > 0 &&
+      priceNotices.length === 0 &&
+      (unavailable.length === 0 || confirmWithoutUnavailable) &&
+      !errors.minimum,
+    !errors.name && !errors.phone,
+    fulfillment === "pickup"
+      ? !errors.date && !errors.slot
+      : !errors.cep &&
+        !errors.address &&
+        !errors.number &&
+        !errors.district &&
+        !errors.date &&
+        !errors.slot,
+    !couponBlocked,
+    // Revisão: tudo válido + reconfirmação de preço/indisponível quando houver aviso.
+    items.length > 0 &&
+      !errors.name &&
+      !errors.phone &&
+      !errors.date &&
+      !errors.slot &&
+      !errors.minimum &&
+      (fulfillment === "pickup" ||
+        (!errors.cep && !errors.address && !errors.number && !errors.district)) &&
+      !couponBlocked &&
+      priceNotices.length === 0 &&
+      !priceChangedPending &&
+      (unavailable.length === 0 || confirmWithoutUnavailable),
+    true,
+  ];
+
+  const goTo = (next: number) => {
+    setAttempted(null);
+    setStep(next);
+    setMaxStep((m) => Math.max(m, next));
+    if (next === 4) setReturnToReview(false);
+  };
+  const advance = () => {
+    if (!stepValid[step]) {
+      setAttempted(step);
+      return;
+    }
+    goTo(returnToReview && step < 4 ? 4 : Math.min(step + 1, 5));
+  };
+  const editFromReview = (target: number) => {
+    setReturnToReview(true);
+    goTo(target);
+  };
+
+  const address =
+    fulfillment === "pickup"
+      ? "Retirada na loja pelo cliente"
+      : [
+          `${form.address.trim()}, ${form.number.trim()}`,
+          form.complement.trim(),
+          form.district.trim(),
+          city.trim() && uf.trim() ? `${city.trim()}/${uf.trim().toUpperCase()}` : city.trim(),
+          `CEP ${form.cep.trim()}`,
+        ]
+          .filter(Boolean)
+          .join(" - ");
 
   // Mesmo conteúdo => mesma chave: cliques repetidos e novas tentativas não duplicam o pedido.
+  // Preços esperados entram na assinatura: preço reconfirmado gera chave nova.
   const signature = JSON.stringify([
-    items.map((i) => [i.product.id, i.qty, i.variantId ?? "", i.saleMode, i.estimatedGrams ?? 0]),
+    items.map((i) => [
+      i.product.id,
+      i.qty,
+      i.variantId ?? "",
+      i.saleMode,
+      i.estimatedGrams ?? 0,
+      i.unitPrice,
+    ]),
     form,
+    city,
+    uf,
+    fulfillment,
     date?.toDateString(),
     slotId,
     payment,
-    notes.trim(),
+    instructions.trim(),
+    substitution,
+    recoveryConsent,
     couponCode ?? "",
   ]);
-  // Persistida na sessão: recarregar a página ou falha de conexão reaproveita a mesma chave.
   const idempotencyKey = useMemo(() => {
     const fresh = crypto.randomUUID();
     try {
@@ -153,61 +400,152 @@ export function CheckoutScheduler({
   }, [signature]);
 
   async function finish() {
-    if (!valid || !date || !slot) {
-      setTried(true);
+    if (busy) return;
+    if (!stepValid[4] || !date || !slot) {
+      setAttempted(4);
+      const firstInvalid = stepValid.findIndex((v, i) => i < 4 && !v);
+      if (firstInvalid >= 0) goTo(firstInvalid);
       return;
     }
-    if (busy) return;
     setBusy(true);
     setFailure(null);
     try {
-      const res = await submit({
-        data: {
-          idempotencyKey,
-          customerName: form.name.trim(),
-          customerPhone: form.phone.trim(),
-          cep: form.cep.trim(),
-          deliveryAddress: address,
-          deliveryDate: format(date, "yyyy-MM-dd"),
-          deliverySlot: slot.id,
-          paymentMethod: payment,
-          notes: notes.trim(),
-          // Fase 22: só o código; desconto é recalculado e confirmado no servidor.
-          ...(couponCode ? { couponCode } : {}),
-          // Peso: quantity=1 item pesado + estimatedGrams totais (contrato
-          // place_order: price_per_kg * estimated_grams/1000). Campos extras
-          // em camelCase e snake_case; o servidor ignora o que não conhece.
-          items: items.map((i) => ({
-            productId: i.product.id,
-            quantity: i.saleMode === "weight" ? 1 : i.qty,
-            ...(i.variantId ? { variantId: i.variantId, variant_id: i.variantId } : {}),
-            ...(i.saleMode === "weight"
-              ? {
-                  saleMode: i.saleMode,
-                  sale_mode: i.saleMode,
-                  estimatedGrams: i.estimatedGrams,
-                  estimated_grams: i.estimatedGrams,
-                }
-              : {}),
-          })) as { productId: string; quantity: number }[],
-        } as PlaceOrderInput,
-      });
+      const notes = [
+        fulfillment === "pickup" ? "RETIRADA NA LOJA" : null,
+        instructions.trim() || null,
+        `Substituição: ${substitutionLabel}`,
+        recoveryConsent ? "Autorizou lembrete sobre este pedido" : null,
+      ]
+        .filter(Boolean)
+        .join(" | ")
+        .slice(0, 500);
+      const payload = {
+        idempotencyKey,
+        customerName: form.name.trim(),
+        customerPhone: form.phone.trim(),
+        // Retirada: sem CEP/endereço do cliente. Enquanto o schema do servidor
+        // exigir os campos, vão vazios/marcados — nunca um CEP inventado.
+        cep: fulfillment === "pickup" ? null : form.cep.trim(),
+        deliveryAddress: fulfillment === "pickup" ? null : address,
+        deliveryDate: format(date, "yyyy-MM-dd"),
+        deliverySlot: slot.id,
+        paymentMethod: payment,
+        notes,
+        ...(couponCode ? { couponCode } : {}),
+        items: items.map((i) => ({
+          productId: i.product.id,
+          quantity: i.saleMode === "weight" ? 1 : i.qty,
+          ...(i.variantId ? { variantId: i.variantId, variant_id: i.variantId } : {}),
+          ...(i.saleMode === "weight"
+            ? {
+                saleMode: i.saleMode,
+                sale_mode: i.saleMode,
+                estimatedGrams: i.estimatedGrams,
+                estimated_grams: i.estimatedGrams,
+              }
+            : {}),
+          // Preço que o cliente viu, em centavos (por pacote no peso):
+          // divergência no servidor vira price_changed até reconfirmar.
+          expectedUnitPriceCents: Math.round(
+            (i.saleMode === "weight" ? i.lineTotal : i.unitPrice) * 100,
+          ),
+          expectedUnitPrice: i.unitPrice,
+          expectedLineTotal: i.lineTotal,
+        })),
+        // Fase 23: campos extras via cast até o schema do servidor conhecê-los.
+        // Schema atual (zod .strip) descarta o que não conhece; notes acima
+        // preserva retirada/instruções/substituição no contrato de hoje.
+        fulfillment:
+          fulfillment === "pickup"
+            ? {
+                type: "pickup" as const,
+                date: format(date, "yyyy-MM-dd"),
+                slotId: slot.id,
+                instructions: instructions.trim(),
+              }
+            : {
+                type: "delivery" as const,
+                address: {
+                  cep: form.cep.trim(),
+                  street: form.address.trim(),
+                  number: form.number.trim(),
+                  complement: form.complement.trim(),
+                  district: form.district.trim(),
+                  city: city.trim(),
+                  state: uf.trim().toUpperCase(),
+                },
+                date: format(date, "yyyy-MM-dd"),
+                slotId: slot.id,
+                instructions: instructions.trim(),
+              },
+        fulfillmentType: fulfillment,
+        deliveryInstructions: instructions.trim(),
+        confirmChanges: reconfirmed,
+        instructions: instructions.trim(),
+        substitutionPreference: substitution,
+        substitution,
+        recoveryConsent,
+        abandonmentConsent: recoveryConsent,
+        isGuest: !user,
+        expectedPrices: items.map((i) => ({
+          productId: i.product.id,
+          ...(i.variantId ? { variantId: i.variantId } : {}),
+          saleMode: i.saleMode,
+          // Preço que o cliente viu, em centavos (por pacote no peso):
+          // divergência no servidor vira price_changed até reconfirmar.
+          expectedUnitPriceCents: Math.round(
+            (i.saleMode === "weight" ? i.lineTotal : i.unitPrice) * 100,
+          ),
+          expectedUnitPrice: i.unitPrice,
+          expectedLineTotal: i.lineTotal,
+        })),
+        expectedSubtotal: subtotal,
+        expectedDeliveryFee: deliveryFee,
+        expectedDiscount: estimatedDiscount,
+        expectedTotal: estimatedTotal,
+        ...(unavailable.length
+          ? { unavailableProductIds: unavailable.map((i) => i.product.id) }
+          : {}),
+      };
+      const res = await submit({ data: payload as unknown as PlaceOrderInput });
       if (!res.ok) {
-        if (res.error === "slot_full" || res.error === "closed_day") refreshAvailability();
+        const code = (res as { error?: string }).error ?? "unavailable";
+        if (code === "slot_full" || code === "closed_day") refreshAvailability();
+        if (code === "price_changed") {
+          // Preço mudou no servidor: volta à revisão e exige reconfirmação
+          // explícita antes de qualquer nova tentativa.
+          setPriceChangedPending(true);
+          setReconfirmed(false);
+          setFailure(
+            res.message ?? ERRORS["price_changed"] ?? "Preços atualizados; reconfirme na revisão.",
+          );
+          goTo(4);
+          return;
+        }
         setFailure(
-          res.message ??
-            ERRORS[res.error] ??
-            "Não foi possível registrar o pedido. Tente novamente.",
+          res.message ?? ERRORS[code] ?? "Não foi possível registrar o pedido. Tente novamente.",
         );
+        if (code === "items" || code === "unavailable" || code === "empty_cart") goTo(0);
         return;
       }
+      const raw = res as unknown as Record<string, unknown>;
+      const guestToken =
+        typeof raw["guestToken"] === "string"
+          ? raw["guestToken"]
+          : typeof raw["guest_token"] === "string"
+            ? raw["guest_token"]
+            : typeof raw["trackingToken"] === "string"
+              ? raw["trackingToken"]
+              : undefined;
+      const dateLabel = format(date, "dd/MM/yyyy (EEEE)", { locale: ptBR });
       const message = buildOrderMessage(
         {
           orderNumber: res.orderNumber,
           name: form.name.trim(),
           phone: form.phone.trim(),
           address,
-          date: format(date, "dd/MM/yyyy (EEEE)", { locale: ptBR }),
+          fulfillmentType: fulfillment,
+          date: dateLabel,
           slot: slot.label,
           items: res.items.length
             ? res.items
@@ -233,8 +571,7 @@ export function CheckoutScheduler({
           discount: res.discount,
           total: res.total,
           paymentMethod: payment,
-          notes: notes.trim(),
-          // Fase 22: só o código; desconto é recalculado e confirmado no servidor.
+          notes,
           ...(couponCode ? { couponCode } : {}),
         },
         formatBRL,
@@ -248,11 +585,19 @@ export function CheckoutScheduler({
         })),
         total: res.total,
       });
-      onSent({
+      const placed: PlacedOrder = {
         orderNumber: res.orderNumber,
         total: res.total,
         whatsappUrl: `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`,
-      });
+        ...(guestToken ? { guestToken } : {}),
+        fulfillment,
+        dateLabel,
+        slotLabel: slot.label,
+        paymentLabel,
+      };
+      setReceipt(placed);
+      goTo(5);
+      onSent(placed);
       clear(); // só depois do pedido registrado
     } catch {
       setFailure(
@@ -267,214 +612,893 @@ export function CheckoutScheduler({
     k: keyof CheckoutForm,
     label: string,
     props: React.InputHTMLAttributes<HTMLInputElement> = {},
-  ) => (
-    <label className="block text-xs font-medium text-foreground">
-      {label}
-      <input
-        value={form[k]}
-        onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))}
-        maxLength={120}
-        aria-invalid={tried && !!errors[k]}
-        className="mt-1 h-11 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm outline-none focus:border-primary aria-[invalid=true]:border-destructive"
-        {...props}
-      />
-      {tried && errors[k] && (
-        <span className="animate-mm-in mt-0.5 block text-[11px] text-destructive">{errors[k]}</span>
+  ) => {
+    const showError = attempted === step && !!errors[k];
+    return (
+      <div>
+        <label htmlFor={`checkout-${k}`} className="block text-xs font-medium text-foreground">
+          {label}
+        </label>
+        <input
+          id={`checkout-${k}`}
+          value={form[k]}
+          onChange={(e) => {
+            const value = k === "cep" ? formatCep(e.target.value) : e.target.value;
+            if (["cep", "address", "number", "complement", "district"].includes(k))
+              setSelectedAddressId(null);
+            setForm((f) => ({ ...f, [k]: value }));
+          }}
+          maxLength={k === "cep" ? 9 : 120}
+          aria-invalid={showError || undefined}
+          aria-describedby={showError ? `checkout-${k}-error` : undefined}
+          className="mt-1 h-11 w-full rounded-md border border-input bg-background px-3 text-base outline-none focus:border-primary aria-[invalid=true]:border-destructive sm:text-sm"
+          {...props}
+        />
+        {showError && (
+          <span
+            id={`checkout-${k}-error`}
+            role="alert"
+            className="animate-mm-in mt-0.5 block text-[11px] text-destructive"
+          >
+            {errors[k]}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const totals = (
+    <dl className="space-y-1.5 text-sm" aria-label="Valores do pedido">
+      <div className="flex justify-between">
+        <dt className="text-muted-foreground">
+          Subtotal{items.some((i) => i.saleMode === "weight") ? " estimado" : ""}
+        </dt>
+        <dd className="font-medium">{formatBRL(subtotal)}</dd>
+      </div>
+      {offersSavings > 0 && (
+        <div className="flex justify-between">
+          <dt className="text-muted-foreground">
+            Economia nas ofertas (preço “de”, já no subtotal)
+          </dt>
+          <dd className="font-medium">−{formatBRL(offersSavings)}</dd>
+        </div>
       )}
-    </label>
+      <div className="flex justify-between">
+        <dt className="text-muted-foreground">
+          Desconto{couponCode ? ` (cupom ${couponCode}, estimado)` : ""}
+        </dt>
+        <dd className="font-medium">
+          {estimatedDiscount > 0 ? `−${formatBRL(estimatedDiscount)}` : formatBRL(0)}
+        </dd>
+      </div>
+      <div className="flex justify-between">
+        <dt className="text-muted-foreground">
+          {fulfillment === "pickup" ? "Frete (retirada na loja)" : "Frete"}
+        </dt>
+        <dd className="font-medium">{deliveryFee === 0 ? "Grátis" : formatBRL(deliveryFee)}</dd>
+      </div>
+      <div className="flex justify-between border-t border-border pt-2 text-base">
+        <dt className="font-semibold">Total estimado</dt>
+        <dd className="font-bold text-primary">{formatBRL(estimatedTotal)}</dd>
+      </div>
+    </dl>
   );
 
-  return (
-    <div className="mt-5 space-y-4 border-t border-border pt-4">
-      <div>
-        <h3 className="text-sm font-semibold">1. Dados para entrega</h3>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <div className="col-span-2">{field("name", "Nome", { autoComplete: "name" })}</div>
-          <div className="col-span-2">
-            {field("phone", "Telefone / WhatsApp", { inputMode: "tel", autoComplete: "tel" })}
-          </div>
-          {field("cep", "CEP", { inputMode: "numeric", autoComplete: "postal-code" })}
-          {field("district", "Bairro")}
-          <div className="col-span-2">
-            {field("address", "Rua", { autoComplete: "address-line1" })}
-          </div>
-          {field("number", "Número")}
-          {field("complement", "Complemento")}
-        </div>
-        {isCepValid(form.cep) && (
-          <p className={`mt-1 text-[11px] ${zone ? "text-muted-foreground" : "text-destructive"}`}>
-            {zone ? `Entregamos em ${zone.name}.` : "Ainda não entregamos neste CEP."}
-          </p>
-        )}
-      </div>
-
-      <div>
-        <h3 className="text-sm font-semibold">2. Data da entrega</h3>
-        <Calendar
-          mode="single"
-          locale={ptBR}
-          selected={date}
-          onSelect={(d) => {
-            setDate(d);
-            if (d && slot && !open(d, slot)) setSlotId(null);
-          }}
-          disabled={(d) => !isDateAllowed(d, new Date(), cfg) || !cfg.slots.some((s) => open(d, s))}
-          className="pointer-events-auto mx-auto mt-1 rounded-md border border-border p-2"
-        />
-        {date && closureFor(date, cfg) && (
-          <p className="text-[11px] text-muted-foreground">
-            Sem entregas: {closureFor(date, cfg)?.reason}.
-          </p>
-        )}
-        {cfg.closures.length > 0 && (
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Sem entregas em:{" "}
-            {cfg.closures
-              .slice(0, 4)
-              .map((c) => `${c.day.slice(8)}/${c.day.slice(5, 7)} (${c.reason})`)
-              .join(", ")}
-            .
-          </p>
-        )}
-        {tried && errors.date && (
-          <p role="alert" className="animate-mm-in text-[11px] text-destructive">
-            {errors.date}
-          </p>
-        )}
-      </div>
-
-      <div>
-        <h3 className="text-sm font-semibold">3. Faixa de horário</h3>
-        <div
-          className="mt-2 grid grid-cols-2 gap-2"
-          role="radiogroup"
-          aria-label="Faixa de horário"
+  const reviewSection = (title: string, target: number, children: ReactNode) => (
+    <section className="rounded-lg border border-border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold">{title}</h4>
+        <button
+          type="button"
+          onClick={() => editFromReview(target)}
+          className="flex min-h-11 items-center px-1 text-xs font-semibold text-primary hover:underline"
         >
-          {cfg.slots.map((s) => {
-            const available = !!date && open(date, s);
-            const n = date ? left(date, s.id) : undefined;
-            const on = slotId === s.id;
+          Editar
+        </button>
+      </div>
+      <div className="mt-1 space-y-1 text-sm text-muted-foreground">{children}</div>
+    </section>
+  );
+
+  const whenLabel = fulfillment === "pickup" ? "retirada" : "entrega";
+
+  return (
+    <div className="mt-5 border-t border-border pt-4">
+      {/* Stepper: compacto no mobile, clicável nas etapas já alcançadas. */}
+      <nav aria-label="Etapas do checkout">
+        <p className="text-xs font-medium text-muted-foreground" aria-live="polite">
+          Etapa {step + 1} de {CHECKOUT_STEPS.length} — {CHECKOUT_STEPS[step]?.label}
+        </p>
+        <div
+          className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
+          role="progressbar"
+          aria-valuemin={1}
+          aria-valuemax={CHECKOUT_STEPS.length}
+          aria-valuenow={step + 1}
+          aria-label={`Progresso: etapa ${step + 1} de ${CHECKOUT_STEPS.length}`}
+        >
+          <div
+            className="h-full rounded-full bg-primary transition-all"
+            style={{ width: `${((step + 1) / CHECKOUT_STEPS.length) * 100}%` }}
+          />
+        </div>
+        <ol className="mt-2 flex gap-1 overflow-x-auto pb-1">
+          {CHECKOUT_STEPS.map((s, i) => {
+            const reachable = i <= maxStep && step < 5;
             return (
-              <button
-                key={s.id}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                disabled={!available}
-                onClick={() => setSlotId(s.id)}
-                className={`min-h-11 rounded-md border px-2 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                  on
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border hover:border-primary"
-                }`}
-              >
-                {s.label}
-                {date && n === 0 && <span className="block text-[10px]">Lotado</span>}
-                {date && n != null && n > 0 && n <= 2 && (
-                  <span className="block text-[10px]">Últimas vagas</span>
-                )}
-              </button>
+              <li key={s.id} className="shrink-0">
+                <button
+                  type="button"
+                  disabled={!reachable || i === step}
+                  onClick={() => goTo(i)}
+                  aria-current={i === step ? "step" : undefined}
+                  className={`flex min-h-11 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium ${
+                    i === step
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : i < step
+                        ? "border-primary/50 text-primary"
+                        : "border-border text-muted-foreground"
+                  } disabled:cursor-default`}
+                >
+                  {i < step ? <Check className="size-3" aria-hidden /> : <span>{i + 1}.</span>}
+                  {s.label}
+                </button>
+              </li>
             );
           })}
-        </div>
-        {!date && (
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Escolha a data para ver os horários.
-          </p>
-        )}
-        {tried && errors.slot && (
-          <p role="alert" className="animate-mm-in text-[11px] text-destructive">
-            {errors.slot}
-          </p>
-        )}
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          Cada faixa tem vagas limitadas; o horário é conferido ao registrar o pedido.
-        </p>
-      </div>
+        </ol>
+      </nav>
 
-      {date && slot && (
-        <p className="rounded-md bg-accent p-2 text-xs text-accent-foreground" aria-live="polite">
-          Entrega solicitada para <strong>{format(date, "dd/MM/yyyy", { locale: ptBR })}</strong>,
-          das <strong>{slot.label}</strong>.
-        </p>
-      )}
+      <h3 ref={headingRef} tabIndex={-1} className="mt-3 text-base font-semibold outline-none">
+        {CHECKOUT_STEPS[step]?.label}
+      </h3>
 
-      <div>
-        <h3 className="text-sm font-semibold">4. Pagamento (na entrega)</h3>
-        <div
-          className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3"
-          role="radiogroup"
-          aria-label="Forma de pagamento"
-        >
-          {PAYMENT_METHODS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="radio"
-              aria-checked={payment === p.id}
-              onClick={() => setPayment(payment === p.id ? null : p.id)}
-              className={`min-h-11 rounded-md border px-2 py-2 text-sm font-medium transition-colors ${
-                payment === p.id
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border hover:border-primary"
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-        <label className="mt-2 block text-xs font-medium text-foreground">
-          Observações (opcional)
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            maxLength={500}
-            rows={2}
-            className="mt-1 w-full rounded-md border border-input bg-background px-2 py-1 text-sm outline-none focus:border-primary"
-          />
-        </label>
-      </div>
-
-      <div>
-        <h3 className="text-sm font-semibold">5. Cupom de desconto (opcional)</h3>
-        <div className="mt-2">
-          <CouponField compact />
-        </div>
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          A economia mostrada é uma estimativa validada no servidor e é confirmada no fechamento do
-          pedido.
-        </p>
-      </div>
-
-      {errors.minimum && (
-        <p role="alert" className="text-center text-[11px] text-destructive">
-          Pedido mínimo de {formatBRL(cfg.minOrder)} — faltam {formatBRL(cfg.minOrder - subtotal)}.
-        </p>
-      )}
-      {failure && (
+      {failure && step !== 5 && (
         <p
           role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive"
+          className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive"
         >
           {failure}
         </p>
       )}
 
-      <button
-        type="button"
-        onClick={finish}
-        disabled={busy}
-        aria-busy={busy}
-        data-incomplete={!valid || undefined}
-        className="block w-full rounded-lg bg-primary px-4 py-3 text-center text-sm font-semibold text-primary-foreground hover:bg-primary-dark disabled:cursor-wait disabled:opacity-70 data-[incomplete]:opacity-80"
-      >
-        {busy ? "Registrando pedido…" : failure ? "Tentar novamente" : "Finalizar pedido"}
-      </button>
-      {tried && !valid && (
-        <p role="alert" className="animate-mm-shake text-center text-[11px] text-destructive">
-          Preencha os campos destacados para continuar.
+      {/* 1. Conferência */}
+      {step === 0 && (
+        <div className="mt-3 space-y-3">
+          <ul className="space-y-1.5 text-sm">
+            {items.map((i) => (
+              <li
+                key={`${i.product.id}-${i.variantId ?? ""}-${i.saleMode}`}
+                className="flex items-center justify-between gap-2"
+              >
+                <span className="min-w-0 truncate">
+                  {i.saleMode === "weight"
+                    ? `≈${formatGrams(i.estimatedGrams ?? 0)} de `
+                    : `${i.qty}× `}
+                  {i.product.name}
+                  {i.variant ? (
+                    <span className="text-muted-foreground"> · {i.variant.name}</span>
+                  ) : null}
+                  <span className="block text-[11px] text-muted-foreground">
+                    {i.saleMode === "weight"
+                      ? `${formatBRL(i.unitPrice)}/kg — valor final pelo peso separado`
+                      : `${formatBRL(i.unitPrice)} cada`}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <span className="font-semibold">{formatBRL(i.lineTotal)}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeWithUndo(i)}
+                    className="flex min-h-11 items-center px-1 text-xs font-semibold text-primary hover:underline"
+                    aria-label={`Remover ${i.product.name} do carrinho`}
+                  >
+                    Remover
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">
+            Quantidades podem ser ajustadas na lista do carrinho. Itens esgotados não entram no
+            pedido nem no total.
+          </p>
+          <UnavailableItems />
+          {priceNotices.length > 0 && (
+            <div className="rounded-md border border-primary/40 bg-accent p-3 text-sm text-accent-foreground">
+              <p className="font-semibold">Preços atualizados desde que você montou o carrinho:</p>
+              <ul className="mt-1 space-y-0.5">
+                {priceNotices.map((n) => (
+                  <li key={n.id}>
+                    {n.name}: <span className="line-through">{formatBRL(n.from)}</span>{" "}
+                    <strong>{formatBRL(n.to)}</strong>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                onClick={() => {
+                  acknowledgePrices();
+                  setReconfirmed(true);
+                }}
+                className="mt-2 min-h-11 rounded-md bg-primary px-3 text-sm font-semibold text-primary-foreground"
+              >
+                Confirmo os novos preços
+              </button>
+            </div>
+          )}
+          {unavailable.length > 0 && (
+            <label className="flex min-h-11 items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={confirmWithoutUnavailable}
+                onChange={(e) => setConfirmWithoutUnavailable(e.target.checked)}
+                className="mt-1 size-4 shrink-0 accent-primary"
+              />
+              <span>
+                Continuar sem {unavailable.length === 1 ? "o item esgotado" : "os itens esgotados"}{" "}
+                (eles ficam no carrinho, fora do pedido).
+              </span>
+            </label>
+          )}
+          {errors.minimum && (
+            <p role="alert" className="text-xs text-destructive">
+              Pedido mínimo de {formatBRL(cfg.minOrder)} — faltam{" "}
+              {formatBRL(cfg.minOrder - subtotal)}.
+            </p>
+          )}
+          {totals}
+          <CartSyncStatus />
+        </div>
+      )}
+
+      {/* 2. Identificação */}
+      {step === 1 && (
+        <div className="mt-3 space-y-3">
+          <p className="text-sm text-muted-foreground">
+            {user
+              ? `Dados da sua conta${user.email ? ` (${user.email})` : ""} — confira antes de continuar.`
+              : "Comprando como visitante: só nome e telefone, sem criar conta."}
+          </p>
+          {field("name", "Nome", { autoComplete: "name", placeholder: "Seu nome" })}
+          {field("phone", "Telefone / WhatsApp (com DDD)", {
+            inputMode: "tel",
+            autoComplete: "tel",
+            placeholder: "(11) 99999-9999",
+          })}
+          <label className="flex min-h-11 items-start gap-2 rounded-md border border-border p-3 text-sm">
+            <input
+              type="checkbox"
+              checked={recoveryConsent}
+              onChange={(e) => setRecoveryConsent(e.target.checked)}
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+            />
+            <span>
+              <span className="font-medium">Lembrete opcional sobre este pedido</span>
+              <span className="block text-xs text-muted-foreground">
+                Se você não concluir, a loja pode mandar uma única mensagem neste telefone para
+                ajudar a finalizar. Sem propaganda e sem spam; desmarque quando quiser.
+              </span>
+            </span>
+          </label>
+        </div>
+      )}
+
+      {/* 3. Entrega ou retirada */}
+      {step === 2 && (
+        <div className="mt-3 space-y-4">
+          <div
+            className="grid grid-cols-2 gap-2"
+            role="radiogroup"
+            aria-label="Entrega ou retirada"
+          >
+            {(
+              [
+                { id: "delivery", label: "Entrega", hint: "No seu endereço", Icon: Truck },
+                {
+                  id: "pickup",
+                  label: "Retirada",
+                  hint: "Você busca na loja, sem frete",
+                  Icon: Store,
+                },
+              ] as const
+            ).map(({ id, label, hint, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={fulfillment === id}
+                onClick={() => chooseFulfillment(id)}
+                className={`min-h-11 rounded-md border px-3 py-2 text-left transition-colors ${
+                  fulfillment === id
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border hover:border-primary"
+                }`}
+              >
+                <span className="flex items-center gap-1.5 text-sm font-semibold">
+                  <Icon className="size-4" aria-hidden /> {label}
+                </span>
+                <span
+                  className={`block text-[11px] ${fulfillment === id ? "" : "text-muted-foreground"}`}
+                >
+                  {hint}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {fulfillment === "pickup" ? (
+            <p className="rounded-md bg-accent p-3 text-sm text-accent-foreground">
+              Retirada na loja, sem frete e sem precisar de CEP ou endereço.
+              {STORE_CONTACT.address ? (
+                <>
+                  {" "}
+                  Endereço: <strong>{STORE_CONTACT.address}</strong>.
+                </>
+              ) : (
+                " A loja confirma o endereço de retirada com você."
+              )}
+              {STORE_CONTACT.hours ? <> Horário: {STORE_CONTACT.hours}.</> : null} Escolha abaixo o
+              dia e a faixa em que você vem buscar.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {savedAddresses.length > 0 && (
+                <fieldset>
+                  <legend className="text-xs font-medium">Endereços salvos</legend>
+                  <div className="mt-1 space-y-1.5">
+                    {savedAddresses.map((a) => (
+                      <label
+                        key={a.id}
+                        className={`flex min-h-11 cursor-pointer items-start gap-2 rounded-md border p-2.5 text-sm ${
+                          selectedAddressId === a.id ? "border-primary bg-accent" : "border-border"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="saved-address"
+                          checked={selectedAddressId === a.id}
+                          onChange={() => selectAddress(a)}
+                          className="mt-1 size-4 shrink-0 accent-primary"
+                        />
+                        <span>
+                          <span className="font-medium">
+                            {a.label}
+                            {a.is_default ? " (principal)" : ""}
+                          </span>
+                          <span className="block text-xs text-muted-foreground">
+                            {a.street}, {a.number}
+                            {a.complement ? ` - ${a.complement}` : ""} · {a.district} · {a.city}/
+                            {a.state} · CEP {formatCep(a.cep)}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                    <label
+                      className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-md border p-2.5 text-sm ${
+                        selectedAddressId === null ? "border-primary bg-accent" : "border-border"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="saved-address"
+                        checked={selectedAddressId === null}
+                        onChange={() => {
+                          setSelectedAddressId(null);
+                          lastCepLookup.current = "";
+                          setForm((f) => ({
+                            ...f,
+                            cep: "",
+                            address: "",
+                            number: "",
+                            complement: "",
+                            district: "",
+                          }));
+                          setCity("");
+                          setUf("");
+                        }}
+                        className="size-4 shrink-0 accent-primary"
+                      />
+                      Usar outro endereço
+                    </label>
+                  </div>
+                </fieldset>
+              )}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div>
+                  {field("cep", "CEP", {
+                    inputMode: "numeric",
+                    autoComplete: "postal-code",
+                    placeholder: "00000-000",
+                  })}
+                  <p className="mt-0.5 text-[11px] text-muted-foreground" aria-live="polite">
+                    {cepStatus === "searching"
+                      ? "Buscando endereço pelo CEP…"
+                      : cepStatus === "found"
+                        ? "Endereço preenchido pelo CEP — confira rua e número."
+                        : cepStatus === "notfound" && isCepValid(form.cep)
+                          ? "Não encontramos esse CEP; preencha o endereço manualmente."
+                          : isCepValid(form.cep)
+                            ? zone
+                              ? `Entregamos em ${zone.name}.`
+                              : "Ainda não entregamos neste CEP."
+                            : "Digite o CEP completo para preencher rua e bairro."}
+                  </p>
+                </div>
+                {field("district", "Bairro", { autoComplete: "address-level2" })}
+                <div className="sm:col-span-2">
+                  {field("address", "Rua", { autoComplete: "address-line1" })}
+                </div>
+                {field("number", "Número", { inputMode: "numeric" })}
+                {field("complement", "Complemento (opcional)")}
+                <div>
+                  <label htmlFor="checkout-city" className="block text-xs font-medium">
+                    Cidade
+                  </label>
+                  <input
+                    id="checkout-city"
+                    value={city}
+                    onChange={(e) => {
+                      setCity(e.target.value);
+                      setSelectedAddressId(null);
+                    }}
+                    maxLength={80}
+                    autoComplete="address-level2"
+                    className="mt-1 h-11 w-full rounded-md border border-input bg-background px-3 text-base outline-none focus:border-primary sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="checkout-uf" className="block text-xs font-medium">
+                    UF
+                  </label>
+                  <input
+                    id="checkout-uf"
+                    value={uf}
+                    onChange={(e) => {
+                      setUf(e.target.value.toUpperCase().slice(0, 2));
+                      setSelectedAddressId(null);
+                    }}
+                    maxLength={2}
+                    autoComplete="address-level1"
+                    className="mt-1 h-11 w-full rounded-md border border-input bg-background px-3 text-base uppercase outline-none focus:border-primary sm:text-sm"
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Frete:{" "}
+                {deliveryFee === 0 ? "grátis neste pedido" : `${formatBRL(deliveryFee)} (estimado)`}
+                {cfg.freeThreshold != null && ` · grátis acima de ${formatBRL(cfg.freeThreshold)}`}.
+              </p>
+            </div>
+          )}
+
+          <div>
+            <h4 className="text-sm font-semibold">Data da {whenLabel}</h4>
+            <Calendar
+              mode="single"
+              locale={ptBR}
+              selected={date}
+              onSelect={(d) => {
+                setDate(d);
+                if (d && slot && !open(d, slot)) setSlotId(null);
+              }}
+              disabled={(d) =>
+                !isDateAllowed(d, new Date(), cfg) || !cfg.slots.some((s) => open(d, s))
+              }
+              className="pointer-events-auto mx-auto mt-1 rounded-md border border-border p-2"
+            />
+            {date && closureFor(date, cfg) && (
+              <p className="text-[11px] text-muted-foreground">
+                Sem operação: {closureFor(date, cfg)?.reason}.
+              </p>
+            )}
+            {cfg.closures.length > 0 && (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Sem operação em:{" "}
+                {cfg.closures
+                  .slice(0, 4)
+                  .map((c) => `${c.day.slice(8)}/${c.day.slice(5, 7)} (${c.reason})`)
+                  .join(", ")}
+                .
+              </p>
+            )}
+            {attempted === 2 && errors.date && (
+              <p role="alert" className="animate-mm-in text-[11px] text-destructive">
+                {errors.date}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm font-semibold">Faixa de horário da {whenLabel}</h4>
+            <div
+              className="mt-2 grid grid-cols-2 gap-2"
+              role="radiogroup"
+              aria-label={`Faixa de horário da ${whenLabel}`}
+            >
+              {cfg.slots.map((s) => {
+                const available = !!date && open(date, s);
+                const n = date ? left(date, s.id) : undefined;
+                const on = slotId === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    disabled={!available}
+                    onClick={() => setSlotId(s.id)}
+                    className={`min-h-11 rounded-md border px-2 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                      on
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border hover:border-primary"
+                    }`}
+                  >
+                    {s.label}
+                    {date && n === 0 && <span className="block text-[10px]">Lotado</span>}
+                    {date && n != null && n > 0 && n <= 2 && (
+                      <span className="block text-[10px]">Últimas vagas</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {!date && (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Escolha a data para ver os horários.
+              </p>
+            )}
+            {attempted === 2 && errors.slot && (
+              <p role="alert" className="animate-mm-in text-[11px] text-destructive">
+                {errors.slot}
+              </p>
+            )}
+          </div>
+
+          {date && slot && (
+            <p
+              className="rounded-md bg-accent p-2 text-xs text-accent-foreground"
+              aria-live="polite"
+            >
+              {fulfillment === "pickup" ? "Retirada" : "Entrega"} solicitada para{" "}
+              <strong>{format(date, "dd/MM/yyyy", { locale: ptBR })}</strong>, das{" "}
+              <strong>{slot.label}</strong> — a loja confirma a disponibilidade.
+            </p>
+          )}
+
+          <div>
+            <label htmlFor="checkout-instructions" className="block text-xs font-medium">
+              {fulfillment === "pickup"
+                ? "Instruções para a retirada (opcional)"
+                : "Instruções para a entrega (opcional)"}
+            </label>
+            <textarea
+              id="checkout-instructions"
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+              maxLength={300}
+              rows={2}
+              placeholder={
+                fulfillment === "pickup"
+                  ? "Ex.: quem vai retirar, precisa de sacola reforçada…"
+                  : "Ex.: portão azul, deixar na portaria, ligar ao chegar…"
+              }
+              className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-base outline-none focus:border-primary sm:text-sm"
+            />
+          </div>
+
+          <fieldset>
+            <legend className="text-xs font-medium">
+              Se algum item faltar na separação, o que a loja deve fazer?
+            </legend>
+            <div className="mt-1 space-y-1.5">
+              {SUBSTITUTION_OPTIONS.map((o) => (
+                <label
+                  key={o.id}
+                  className={`flex min-h-11 cursor-pointer items-start gap-2 rounded-md border p-2.5 text-sm ${
+                    substitution === o.id ? "border-primary bg-accent" : "border-border"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="substitution"
+                    checked={substitution === o.id}
+                    onChange={() => setSubstitution(o.id)}
+                    className="mt-1 size-4 shrink-0 accent-primary"
+                  />
+                  <span>
+                    <span className="font-medium">{o.label}</span>
+                    <span className="block text-xs text-muted-foreground">{o.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+      )}
+
+      {/* 4. Pagamento */}
+      {step === 3 && (
+        <div className="mt-3 space-y-4">
+          <div>
+            <p className="text-sm text-muted-foreground">
+              Pagamento {fulfillment === "pickup" ? "na retirada" : "na entrega"} — nenhum valor é
+              cobrado agora e o pedido só é confirmado pela loja depois da conferência.
+            </p>
+            <div
+              className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3"
+              role="radiogroup"
+              aria-label={`Forma de pagamento na ${whenLabel}`}
+            >
+              {PAYMENT_METHODS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={payment === p.id}
+                  onClick={() => setPayment(payment === p.id ? null : p.id)}
+                  className={`min-h-11 rounded-md border px-2 py-2 text-sm font-medium transition-colors ${
+                    payment === p.id
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border hover:border-primary"
+                  }`}
+                >
+                  {p.id === "card_on_delivery" ? `Cartão na ${whenLabel}` : p.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {payment
+                ? `Você paga ${paymentLabel} na ${whenLabel}.`
+                : "Sem escolha agora? Toque de novo para desmarcar e combine com a loja na confirmação."}
+            </p>
+          </div>
+          <div>
+            <CouponField />
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              A economia do cupom é uma estimativa validada no servidor e confirmada no fechamento
+              do pedido.
+            </p>
+            {couponBlocked && (
+              <p role="alert" className="mt-1 text-xs text-destructive">
+                Este cupom não vale para o pedido. Remova o cupom para continuar.
+              </p>
+            )}
+          </div>
+          {totals}
+        </div>
+      )}
+
+      {/* 5. Revisão */}
+      {step === 4 && (
+        <div className="mt-3 space-y-3">
+          {(priceNotices.length > 0 || priceChangedPending) && (
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm"
+            >
+              <p className="font-semibold text-destructive">Reconfirme os preços antes de enviar</p>
+              {priceNotices.length > 0 ? (
+                <ul className="mt-1 space-y-0.5">
+                  {priceNotices.map((n) => (
+                    <li key={n.id}>
+                      {n.name}: <span className="line-through">{formatBRL(n.from)}</span>{" "}
+                      <strong>{formatBRL(n.to)}</strong>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 text-muted-foreground">
+                  O servidor avisou que um preço mudou. Os valores abaixo são os atuais do catálogo;
+                  confirme para tentar de novo.
+                </p>
+              )}
+              <label className="mt-2 flex min-h-11 items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={reconfirmed && !priceChangedPending && priceNotices.length === 0}
+                  onChange={(e) => {
+                    if (!e.target.checked) return;
+                    acknowledgePrices();
+                    setPriceChangedPending(false);
+                    setReconfirmed(true);
+                    setFailure(null);
+                  }}
+                  className="mt-1 size-4 shrink-0 accent-primary"
+                />
+                <span>Confirmo os preços atualizados mostrados nesta revisão.</span>
+              </label>
+            </div>
+          )}
+          {unavailable.length > 0 && (
+            <div className="space-y-2">
+              <UnavailableItems />
+              <label className="flex min-h-11 items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={confirmWithoutUnavailable}
+                  onChange={(e) => setConfirmWithoutUnavailable(e.target.checked)}
+                  className="mt-1 size-4 shrink-0 accent-primary"
+                />
+                <span>
+                  Confirmo o pedido sem{" "}
+                  {unavailable.length === 1 ? "o item esgotado" : "os itens esgotados"}.
+                </span>
+              </label>
+            </div>
+          )}
+
+          {reviewSection(
+            "Itens",
+            0,
+            <ul className="space-y-1">
+              {items.map((i) => (
+                <li
+                  key={`${i.product.id}-${i.variantId ?? ""}-${i.saleMode}`}
+                  className="flex justify-between gap-2"
+                >
+                  <span className="min-w-0 truncate text-foreground">
+                    {i.saleMode === "weight"
+                      ? `≈${formatGrams(i.estimatedGrams ?? 0)} de `
+                      : `${i.qty}× `}
+                    {i.product.name}
+                    {i.variant ? ` · ${i.variant.name}` : ""}
+                  </span>
+                  <span className="shrink-0 font-medium text-foreground">
+                    {formatBRL(i.lineTotal)}
+                  </span>
+                </li>
+              ))}
+            </ul>,
+          )}
+          {reviewSection(
+            "Identificação",
+            1,
+            <>
+              <p className="text-foreground">
+                {form.name.trim() || "—"} · {form.phone.trim() || "—"}
+                {user ? " (conta)" : " (visitante)"}
+              </p>
+              <p>
+                Lembrete de recuperação:{" "}
+                {recoveryConsent ? "autorizado (uma mensagem)" : "não autorizado"}
+              </p>
+            </>,
+          )}
+          {reviewSection(
+            fulfillment === "pickup" ? "Retirada" : "Entrega",
+            2,
+            <>
+              <p className="text-foreground">
+                {fulfillment === "pickup"
+                  ? `Retirada na loja${STORE_CONTACT.address ? ` — ${STORE_CONTACT.address}` : ""} (sem frete)`
+                  : address}
+              </p>
+              <p>
+                {date && slot
+                  ? `${format(date, "dd/MM/yyyy (EEEE)", { locale: ptBR })}, das ${slot.label}`
+                  : "Data/horário não escolhidos"}
+              </p>
+              <p>Instruções: {instructions.trim() || "nenhuma"}</p>
+              <p>Se faltar item: {substitutionLabel}</p>
+            </>,
+          )}
+          {reviewSection(
+            "Pagamento e cupom",
+            3,
+            <>
+              <p className="text-foreground">
+                {paymentLabel
+                  ? `${paymentLabel} na ${whenLabel} — nada cobrado agora`
+                  : `A combinar com a loja na ${whenLabel} — nada cobrado agora`}
+              </p>
+              <p>Cupom: {couponCode ?? "nenhum"}</p>
+            </>,
+          )}
+          <section className="rounded-lg border border-border p-3">{totals}</section>
+          <p className="text-xs text-muted-foreground">
+            Ao enviar, o pedido é registrado e aguarda a confirmação da loja (estoque, horário e
+            pagamento). Itens por peso entram pelo valor estimado; diferença de peso é confirmada
+            com você.
+          </p>
+          {attempted === 4 && !stepValid[4] && (
+            <p role="alert" className="animate-mm-shake text-center text-[11px] text-destructive">
+              Confira os avisos acima para enviar o pedido.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* 6. Comprovante */}
+      {step === 5 && receipt && (
+        <div className="mt-3 space-y-3 text-sm">
+          <p className="flex items-center gap-2 rounded-md bg-accent p-3 text-accent-foreground">
+            <Check className="size-5 shrink-0" aria-hidden />
+            <span>
+              <strong>Pedido {receipt.orderNumber} registrado</strong> — total{" "}
+              {formatBRL(receipt.total)}. Ele aguarda a confirmação da loja; o pagamento é na{" "}
+              {receipt.fulfillment === "pickup" ? "retirada" : "entrega"}.
+            </span>
+          </p>
+          <dl className="space-y-1 text-muted-foreground">
+            <div className="flex justify-between gap-2">
+              <dt>{receipt.fulfillment === "pickup" ? "Retirada" : "Entrega"}</dt>
+              <dd className="text-right text-foreground">
+                {receipt.dateLabel}
+                {receipt.slotLabel ? `, das ${receipt.slotLabel}` : ""}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt>Pagamento</dt>
+              <dd className="text-foreground">{receipt.paymentLabel ?? "A combinar"}</dd>
+            </div>
+          </dl>
+          {receipt.guestToken && (
+            <p className="rounded-md border border-border p-3">
+              Guarde seu código de acompanhamento:{" "}
+              <strong className="break-all">{receipt.guestToken}</strong>
+            </p>
+          )}
+          <a
+            href={receipt.whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 py-3 text-center text-sm font-semibold text-primary-foreground hover:bg-primary-dark"
+          >
+            Enviar resumo pelo WhatsApp
+          </a>
+        </div>
+      )}
+
+      {/* Navegação entre etapas */}
+      {step < 5 && (
+        <div className="mt-4 flex gap-2">
+          {step > 0 && (
+            <button
+              type="button"
+              onClick={() => goTo(step - 1)}
+              disabled={busy}
+              className="flex min-h-11 items-center gap-1 rounded-lg border border-border px-4 py-3 text-sm font-semibold hover:bg-muted disabled:opacity-60"
+            >
+              <ChevronLeft className="size-4" aria-hidden /> Voltar
+            </button>
+          )}
+          {step < 4 ? (
+            <button
+              type="button"
+              onClick={advance}
+              className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground hover:bg-primary-dark"
+            >
+              {returnToReview ? "Voltar à revisão" : "Continuar"}
+              <ChevronRight className="size-4" aria-hidden />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={finish}
+              disabled={busy}
+              aria-busy={busy}
+              className="min-h-11 flex-1 rounded-lg bg-primary px-4 py-3 text-center text-sm font-semibold text-primary-foreground hover:bg-primary-dark disabled:cursor-wait disabled:opacity-70"
+            >
+              {busy
+                ? "Registrando pedido…"
+                : failure
+                  ? "Tentar novamente"
+                  : "Enviar pedido para confirmação da loja"}
+            </button>
+          )}
+        </div>
+      )}
+      {attempted === step && step < 4 && !stepValid[step] && (
+        <p role="alert" className="animate-mm-shake mt-2 text-center text-[11px] text-destructive">
+          {step === 0 && priceNotices.length > 0
+            ? "Confirme os novos preços para continuar."
+            : step === 0 && unavailable.length > 0 && !confirmWithoutUnavailable
+              ? "Confirme continuar sem os itens esgotados, ou substitua/remova acima."
+              : "Preencha os campos destacados para continuar."}
         </p>
       )}
+      <CartSyncStatus className="mt-3" />
     </div>
   );
 }
