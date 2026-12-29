@@ -163,3 +163,11 @@
 - [x] Admin Pagamentos: transações/pendentes/taxas/bruto-líquido/reembolsos/conciliação/export CSV/auditoria, métodos habilitáveis com online bloqueado sem provedor
 - [x] Sem PAN/CVV/credenciais, secrets servidor, sandbox/produção separados
 - [ ] Aplicar `0015` em ambiente identificado com backup/restore/homologação; ativar provedor só com autorização do proprietário + credenciais + sandbox provado (produção separada)
+
+# Fase 25 — Gestão e separação de pedidos (código entregue, migration não aplicada)
+> Contrato em `docs/FASE25-GESTAO-SEPARACAO-PEDIDOS.md`.
+- [x] Aba Pedidos operacional: tabela/Kanban, filtros estado/data/cliente/pagamento/entrega-retirada/responsável/prioridade, polling 15s + realtime como aceleração, alerta visual/sonoro opcional
+- [x] Máquina operacional 11 estados separada do financeiro, legado mapeado/sincronizado, transições no banco com lock + versão (conflito = recarregar), portões de conferência/pagamento, cancelamento sem dupla reposição
+- [x] Separação por departamento (solicitado/separado/estoque/EAN/obs, barcode, impressão), substituições reais nas 3 preferências com autorização do cliente e aprovação financeira da diferença, peso real com aprovação
+- [x] Responsáveis/prioridade/notas internas só equipe/histórico auditável imutável
+- [ ] Aplicar `0016` em ambiente identificado com backup/restore/homologação (produção só autorização separada); até lá painel mapeia legado e estado novo sem RPC é erro honesto

@@ -4,6 +4,7 @@ import { StockPanel } from "@/components/admin/StockPanel";
 import { IntegrationsPanel } from "@/components/admin/IntegrationsPanel";
 import { PromotionsPanel } from "@/components/admin/PromotionsPanel";
 import { PaymentsPanel } from "@/components/admin/PaymentsPanel";
+import { OrdersPanel } from "@/components/admin/OrdersPanel";
 import { STORE_BRANDING_FIELDS, STORE_COLORS, STORE_LOGO_URL, STORE_NAME } from "@/config/store";
 import { Logo } from "@/components/Logo";
 import { useStoreBranding } from "@/lib/catalog";
@@ -20,22 +21,13 @@ import {
   bulkProductStatus,
   checkIsAdmin,
   getAdminDashboard,
-  getAdminOrder,
-  listAdminOrders,
   listAdminProducts,
   saveCategory,
   saveProduct,
-  updateAdminOrder,
   type ProductInput,
   type VariantInput,
 } from "@/lib/admin.functions";
-import {
-  LOW_STOCK_LIMIT,
-  ORDER_STATUSES,
-  STATUS_LABEL,
-  nextStatuses,
-  type OrderStatus,
-} from "@/lib/admin";
+import { LOW_STOCK_LIMIT } from "@/lib/admin";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
@@ -131,7 +123,7 @@ function AdminPage() {
         {tab === "payments" && <PaymentsPanel />}
         {tab === "stock" && <StockPanel />}
         {tab === "media" && <MediaCenter />}
-        {tab === "orders" && <Orders />}
+        {tab === "orders" && <OrdersPanel />}
         {tab === "integrations" && <IntegrationsPanel />}
         {tab === "brand" && <Branding />}
       </>
@@ -1364,165 +1356,6 @@ function Categories({
         </button>
       </div>
       {m.error && <p className="text-sm text-destructive">{(m.error as Error).message}</p>}
-    </div>
-  );
-}
-
-function Orders() {
-  const [f, setF] = useState({ status: "", from: "", to: "" });
-  const [open, setOpen] = useState<string | null>(null);
-  const list = useServerFn(listAdminOrders);
-  const { data, isLoading } = useQuery({
-    queryKey: ["admin", "orders", f],
-    queryFn: () => list({ data: f }),
-  });
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        <select
-          className={`${input} w-48`}
-          value={f.status}
-          onChange={(e) => setF({ ...f, status: e.target.value })}
-          aria-label="Filtrar por status"
-        >
-          <option value="">Todos os status</option>
-          {ORDER_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {STATUS_LABEL[s]}
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center gap-1 text-sm">
-          Entrega de{" "}
-          <input
-            type="date"
-            className={input}
-            value={f.from}
-            onChange={(e) => setF({ ...f, from: e.target.value })}
-          />
-        </label>
-        <label className="flex items-center gap-1 text-sm">
-          até{" "}
-          <input
-            type="date"
-            className={input}
-            value={f.to}
-            onChange={(e) => setF({ ...f, to: e.target.value })}
-          />
-        </label>
-      </div>
-      {isLoading ? (
-        <Loading label="Carregando pedidos..." />
-      ) : !data?.length ? (
-        <p className="text-muted-foreground">Nenhum pedido encontrado.</p>
-      ) : (
-        <div className="space-y-2">
-          {data.map((o) => (
-            <div key={o.id} className={card}>
-              <button
-                className="flex w-full flex-wrap items-center justify-between gap-2 text-left"
-                onClick={() => setOpen(open === o.id ? null : o.id)}
-              >
-                <span className="font-semibold">
-                  {o.order_number} · {o.customer_name}
-                </span>
-                <span className="text-sm">
-                  {new Date(o.delivery_date + "T12:00").toLocaleDateString("pt-BR")} ·{" "}
-                  {brl(Number(o.total))} ·{" "}
-                  <b>{STATUS_LABEL[o.status as OrderStatus] ?? o.status}</b>
-                </span>
-              </button>
-              {open === o.id && <OrderDetail id={o.id} />}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function OrderDetail({ id }: { id: string }) {
-  const qc = useQueryClient();
-  const get = useServerFn(getAdminOrder);
-  const upd = useServerFn(updateAdminOrder);
-  const { data } = useQuery({
-    queryKey: ["admin", "order", id],
-    queryFn: () => get({ data: { id } }),
-  });
-  const [notes, setNotes] = useState<string | null>(null);
-  const m = useMutation({
-    mutationFn: (d: { status?: OrderStatus; internal_notes?: string }) =>
-      upd({ data: { id, ...d } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
-  });
-  if (!data) return <Loading label="Carregando..." />;
-  const o = data.order;
-  return (
-    <div className="mt-3 grid gap-4 border-t border-border pt-3 text-sm md:grid-cols-2">
-      <div className="space-y-1">
-        <p>
-          <b>Telefone:</b> {o.customer_phone}
-        </p>
-        <p>
-          <b>Endereço:</b> {o.delivery_address}
-        </p>
-        <p>
-          <b>Entrega:</b> {new Date(o.delivery_date + "T12:00").toLocaleDateString("pt-BR")} · faixa{" "}
-          {o.delivery_slot}
-        </p>
-        <p>
-          <b>Pagamento:</b> {o.payment_method ?? "—"}
-        </p>
-        {o.notes && (
-          <p>
-            <b>Obs. do cliente:</b> {o.notes}
-          </p>
-        )}
-        <ul className="mt-2 space-y-0.5">
-          {data.items.map((i) => (
-            <li key={i.id}>
-              {i.quantity}× {i.product_name} ({i.product_unit}) — {brl(Number(i.subtotal))}
-            </li>
-          ))}
-        </ul>
-        <p className="pt-1">
-          Subtotal {brl(Number(o.subtotal))} · Frete {brl(Number(o.delivery_fee))} · Desconto{" "}
-          {brl(Number(o.discount))} · <b>Total {brl(Number(o.total))}</b>
-        </p>
-      </div>
-      <div className="space-y-3">
-        <div className="flex flex-wrap gap-2">
-          {nextStatuses(o.status).map((s) => (
-            <button
-              key={s}
-              className={s === "cancelled" ? btn2 : btn}
-              disabled={m.isPending}
-              onClick={() =>
-                (s !== "cancelled" || confirm("Cancelar este pedido?")) && m.mutate({ status: s })
-              }
-            >
-              {s === "cancelled" ? "Cancelar pedido" : `Marcar: ${STATUS_LABEL[s]}`}
-            </button>
-          ))}
-        </div>
-        <label className="block">
-          <span className="mb-1 block font-medium">Observações internas (só a equipe vê)</span>
-          <textarea
-            className={input}
-            rows={3}
-            value={notes ?? data.internalNotes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-        </label>
-        <button
-          className={btn2}
-          disabled={notes === null || m.isPending}
-          onClick={() => m.mutate({ internal_notes: notes ?? "" })}
-        >
-          Salvar observação
-        </button>
-        {m.error && <p className="text-destructive">{(m.error as Error).message}</p>}
-      </div>
     </div>
   );
 }
