@@ -238,3 +238,10 @@
 - [x] Favoritos/histórico/despensa opt-in por IDs; carrinho/lista só com confirmação, nunca finaliza/paga/altera admin
 - [x] Admin Relatórios: insights somente leitura (estoque baixo/esgotados/promo/populares reais), sugestões sem certeza nem alteração automática
 - [x] Segurança: schemas strict sem preço do cliente, sanitização/anti-injection/PII mínima, rate limit memória+RPC quota, secret só nome no servidor, tetos de custo
+
+# Fase 35 — PWA instalável (entregue, migration 0026 aplicada)
+> Contrato em `docs/FASE35-PWA.md`.
+- [x] Manifest/ícones white-label gerados no servidor, instalação prompt + manual por plataforma, banner discreto com snooze
+- [x] SW versionado: estático cache-first, imagem pública SWR, navegação pública network-first; privado/autenticado/financeiro/pedido/admin nunca cacheia
+- [x] Offline rotulado com último online; listas/rascunhos locais; checkout/pagamento/estoque nunca offline; update só com confirmação; logout limpa cache privado
+- [x] Push voluntário por tópico/dispositivo (0026 RLS dono) desativado sem VAPID, tela honesta; aparelho real Android/iOS não validado nesta fase

@@ -33,6 +33,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = async () => {
     await queryClient.cancelQueries();
     queryClient.clear();
+    // Fase 35: logout limpa cache de páginas e chaves privadas locais;
+    // listas/despensa do visitante são do aparelho e permanecem.
+    try {
+      const { PRIVATE_LOCAL_KEYS } = await import("./pwa-core");
+      for (const k of PRIVATE_LOCAL_KEYS) localStorage.removeItem(k);
+      navigator.serviceWorker?.controller?.postMessage("CLEAR_PRIVATE");
+      if ("caches" in window)
+        for (const k of await caches.keys()) if (k.endsWith("-pages")) await caches.delete(k);
+    } catch {
+      /* limpeza best-effort */
+    }
     await supabase.auth.signOut();
   };
 

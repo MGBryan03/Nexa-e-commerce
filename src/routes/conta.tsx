@@ -9,6 +9,7 @@ import { AccountPanel } from "@/components/account/AccountPanel";
 import { useAuth } from "@/lib/auth";
 import { routeError } from "@/components/RouteError";
 import { SectionBoundary } from "@/components/SectionBoundary";
+import { PushSettings } from "@/components/PushSettings";
 
 export const Route = createFileRoute("/conta")({
   head: () => ({
@@ -47,6 +48,7 @@ function ContaPage() {
           </SectionBoundary>
         )}
 
+        {user && <PushSettings />}
         <nav aria-label="Área do cliente" className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Link
             to="/minha-despensa"

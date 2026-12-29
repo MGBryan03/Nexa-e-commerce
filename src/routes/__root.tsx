@@ -28,6 +28,7 @@ import { AuthProvider } from "@/lib/auth";
 import { getCatalog } from "@/lib/catalog.functions";
 import { THEME_INIT_SCRIPT, useTheme } from "@/lib/theme";
 import { CatalogNotice } from "@/components/CatalogNotice";
+import { PwaManager } from "@/components/PwaManager";
 import { SectionBoundary } from "@/components/SectionBoundary";
 
 function NotFoundComponent() {
@@ -97,7 +98,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
+      { name: "apple-mobile-web-app-title", content: STORE_NAME },
       { title: STORE_NAME },
       { name: "description", content: STORE_DESCRIPTION },
       { name: "author", content: STORE_NAME },
@@ -116,6 +121,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", type: "image/png", href: "/favicon.png" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "apple-touch-icon", href: "/icons/icon-180.png" },
     ],
     scripts: [
       {
@@ -186,6 +193,7 @@ function RootComponent() {
           {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
           <Outlet />
           <MobileNav />
+          <PwaManager />
           <SectionBoundary area="carrinho_gaveta" label="o carrinho lateral" compact>
             <CartDrawer />
           </SectionBoundary>

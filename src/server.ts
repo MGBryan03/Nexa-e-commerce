@@ -2,6 +2,9 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { buildManifest, pwaThemeColor } from "./lib/pwa-core";
+import { pwaIconPng } from "./lib/pwa-icon";
+import { STORE_COLORS, STORE_DESCRIPTION, STORE_NAME } from "./config/store";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -46,6 +49,39 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    // Fase 35: manifest/ícones white-label gerados da marca da loja.
+    const path = new URL(request.url).pathname;
+    if (path === "/manifest.webmanifest")
+      return new Response(
+        JSON.stringify(
+          buildManifest({
+            name: STORE_NAME,
+            description: STORE_DESCRIPTION,
+            themeColor: STORE_COLORS.primary,
+          }),
+        ),
+        {
+          headers: {
+            "content-type": "application/manifest+json",
+            "cache-control": "public, max-age=3600",
+          },
+        },
+      );
+    const icon = path.match(/^\/icons\/icon-(\d+)\.png$/);
+    if (icon)
+      return new Response(
+        (await pwaIconPng(
+          Number(icon[1]),
+          pwaThemeColor(STORE_COLORS.primary),
+          STORE_NAME,
+        )) as BodyInit,
+        {
+          headers: {
+            "content-type": "image/png",
+            "cache-control": "public, max-age=604800, immutable",
+          },
+        },
+      );
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
