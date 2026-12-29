@@ -155,3 +155,11 @@
 - [x] Checkout 6 etapas, visitante mínimo + token, entrega/retirada, CEP ViaCEP, endereços salvos, instruções/substituição, revisão/reconfirmação
 - [x] Servidor recalcula, price_changed sem criar pedido, idempotência+fingerprint, rate limit, WhatsApp do pedido persistido, abandono só com consentimento
 - [ ] Aplicar `0014` em ambiente identificado com backup/restore/homologação (produção só com autorização separada)
+
+# Fase 24 — Pagamentos, Pix, cartões e conciliação (código entregue, migration não aplicada, online DESATIVADO)
+> Contrato em `docs/FASE24-PAGAMENTOS-CONCILIACAO.md`.
+- [x] Camada modular de provedor (Pix QR/copia-cola, cartão hosted/tokenizado, débito se provedor, entrega/dinheiro-troco/retirada), nenhum provedor comercial selecionado/ativado, fake só em testes
+- [x] Status financeiro separado do operacional; confirmação só webhook autenticado idempotente com conferência de valor ou manual presencial autorizado; Pix expirado/tardio exige revisão
+- [x] Admin Pagamentos: transações/pendentes/taxas/bruto-líquido/reembolsos/conciliação/export CSV/auditoria, métodos habilitáveis com online bloqueado sem provedor
+- [x] Sem PAN/CVV/credenciais, secrets servidor, sandbox/produção separados
+- [ ] Aplicar `0015` em ambiente identificado com backup/restore/homologação; ativar provedor só com autorização do proprietário + credenciais + sandbox provado (produção separada)
