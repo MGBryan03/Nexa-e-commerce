@@ -38,8 +38,8 @@ export const deliverySlotSchema = z
       .string()
       .trim()
       .min(1)
-      .max(40)
-      .regex(/^[a-z0-9][a-z0-9-]*$/i, "Código da faixa: letras, números e hífen."),
+      .max(20)
+      .regex(/^[a-z0-9][a-z0-9-]*$/i, "Código da faixa: letras, números e hífen (máx. 20)."),
     label: z.string().trim().min(1).max(80),
     startHour: z.number().int().min(0).max(23),
     endHour: z.number().int().min(1).max(24),
@@ -52,7 +52,7 @@ export const deliverySlotSchema = z
   .refine((s) => new Set(s.weekdays).size === s.weekdays.length, "Dias repetidos na faixa.");
 export type DeliverySlotInput = z.infer<typeof deliverySlotSchema>;
 
-export const deleteSlotSchema = z.object({ id: z.string().trim().min(1).max(40) }).strict();
+export const deleteSlotSchema = z.object({ id: z.string().trim().min(1).max(20) }).strict();
 
 export const deliveryZoneSchema = z
   .object({

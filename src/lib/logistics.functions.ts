@@ -699,6 +699,10 @@ export const generateProofCode = createServerFn({ method: "POST" })
         .insert({
           user_id: customerUserId,
           event: "order_out_for_delivery",
+          channel: "in_app",
+          delivery_status: "sent",
+          order_id: data.orderId,
+          dedupe_key: `delivery-proof:${data.orderId}:${Date.now()}`,
           title: `Código de recebimento do pedido ${String(result["order_number"] ?? "")}`,
           body: `Informe este código ao entregador para confirmar o recebimento: ${code}`,
         });

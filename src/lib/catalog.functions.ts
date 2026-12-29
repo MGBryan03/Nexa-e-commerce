@@ -58,7 +58,11 @@ export function publicDb() {
 
 export const getCatalog = createServerFn({ method: "GET" }).handler(async (): Promise<Catalog> => {
   const db = publicDb();
-  const today = new Date().toISOString().slice(0, 10);
+  // Data local da loja (place_order usa America/Sao_Paulo): UTC faria o
+  // fechamento de hoje sumir da config entre 21h e 24h BRT.
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+  }).format(new Date());
   const loadProducts = (select: string) =>
     db
       .from("products")
