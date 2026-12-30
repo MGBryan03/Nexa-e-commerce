@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { STORE_NAME } from "@/config/store";
+import { seoHead } from "@/lib/seo";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { Loading } from "@/components/Loading";
@@ -18,19 +19,12 @@ import { checkIsCourier } from "@/lib/logistics.functions";
  * revalidam posse/ativo a cada ação — esconder UI não é a segurança.
  */
 export const Route = createFileRoute("/entregador")({
-  head: () => ({
-    meta: [
-      { name: "robots", content: "noindex, nofollow" },
-      { title: `Área do entregador | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Entregas atribuídas na loja ${STORE_NAME}.`,
-      },
-      { property: "og:title", content: `Área do entregador | ${STORE_NAME}` },
-      { name: "twitter:card", content: "summary" },
-      { name: "robots", content: "noindex" },
-    ],
-  }),
+  head: () =>
+    seoHead({
+      title: `Área do entregador | ${STORE_NAME}`,
+      description: `Entregas atribuídas na loja ${STORE_NAME}.`,
+      noindex: true,
+    }),
   component: EntregadorPage,
   errorComponent: routeError("entregador", "suas entregas"),
 });
@@ -75,7 +69,7 @@ function EntregadorPage() {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <main className="mx-auto max-w-3xl px-4 py-8">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-3xl px-4 py-8">
         <h1 className="mb-6 text-2xl font-bold">
           Minhas entregas{role.data?.name ? ` — ${role.data.name}` : ""}
         </h1>

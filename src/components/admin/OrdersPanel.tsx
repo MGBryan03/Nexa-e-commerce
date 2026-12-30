@@ -714,17 +714,37 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border">
-                <th className={th}>Pedido</th>
-                <th className={th}>Cliente</th>
-                <th className={th}>Estado</th>
-                <th className={th}>Prioridade</th>
-                <th className={th}>Responsável</th>
-                <th className={th}>Tipo</th>
-                <th className={th}>Pagamento</th>
-                <th className={th}>Itens</th>
-                <th className={th}>Total</th>
-                <th className={th}>Criado</th>
-                <th className={th} />
+                <th scope="col" className={th}>
+                  Pedido
+                </th>
+                <th scope="col" className={th}>
+                  Cliente
+                </th>
+                <th scope="col" className={th}>
+                  Estado
+                </th>
+                <th scope="col" className={th}>
+                  Prioridade
+                </th>
+                <th scope="col" className={th}>
+                  Responsável
+                </th>
+                <th scope="col" className={th}>
+                  Tipo
+                </th>
+                <th scope="col" className={th}>
+                  Pagamento
+                </th>
+                <th scope="col" className={th}>
+                  Itens
+                </th>
+                <th scope="col" className={th}>
+                  Total
+                </th>
+                <th scope="col" className={th}>
+                  Criado
+                </th>
+                <th scope="col" className={th} />
               </tr>
             </thead>
             <tbody>
@@ -1034,14 +1054,28 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="border-b border-border">
-                            <th className={th}>Produto</th>
-                            <th className={th}>Solicitado</th>
-                            <th className={th}>Separado</th>
-                            <th className={th}>Estoque</th>
-                            <th className={th}>EAN/SKU</th>
-                            <th className={th}>Obs.</th>
-                            <th className={th}>Estado</th>
-                            <th className={th} />
+                            <th scope="col" className={th}>
+                              Produto
+                            </th>
+                            <th scope="col" className={th}>
+                              Solicitado
+                            </th>
+                            <th scope="col" className={th}>
+                              Separado
+                            </th>
+                            <th scope="col" className={th}>
+                              Estoque
+                            </th>
+                            <th scope="col" className={th}>
+                              EAN/SKU
+                            </th>
+                            <th scope="col" className={th}>
+                              Obs.
+                            </th>
+                            <th scope="col" className={th}>
+                              Estado
+                            </th>
+                            <th scope="col" className={th} />
                           </tr>
                         </thead>
                         <tbody>

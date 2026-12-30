@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { STORE_NAME } from "@/config/store";
+import { seoHead } from "@/lib/seo";
 import { Loading } from "@/components/Loading";
 import { Archive, Clock, Truck } from "lucide-react";
 import { Header } from "@/components/Header";
@@ -12,20 +13,12 @@ import { SectionBoundary } from "@/components/SectionBoundary";
 import { PushSettings } from "@/components/PushSettings";
 
 export const Route = createFileRoute("/conta")({
-  head: () => ({
-    meta: [
-      { name: "robots", content: "noindex, nofollow" },
-      { title: `Minha conta | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Entre ou crie sua conta na loja ${STORE_NAME} e salve seus dados e endereços de entrega.`,
-      },
-      { property: "og:title", content: `Minha conta | ${STORE_NAME}` },
-      { property: "og:description", content: `Entre na sua conta da loja ${STORE_NAME}.` },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    seoHead({
+      title: `Minha conta | ${STORE_NAME}`,
+      description: `Entre ou crie sua conta na loja ${STORE_NAME} e salve seus dados e endereços de entrega.`,
+      noindex: true,
+    }),
   component: ContaPage,
   errorComponent: routeError("conta", "sua conta"),
 });
@@ -35,7 +28,11 @@ function ContaPage() {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <main className={`mx-auto px-4 py-12 ${user ? "max-w-3xl" : "max-w-md"}`}>
+      <main
+        id="conteudo"
+        tabIndex={-1}
+        className={`mx-auto px-4 py-12 ${user ? "max-w-3xl" : "max-w-md"}`}
+      >
         {loading ? (
           <Loading label="Carregando sua conta..." className="justify-center py-20" />
         ) : user ? (

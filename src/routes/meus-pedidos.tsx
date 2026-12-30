@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Clock } from "lucide-react";
 import { STORE_NAME } from "@/config/store";
+import { seoHead } from "@/lib/seo";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { MyOrders, type MyOrderFilter, type MyOrdersPeriod } from "@/components/account/MyOrders";
@@ -85,23 +86,12 @@ function parseSearch(search: Record<string, unknown>): MyOrdersSearch {
 
 export const Route = createFileRoute("/meus-pedidos")({
   validateSearch: parseSearch,
-  head: () => ({
-    meta: [
-      { name: "robots", content: "noindex, nofollow" },
-      { title: `Meus pedidos | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Acompanhe o andamento, repita compras e avalie seus pedidos na loja ${STORE_NAME}.`,
-      },
-      { property: "og:title", content: `Meus pedidos | ${STORE_NAME}` },
-      {
-        property: "og:description",
-        content: `Andamento e histórico dos seus pedidos na loja ${STORE_NAME}.`,
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
+  head: () =>
+    seoHead({
+      title: `Meus pedidos | ${STORE_NAME}`,
+      description: `Acompanhe o andamento, repita compras e avalie seus pedidos na loja ${STORE_NAME}.`,
+      noindex: true,
+    }),
   component: MeusPedidosPage,
   errorComponent: routeError("meus_pedidos", "seus pedidos"),
 });
@@ -125,7 +115,7 @@ function MeusPedidosPage() {
       <div className="print:hidden">
         <Header />
       </div>
-      <main className="mx-auto max-w-6xl px-4 py-8 print:py-0">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 print:py-0">
         <h1 className="flex items-center gap-2 text-2xl font-bold print:hidden">
           <Clock className="size-6 text-primary" aria-hidden /> Meus pedidos
         </h1>

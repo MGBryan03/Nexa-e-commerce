@@ -10,9 +10,12 @@ import { ProductCard } from "@/components/ProductCard";
 import { AddToListButton, FavoriteButton } from "@/components/lists-ui";
 import { PromotionConditions } from "@/components/promo-ui";
 import { routeError } from "@/components/RouteError";
-import { useCatalog } from "@/lib/catalog";
+import { registerProducts, useCatalog, useEnsureProducts } from "@/lib/catalog";
+import { getProductBySlug } from "@/lib/catalog.functions";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { breadcrumbJsonLd, jsonLdScript, productJsonLd, seoHead } from "@/lib/seo";
+import { useEffect } from "react";
 import { useCart } from "@/lib/cart";
-import type { Catalog } from "@/lib/catalog.functions";
 import { formatBRL, isAvailable } from "@/data/products";
 import {
   defaultVariant,
@@ -32,47 +35,83 @@ import {
 } from "@/lib/product-sale";
 
 export const Route = createFileRoute("/produto/$slug")({
+  // Fase 37: busca só este produto (+ relacionados) no servidor — SSR com
+  // preço/estoque reais no HTML, sem depender do catálogo inteiro no root.
   loader: async ({ params, parentMatchPromise }) => {
     const parent = await parentMatchPromise;
-    const catalog = parent?.loaderData as Catalog | undefined;
-    if (catalog?.error) throw new Error("Não foi possível carregar o catálogo.");
-    const product = catalog?.products.find((p) => p.slug === params.slug);
-    if (!product) throw notFound();
-    return product;
+    const catalog = parent?.loaderData as
+      { categories?: { slug: string; name: string }[]; error?: boolean } | undefined;
+    const { product, related } = await getProductBySlug({ data: { slug: params.slug } });
+    if (!product) {
+      if (catalog?.error) throw new Error("Não foi possível carregar o catálogo.");
+      throw notFound();
+    }
+    const categoryName = catalog?.categories?.find((c) => c.slug === product.category)?.name;
+    return { product, related, ...(categoryName ? { categoryName } : {}) };
   },
-  head: ({ loaderData: p }) => ({
-    meta: [
-      { title: p ? `${p.name} | ${STORE_NAME}` : `Produto | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: p?.details?.short_description ?? `Veja preço e disponibilidade: ${STORE_NAME}.`,
-      },
-      { property: "og:title", content: p?.name ?? STORE_NAME },
-      {
-        property: "og:description",
-        content: p?.details?.short_description ?? `Compre na ${STORE_NAME}.`,
-      },
-      { property: "og:type", content: "product" },
-      { name: "twitter:card", content: "summary_large_image" },
-      ...(p?.images?.[0] || p?.imageUrl
-        ? [{ property: "og:image", content: p.images?.[0] ?? p.imageUrl! }]
-        : []),
-    ],
-  }),
+  head: ({ loaderData: d }) => {
+    const p = d?.product;
+    if (!p)
+      return seoHead({
+        title: `Produto | ${STORE_NAME}`,
+        description: `Veja preço e disponibilidade: ${STORE_NAME}.`,
+        noindex: true,
+      });
+    return {
+      ...seoHead({
+        title: `${p.name} | ${STORE_NAME}`,
+        description:
+          p.details?.short_description ??
+          p.details?.description ??
+          `Compre ${p.name} na ${STORE_NAME} por ${formatBRL(p.price)}.`,
+        path: `/produto/${p.slug ?? ""}`,
+        type: "product",
+        ...(p.images?.[0] || p.imageUrl ? { image: p.images?.[0] ?? p.imageUrl! } : {}),
+      }),
+      scripts: [
+        jsonLdScript(productJsonLd(p, d?.categoryName)),
+        jsonLdScript(
+          breadcrumbJsonLd([
+            { name: "Início", path: "/" },
+            ...(d?.categoryName
+              ? [{ name: d.categoryName, path: `/categoria/${p.category}` }]
+              : []),
+            { name: p.name },
+          ]),
+        ),
+      ],
+    };
+  },
   errorComponent: routeError("produto", "o produto"),
   notFoundComponent: () => (
-    <div className="mx-auto max-w-xl p-8">
-      <h1 className="text-xl font-bold">Produto não disponível</h1>
-      <Link to="/" className="mt-4 inline-block text-primary">
-        Voltar à loja
-      </Link>
-    </div>
+    <main id="conteudo" tabIndex={-1} className="mx-auto max-w-xl px-4 py-16 text-center">
+      <h1 className="text-xl font-bold text-foreground">Produto não disponível</h1>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Ele pode ter saído do catálogo ou mudado de endereço.
+      </p>
+      <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <Link
+          to="/"
+          className="inline-flex min-h-11 items-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground"
+        >
+          Voltar à loja
+        </Link>
+        <Link
+          to="/ofertas"
+          className="inline-flex min-h-11 items-center rounded-md border border-input px-4 text-sm font-semibold text-foreground"
+        >
+          Ver ofertas
+        </Link>
+      </div>
+    </main>
   ),
   component: ProductPage,
 });
 
 function ProductPage() {
-  const p = Route.useLoaderData();
+  const { product: p, related: loaderRelated } = Route.useLoaderData();
+  useEffect(() => registerProducts([p, ...loaderRelated]), [p, loaderRelated]);
+  useEnsureProducts(p.relatedIds ?? []);
   const { products, categories } = useCatalog();
   const { add, items, setQty, setDrawerOpen } = useCart();
   const [photo, setPhoto] = useState(0);
@@ -97,11 +136,12 @@ function ProductPage() {
   const volumeMl = variant?.volumeMl ?? getVolumeMl(p);
 
   const related = useMemo(() => {
-    const byRelated = products.filter(
+    const pool = [...loaderRelated, ...products];
+    const byRelated = pool.filter(
       (r) => r.id !== p.id && p.relatedIds?.includes(r.id) && isAvailable(r),
     );
     const seen = new Set(byRelated.map((r) => r.id));
-    const fallback = products.filter(
+    const fallback = pool.filter(
       (r) =>
         r.id !== p.id &&
         !seen.has(r.id) &&
@@ -109,7 +149,7 @@ function ProductPage() {
         ((subcategory && getSubcategory(r) === subcategory) || r.category === p.category),
     );
     return [...byRelated, ...fallback].slice(0, 4);
-  }, [products, p, subcategory]);
+  }, [products, loaderRelated, p, subcategory]);
 
   const cartLine = items.find(
     (i) =>
@@ -149,23 +189,15 @@ function ProductPage() {
   return (
     <>
       <Header />
-      <main className="mx-auto max-w-7xl space-y-8 px-4 py-8">
-        <nav aria-label="Caminho de navegação" className="text-sm text-muted-foreground">
-          <Link to="/" className="hover:text-primary">
-            Início
-          </Link>
-          {categoryName && (
-            <>
-              {" / "}
-              <Link to="/" hash={p.category} className="hover:text-primary">
-                {categoryName}
-              </Link>
-            </>
-          )}
-          {subcategory && <> / {subcategory}</>}
-          {" / "}
-          <span className="text-foreground">{p.name}</span>
-        </nav>
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl space-y-8 px-4 py-8">
+        <Breadcrumbs
+          crumbs={[
+            { name: "Início", path: "/" },
+            ...(categoryName ? [{ name: categoryName, path: `/categoria/${p.category}` }] : []),
+            ...(subcategory ? [{ name: subcategory }] : []),
+            { name: p.name },
+          ]}
+        />
 
         <section className="grid gap-8 md:grid-cols-2">
           <div className="min-w-0">

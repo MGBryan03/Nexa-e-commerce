@@ -10,6 +10,18 @@ function isValidUrl(url?: string | null) {
 }
 
 /**
+ * srcset só quando a URL segue o padrão real da central de mídia
+ * (Fase 18: `media/<uuid>.webp` main ≤1200w + `media/<uuid>-thumb.webp`
+ * 320w). Outra URL qualquer: sem srcset inventado.
+ */
+export function productSrcSet(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  const m = url.match(/^(.*\/media\/[0-9a-f-]{36})\.webp(\?.*)?$/i);
+  if (!m) return undefined;
+  return `${m[1]}-thumb.webp 320w, ${url} 1200w`;
+}
+
+/**
  * Foto do produto em moldura quadrada fixa (sem pulos de layout).
  * Fase 18: somente a foto cadastrada (`imageUrl`, vinda do centro de mídia)
  * é exibida. Sem foto cadastrada — ou se ela quebrar — mostra o fallback
@@ -61,6 +73,7 @@ function ImageFrame({
         loading={priority ? "eager" : "lazy"}
         fetchPriority={priority ? "high" : "auto"}
         decoding="async"
+        {...(hasPhoto && productSrcSet(src) ? { srcSet: productSrcSet(src) } : {})}
         sizes="(min-width: 1024px) 220px, 45vw"
         onLoad={() => setLoaded(true)}
         onError={() => {

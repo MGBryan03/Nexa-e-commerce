@@ -4,7 +4,9 @@ import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { buildManifest, pwaThemeColor } from "./lib/pwa-core";
 import { pwaIconPng } from "./lib/pwa-icon";
-import { STORE_COLORS, STORE_DESCRIPTION, STORE_NAME } from "./config/store";
+import { SITE_URL, STORE_COLORS, STORE_DESCRIPTION, STORE_NAME } from "./config/store";
+import { contentEtag, legacyRedirect, robotsTxt, sitemapXml, type SitemapEntry } from "./lib/seo";
+import { recipes } from "./data/recipes";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -49,8 +51,73 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    // Fase 37: redirects legados (301) para as URLs canônicas.
+    if (request.method === "GET" || request.method === "HEAD") {
+      const target = legacyRedirect(path, url.searchParams);
+      if (target && target !== path)
+        return new Response(null, {
+          status: 301,
+          headers: { location: target, "cache-control": "public, max-age=86400" },
+        });
+    }
+    // Fase 37: robots/sitemap dinâmicos. Origem = SITE_URL configurada ou a
+    // origem real da requisição (nenhum domínio inventado). ETag + cache
+    // público curto: conteúdo muda com preço/estoque, não é imutável.
+    if (path === "/robots.txt" || path === "/sitemap.xml") {
+      const origin = SITE_URL || url.origin;
+      let body: string;
+      let contentType: string;
+      if (path === "/robots.txt") {
+        body = robotsTxt(origin);
+        contentType = "text/plain; charset=utf-8";
+      } else {
+        const { loadSitemapCatalogServer } = await import("./lib/catalog.functions");
+        const catalog = await loadSitemapCatalogServer().catch((e) => {
+          console.error("sitemap", e);
+          return { products: [], categories: [], hasOffers: false };
+        });
+        const entries: SitemapEntry[] = [
+          { path: "/", changefreq: "daily", priority: "1.0" },
+          ...(catalog.hasOffers
+            ? [{ path: "/ofertas", changefreq: "daily", priority: "0.9" }]
+            : []),
+          { path: "/receitas", changefreq: "weekly", priority: "0.7" },
+          { path: "/sobre", changefreq: "monthly", priority: "0.5" },
+          { path: "/assistente", changefreq: "monthly", priority: "0.4" },
+          ...catalog.categories.map((c) => ({
+            path: `/categoria/${c.slug}`,
+            changefreq: "daily",
+            priority: "0.8",
+          })),
+          ...catalog.products.map((p) => ({
+            path: `/produto/${p.slug}`,
+            ...(p.updatedAt ? { lastmod: p.updatedAt } : {}),
+            changefreq: "weekly",
+            priority: "0.7",
+          })),
+          ...recipes.map((r) => ({
+            path: `/receitas/${r.slug}`,
+            changefreq: "monthly",
+            priority: "0.6",
+          })),
+        ];
+        body = sitemapXml(origin, entries);
+        contentType = "application/xml; charset=utf-8";
+      }
+      const etag = await contentEtag(body);
+      if (request.headers.get("if-none-match") === etag)
+        return new Response(null, { status: 304, headers: { etag } });
+      return new Response(request.method === "HEAD" ? null : body, {
+        headers: {
+          "content-type": contentType,
+          "cache-control": "public, max-age=3600, stale-while-revalidate=86400",
+          etag,
+        },
+      });
+    }
     // Fase 35: manifest/ícones do Mercado Matos gerados da identidade da loja.
-    const path = new URL(request.url).pathname;
     if (path === "/manifest.webmanifest")
       return new Response(
         JSON.stringify(

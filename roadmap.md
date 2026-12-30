@@ -260,3 +260,11 @@
 - [x] Estoque giro/ruptura/mínimo/perdas/vencimentos, logística atrasos/ocupação, clientes/cupons/fidelidade/recorrência/carrinho
 - [x] Dashboard Recharts filtros/drilldown/vazio, export CSV/XLS SpreadsheetML/PDF sem lib, reports.view proprietário/admin/financeiro
 - [x] 0027 descartável cadeia completa + aplicada gslydyfzyzukxkpjzhxx smoke real
+
+# Fase 37 — SEO, performance, escalabilidade e acessibilidade (entregue, migration 0029 aplicada)
+> Contrato em `docs/FASE37-SEO-PERFORMANCE-ACESSIBILIDADE.md`.
+- [x] SEO: seoHead único (título/descrição/OG/Twitter/canonical absoluto só com VITE_SITE_URL), /categoria/$slug e /ofertas SSR paginadas, produto por slug com Product/Offer real (sem rating), Recipe/BreadcrumbList/ItemList/GroceryStore, sitemap.xml dinâmico com lastmod real + robots.txt com disallows privados, ETag/304, redirects legados 301 (?cat=, plurais, barra final), noindex privados, 404 útil
+- [x] Catálogo sob demanda: root leve (categorias+destaques teto 48+entrega+marca+contagens), cache único + getProductsByIds hidratando carrinho/favoritos/listas/despensa/receitas/assistente/recompra/recorrência/complementos/promoções, carrinho só remove ausência confirmada, facetas via RPC, seletores com busca paginada
+- [x] Performance: painéis admin lazy (825k→25k chunk inicial), gaveta/PWA/toasts lazy (Header 343k→21k, home 433k→360k), srcset só do padrão real da mídia, hero fetchPriority; LCP/INP/CLS não medidos (sem ferramenta real neste ambiente)
+- [x] WCAG 2.2 AA: skip link, landmarks/breadcrumb aria-current, contraste dark #ff5252/#171717 5,62:1 (claro #e00202/branco 5,03:1), foco 3px+forced-colors, reduced motion, th scope, labels de busca, alvos 44px
+- [x] 0029 descartável cadeia completa + idempotente e aplicada gslydyfzyzukxkpjzhxx (210 ativos, contagens somam 210, 6 índices, facetas 88/0/3)

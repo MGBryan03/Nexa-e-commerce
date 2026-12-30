@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { STORE_NAME } from "@/config/store";
+import { seoHead } from "@/lib/seo";
 import { ProductImage } from "@/components/ProductImage";
 import {
   CartNotices,
@@ -29,23 +30,12 @@ import { SectionBoundary } from "@/components/SectionBoundary";
 import { PromotionConditions, legacySavings, useCouponEstimate } from "@/components/promo-ui";
 
 export const Route = createFileRoute("/carrinho")({
-  head: () => ({
-    meta: [
-      { name: "robots", content: "noindex, nofollow" },
-      { title: `Carrinho e checkout | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Confira seus produtos e finalize o pedido pelo WhatsApp na loja ${STORE_NAME}.`,
-      },
-      { property: "og:title", content: `Carrinho e checkout | ${STORE_NAME}` },
-      {
-        property: "og:description",
-        content: `Finalize suas compras da loja ${STORE_NAME} em poucos cliques.`,
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+  head: () =>
+    seoHead({
+      title: `Carrinho e checkout | ${STORE_NAME}`,
+      description: `Confira seus produtos e finalize o pedido na loja ${STORE_NAME}.`,
+      noindex: true,
+    }),
   component: CarrinhoPage,
   errorComponent: routeError("carrinho", "o carrinho"),
 });
@@ -84,7 +74,7 @@ function CarrinhoPage() {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <main className="mx-auto max-w-7xl px-4 py-8">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-8">
         <h1 className="text-2xl font-bold text-foreground">Meu carrinho</h1>
         <CartSyncStatus className="mt-1" />
 

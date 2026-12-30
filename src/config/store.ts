@@ -25,6 +25,22 @@ export const STORE_DESCRIPTION = fromEnv(
   "VITE_STORE_DESCRIPTION",
   `Compre online no ${STORE_NAME}. ${STORE_TAGLINE}`,
 );
+/**
+ * URL pública canônica do site (Fase 37), ex.: "https://loja.exemplo.com.br".
+ * Vazia = nenhum domínio inventado: canonical/OG ficam relativos e o
+ * sitemap/robots usam a origem real da requisição no servidor.
+ */
+export const SITE_URL = (() => {
+  const raw = fromEnv("VITE_SITE_URL", "").replace(/\/+$/, "");
+  return /^https?:\/\/[^\s/]+/.test(raw) ? raw : "";
+})();
+
+/** URL absoluta quando SITE_URL está configurada; senão o caminho relativo. */
+export const absoluteUrl = (path: string): string => {
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  return SITE_URL ? `${SITE_URL}${clean}` : clean;
+};
+
 /** URL https da logo da loja. Vazio = logo textual com o nome da loja. */
 export const STORE_LOGO_URL = fromEnv("VITE_STORE_LOGO_URL", "");
 /** Texto da logo textual (vazio = usa STORE_NAME). */
@@ -88,6 +104,11 @@ export const STORE_BRANDING_FIELDS = [
     env: "VITE_STORE_INK_COLOR",
     label: "Cor de contraste (cabeçalho/rodapé)",
     value: STORE_COLORS.ink,
+  },
+  {
+    env: "VITE_SITE_URL",
+    label: "URL pública canônica (SEO/sitemap; vazio = origem da requisição)",
+    value: SITE_URL,
   },
   { env: "VITE_STORE_WHATSAPP", label: "WhatsApp (só dígitos, com DDI)", value: WHATSAPP_NUMBER },
   { env: "VITE_STORE_PHONE", label: "Telefone", value: STORE_CONTACT.phone },

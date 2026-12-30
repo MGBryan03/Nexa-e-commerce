@@ -29,7 +29,7 @@ import { Loading } from "@/components/Loading";
 import { OrderHistorySkeleton } from "@/components/Skeletons";
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
-import { useCatalog, useStoreBranding } from "@/lib/catalog";
+import { useCatalog, useEnsureProducts, useStoreBranding } from "@/lib/catalog";
 import { formatGrams } from "@/lib/product-sale";
 import {
   buildOrderTimeline,
@@ -1869,6 +1869,7 @@ const UNAVAILABLE_LABELS: Record<string, string> = {
 
 function RepurchasePanel({ order, onClose }: { order: CustomerOrder; onClose: () => void }) {
   const { products, byId, ready } = useCatalog();
+  useEnsureProducts(order.items.map((i) => i.productId));
   const { add, setDrawerOpen } = useCart();
   const [qty, setQty] = useState<Record<string, number>>({});
   const [excluded, setExcluded] = useState<Record<string, boolean>>({});

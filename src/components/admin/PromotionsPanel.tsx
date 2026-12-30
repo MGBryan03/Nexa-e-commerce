@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loading } from "@/components/Loading";
 import { formatBRL } from "@/data/products";
-import { useCatalog } from "@/lib/catalog";
+import { useCatalog, useEnsureProducts, useProductSearch } from "@/lib/catalog";
 import {
   TYPE_LABEL,
   conditionLabels,
@@ -364,6 +364,15 @@ export function PromotionsPanel() {
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [productSearch, setProductSearch] = useState("");
+  // Fase 37: seletor busca paginado no servidor; selecionados hidratam por IDs.
+  useEnsureProducts(form.productIds);
+  const searchedProducts = useProductSearch(productSearch, 60);
+  const pickerProducts =
+    productSearch.trim().length >= 2
+      ? searchedProducts
+      : products.filter(
+          (p) => !productSearch || p.name.toLowerCase().includes(productSearch.toLowerCase()),
+        );
   const [preview, setPreview] = useState<string | null>(null);
   const [perfFor, setPerfFor] = useState<string | null>(null);
 
@@ -944,31 +953,30 @@ export function PromotionsPanel() {
 
         {(form.scope === "products" || form.type === "combo" || form.type === "promo_price") && (
           <div className="mt-3">
+            <label className="sr-only" htmlFor="busca-produto-promo">
+              Buscar produto participante
+            </label>
             <input
+              id="busca-produto-promo"
+              type="search"
               className={`${input} mb-2 max-w-sm`}
               placeholder="Buscar produto participante"
               value={productSearch}
               onChange={(e) => setProductSearch(e.target.value)}
             />
             <div className="grid max-h-48 gap-1 overflow-y-auto rounded-md border border-border p-2 sm:grid-cols-2 lg:grid-cols-3">
-              {products
-                .filter(
-                  (p) =>
-                    !productSearch || p.name.toLowerCase().includes(productSearch.toLowerCase()),
-                )
-                .slice(0, 120)
-                .map((p) => (
-                  <label key={p.id} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={form.productIds.includes(p.id)}
-                      onChange={() => toggleIn("productIds", p.id)}
-                    />
-                    <span className="truncate">
-                      {p.name} · {formatBRL(p.price)}
-                    </span>
-                  </label>
-                ))}
+              {pickerProducts.slice(0, 120).map((p) => (
+                <label key={p.id} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.productIds.includes(p.id)}
+                    onChange={() => toggleIn("productIds", p.id)}
+                  />
+                  <span className="truncate">
+                    {p.name} · {formatBRL(p.price)}
+                  </span>
+                </label>
+              ))}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
               {form.productIds.length} produto(s) selecionado(s).
@@ -1174,11 +1182,21 @@ export function PromotionsPanel() {
               <table className="w-full text-sm">
                 <thead className="bg-muted text-left">
                   <tr>
-                    <th className="p-2">Promoção</th>
-                    <th className="p-2">Usos</th>
-                    <th className="p-2">Pedidos</th>
-                    <th className="p-2">Clientes</th>
-                    <th className="p-2">Desconto concedido</th>
+                    <th scope="col" className="p-2">
+                      Promoção
+                    </th>
+                    <th scope="col" className="p-2">
+                      Usos
+                    </th>
+                    <th scope="col" className="p-2">
+                      Pedidos
+                    </th>
+                    <th scope="col" className="p-2">
+                      Clientes
+                    </th>
+                    <th scope="col" className="p-2">
+                      Desconto concedido
+                    </th>
                   </tr>
                 </thead>
                 <tbody>

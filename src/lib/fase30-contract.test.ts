@@ -365,7 +365,8 @@ describe("indisponível nunca silencioso", () => {
 
   it("rotas são noindex e erro de salvamento é honesto", () => {
     for (const src of [favoritos, listas, compartilhada]) {
-      expect(src).toContain('content: "noindex, nofollow"');
+      // Fase 37: noindex via seoHead (conteúdo final em seo.ts).
+      expect(src).toContain("noindex: true");
     }
     expect(ui).toContain("Não foi possível concluir. Tente novamente.");
     expect(compartilhada).toContain("Não foi possível abrir esta lista");

@@ -462,14 +462,30 @@ export function PaymentsPanel() {
               <table className="w-full text-sm">
                 <thead className="bg-muted text-left">
                   <tr>
-                    <th className={th}>Criada em</th>
-                    <th className={th}>Pedido</th>
-                    <th className={th}>Método</th>
-                    <th className={th}>Status</th>
-                    <th className={th}>Bruto</th>
-                    <th className={th}>Taxa</th>
-                    <th className={th}>Líquido</th>
-                    <th className={th}>Ações</th>
+                    <th scope="col" className={th}>
+                      Criada em
+                    </th>
+                    <th scope="col" className={th}>
+                      Pedido
+                    </th>
+                    <th scope="col" className={th}>
+                      Método
+                    </th>
+                    <th scope="col" className={th}>
+                      Status
+                    </th>
+                    <th scope="col" className={th}>
+                      Bruto
+                    </th>
+                    <th scope="col" className={th}>
+                      Taxa
+                    </th>
+                    <th scope="col" className={th}>
+                      Líquido
+                    </th>
+                    <th scope="col" className={th}>
+                      Ações
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -613,11 +629,21 @@ export function PaymentsPanel() {
               <table className="w-full text-sm">
                 <thead className="bg-muted text-left">
                   <tr>
-                    <th className={th}>Solicitado em</th>
-                    <th className={th}>Transação</th>
-                    <th className={th}>Valor</th>
-                    <th className={th}>Status</th>
-                    <th className={th}>Motivo</th>
+                    <th scope="col" className={th}>
+                      Solicitado em
+                    </th>
+                    <th scope="col" className={th}>
+                      Transação
+                    </th>
+                    <th scope="col" className={th}>
+                      Valor
+                    </th>
+                    <th scope="col" className={th}>
+                      Status
+                    </th>
+                    <th scope="col" className={th}>
+                      Motivo
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -696,13 +722,27 @@ export function PaymentsPanel() {
                 <table className="w-full text-sm">
                   <thead className="bg-muted text-left">
                     <tr>
-                      <th className={th}>Data</th>
-                      <th className={th}>Transação</th>
-                      <th className={th}>Status</th>
-                      <th className={th}>Tipo</th>
-                      <th className={th}>Esperado</th>
-                      <th className={th}>Informado</th>
-                      <th className={th}>Diferença</th>
+                      <th scope="col" className={th}>
+                        Data
+                      </th>
+                      <th scope="col" className={th}>
+                        Transação
+                      </th>
+                      <th scope="col" className={th}>
+                        Status
+                      </th>
+                      <th scope="col" className={th}>
+                        Tipo
+                      </th>
+                      <th scope="col" className={th}>
+                        Esperado
+                      </th>
+                      <th scope="col" className={th}>
+                        Informado
+                      </th>
+                      <th scope="col" className={th}>
+                        Diferença
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -852,11 +892,21 @@ export function PaymentsPanel() {
               <table className="w-full text-sm">
                 <thead className="bg-muted text-left">
                   <tr>
-                    <th className={th}>Quando</th>
-                    <th className={th}>Evento</th>
-                    <th className={th}>Origem</th>
-                    <th className={th}>Transação</th>
-                    <th className={th}>Responsável</th>
+                    <th scope="col" className={th}>
+                      Quando
+                    </th>
+                    <th scope="col" className={th}>
+                      Evento
+                    </th>
+                    <th scope="col" className={th}>
+                      Origem
+                    </th>
+                    <th scope="col" className={th}>
+                      Transação
+                    </th>
+                    <th scope="col" className={th}>
+                      Responsável
+                    </th>
                   </tr>
                 </thead>
                 <tbody>

@@ -11,7 +11,7 @@ import {
 import type React from "react";
 import { toast } from "sonner";
 import type { Product } from "@/data/products";
-import { useCatalog } from "@/lib/catalog";
+import { ensureProductsByIds, isKnownMissing, registerProducts, useCatalog } from "@/lib/catalog";
 import { useAuth } from "@/lib/auth";
 import {
   MAX_QTY,
@@ -178,12 +178,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const view = useMemo(() => reconcile(lines, byId), [lines, byId]);
 
-  // 2) Produtos que saíram do catálogo são retirados (só com catálogo carregado).
+  // 2) Fase 37: hidrata os itens por IDs (root só traz destaques) e só
+  // retira linha confirmada ausente no servidor — nunca por não estar
+  // nos destaques nem por falha de rede.
   useEffect(() => {
-    if (!ready || view.kept.length === lines.length) return;
-    setRemovedCount((n) => n + lines.length - view.kept.length);
-    setLines(view.kept);
-  }, [ready, view.kept, lines.length]);
+    if (lines.length) void ensureProductsByIds(lines.map((l) => l.id));
+  }, [lines]);
+  useEffect(() => {
+    if (!ready) return;
+    const gone = lines.filter((l) => isKnownMissing(l.id));
+    if (!gone.length) return;
+    setRemovedCount((n) => n + gone.length);
+    setLines((cur) => cur.filter((l) => !isKnownMissing(l.id)));
+  }, [ready, lines, view.kept]);
 
   // 3) Sincronização com a conta.
   const syncedFor = useRef<string | null>(null);
@@ -237,6 +244,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!userId || syncedFor.current !== userId || !ready) return;
+    // Fase 37: não sincroniza antes de hidratar os IDs — `kept` exclui o
+    // ainda desconhecido e isso apagaria linhas da conta por engano.
+    if (lines.some((l) => !byId(l.id) && !isKnownMissing(l.id))) return;
     const t = window.setTimeout(() => {
       // Manda o carrinho inteiro (com variação/peso): cart-sync tenta as
       // colunas novas e, se o backend ainda não as tem, grava só o que o
@@ -271,7 +281,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         });
     }, 600);
     return () => window.clearTimeout(t);
-  }, [view, userId, ready, retry]);
+  }, [view, userId, ready, retry, byId, lines]);
 
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -307,6 +317,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         );
         return;
       }
+      registerProducts([p]);
       const seenPrice = effectiveUnitPrice(p, { variantId, saleMode });
       const nextQty = Math.min(inCart + increment, limit);
       const estimatedGrams = cfg ? nextQty * cfg.stepGrams : undefined;
@@ -410,7 +421,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return {
       items: view.items,
       unavailable: view.unavailable,
-      notices: view.notices,
+      notices: view.notices.filter((n) => n.kind !== "removed" || isKnownMissing(n.id)),
       removedCount,
       dismissRemoved: () => setRemovedCount(0),
       acknowledgePrices,

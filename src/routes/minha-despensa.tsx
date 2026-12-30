@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { STORE_NAME } from "@/config/store";
+import { seoHead } from "@/lib/seo";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { ProductImage } from "@/components/ProductImage";
@@ -34,7 +35,7 @@ import { Switch } from "@/components/ui/switch";
 import { formatBRL, isAvailable, type Product } from "@/data/products";
 import { recipes } from "@/data/recipes";
 import { useCart } from "@/lib/cart";
-import { useCatalog } from "@/lib/catalog";
+import { useCatalog, useEnsureProducts, useProductSearch } from "@/lib/catalog";
 import { fetchSubscriptions } from "@/lib/engagement";
 import { useFavoritesLists } from "@/lib/lists";
 import { compareWithCatalog, type RepurchaseLine } from "@/lib/orders";
@@ -62,23 +63,12 @@ import {
 import { FREQUENCY_LABEL, STATUS_LABEL } from "@/lib/recurrence";
 
 export const Route = createFileRoute("/minha-despensa")({
-  head: () => ({
-    meta: [
-      { name: "robots", content: "noindex, nofollow" },
-      { title: `Minha Despensa | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Controle o que você tem em casa, veja alertas nesta página e reponha sem esquecer nada na loja ${STORE_NAME}.`,
-      },
-      { property: "og:title", content: `Minha Despensa | ${STORE_NAME}` },
-      {
-        property: "og:description",
-        content: "O que você tem em casa, o que está acabando e o que repor.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
+  head: () =>
+    seoHead({
+      title: `Minha Despensa | ${STORE_NAME}`,
+      description: `Controle o que você tem em casa e reponha sem esquecer nada na loja ${STORE_NAME}.`,
+      noindex: true,
+    }),
   component: DespensaPage,
   errorComponent: routeError("despensa", "a Minha Despensa"),
 });
@@ -280,6 +270,11 @@ function DespensaPage() {
   };
 
   const entries = useMemo(() => pantry.entries ?? [], [pantry.entries]);
+  useEnsureProducts([
+    ...entries.map((e) => e.productId),
+    ...(favoritesApi.favorites ?? []).map((f) => f.productId),
+    ...(ordersQuery.data ?? []).flatMap((o) => o.items.map((i) => i.productId)),
+  ]);
   const events = useMemo(
     () => [...(pantry.events ?? [])].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
     [pantry.events],
@@ -623,9 +618,7 @@ function DespensaPage() {
     items: visible.filter((e) => e.category === category),
   })).filter((g) => g.items.length);
 
-  const catalogResults = catalogSearch.trim()
-    ? products.filter((p) => p.name.toLowerCase().includes(catalogSearch.toLowerCase())).slice(0, 8)
-    : [];
+  const catalogResults = useProductSearch(catalogSearch, 8);
   const favoritesNotInPantry = favoritesApi.favorites.filter((f) => !pantry.has(f.productId));
   const lastOrder = orders[0];
 
@@ -858,7 +851,7 @@ function DespensaPage() {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <main className="mx-auto max-w-3xl px-4 py-8">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-3xl px-4 py-8">
         <h1 className="flex items-center gap-2 text-2xl font-bold">
           <Archive className="size-6 text-primary" /> Minha Despensa
         </h1>
@@ -1055,6 +1048,7 @@ function DespensaPage() {
                 <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
                 <input
                   className={`${input} pl-9`}
+                  type="search"
                   placeholder="Buscar produto da loja para salvar na despensa"
                   value={catalogSearch}
                   onChange={(e) => setCatalogSearch(e.target.value)}
@@ -1124,6 +1118,7 @@ function DespensaPage() {
               </div>
               <input
                 className={`${input} mt-3`}
+                type="search"
                 placeholder="Filtrar pelo nome"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}

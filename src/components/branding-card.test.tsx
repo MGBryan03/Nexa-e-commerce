@@ -12,7 +12,10 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("./PantryButton", () => ({ PantryButton: () => null }));
 vi.mock("./RecurrenceDialog", () => ({ RecurrenceButton: () => null }));
 vi.mock("./lists-ui", () => ({ FavoriteButton: () => null, AddToListButton: () => null }));
-vi.mock("@/lib/catalog", () => ({ useCatalog: () => ({ byId: () => undefined }) }));
+vi.mock("@/lib/catalog", () => ({
+  useCatalog: () => ({ byId: () => undefined }),
+  useEnsureProducts: () => undefined,
+}));
 vi.mock("@/lib/cart", () => ({
   useCart: () => ({ add: vi.fn(), setDrawerOpen: vi.fn(), items: [], setQty: vi.fn() }),
 }));

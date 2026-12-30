@@ -15,12 +15,13 @@ import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { routeError } from "@/components/RouteError";
 import { STORE_NAME } from "@/config/store";
+import { seoHead } from "@/lib/seo";
 import { formatBRL, isAvailable } from "@/data/products";
 import { getAssistantStatus, requestAssistantPlan } from "@/lib/assistant.functions";
 import type { AssistantGoal, AssistantPlan } from "@/lib/assistant-core";
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
-import { useCatalog } from "@/lib/catalog";
+import { useCatalog, useEnsureProducts } from "@/lib/catalog";
 import { useFavoritesLists } from "@/lib/lists";
 import { usePantry, usePantryOrders } from "@/lib/pantry";
 import { getSaleMode, getVariants, getWeightConfig } from "@/lib/product-sale";
@@ -45,23 +46,12 @@ import { getSaleMode, getVariants, getWeightConfig } from "@/lib/product-sale";
  */
 
 export const Route = createFileRoute("/assistente")({
-  head: () => ({
-    meta: [
-      { title: `Assistente de compras | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Monte listas de compras na loja ${STORE_NAME} a partir do catálogo atual: compra semanal, churrasco, receita, econômicos e limpeza, com orçamento e restrições.`,
-      },
-      { property: "og:title", content: `Assistente de compras | ${STORE_NAME}` },
-      {
-        property: "og:description",
-        content: `Sugestões determinísticas do catálogo atual da loja ${STORE_NAME}, sem IA generativa ativa.`,
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-    links: [{ rel: "canonical", href: "/assistente" }],
-  }),
+  head: () =>
+    seoHead({
+      title: `Assistente de compras | ${STORE_NAME}`,
+      description: `Monte listas de compras na loja ${STORE_NAME} a partir do catálogo atual, com orçamento e restrições.`,
+      path: "/assistente",
+    }),
   component: AssistentePage,
   errorComponent: routeError("assistente", "o assistente de compras"),
 });
@@ -242,6 +232,7 @@ export function AssistentePage() {
   const [form, setForm] = useState<AssistantForm>(INITIAL_FORM);
   const [formError, setFormError] = useState<string | null>(null);
   const [plan, setPlan] = useState<AssistantPlan | null>(null);
+  useEnsureProducts((plan?.items ?? []).map((i) => i.productId));
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmingCart, setConfirmingCart] = useState(false);
   const [cartReport, setCartReport] = useState<{ added: string[]; skipped: string[] } | null>(null);
@@ -454,7 +445,7 @@ export function AssistentePage() {
   return (
     <>
       <Header />
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-5xl px-4 py-6">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
           <ClipboardList className="size-6 text-primary" aria-hidden /> Assistente de compras
         </h1>

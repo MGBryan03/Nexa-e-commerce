@@ -1,22 +1,43 @@
 import { AdminShell } from "@/components/admin/AdminShell";
-import { BiPanel } from "@/components/admin/BiPanel";
-import { AssistantInsightsPanel } from "@/components/admin/AssistantInsightsPanel";
-import { ConfigPanel } from "@/components/admin/ConfigPanel";
-import { CrmPanel } from "@/components/admin/CrmPanel";
 import { DashboardPanel } from "@/components/admin/DashboardPanel";
-import { IntegrationsPanel } from "@/components/admin/IntegrationsPanel";
-import { LogisticsPanel } from "@/components/admin/LogisticsPanel";
-import { LoyaltyPanel } from "@/components/admin/LoyaltyPanel";
-import { MediaCenter } from "@/components/admin/MediaCenter";
-import { OrdersPanel } from "@/components/admin/OrdersPanel";
-import { PaymentsPanel } from "@/components/admin/PaymentsPanel";
-import { ProductsPanel } from "@/components/admin/ProductsPanel";
-import { PromotionsPanel } from "@/components/admin/PromotionsPanel";
-import { AcceptInviteForm, AuditPanel, RbacPanel } from "@/components/admin/RbacPanel";
-import { StockPanel } from "@/components/admin/StockPanel";
+// Fase 37: painéis sob demanda (code-split por módulo; recharts/BI fora do
+// chunk inicial do admin). Dashboard e aceite de convite seguem diretos.
+const lazyPanel = (load: () => Promise<Record<string, unknown>>, name: string) =>
+  lazy(async () => ({
+    default: (await load())[name] as React.ComponentType<Record<string, unknown>>,
+  }));
+const BiPanel = lazyPanel(() => import("@/components/admin/BiPanel"), "BiPanel");
+const AssistantInsightsPanel = lazyPanel(
+  () => import("@/components/admin/AssistantInsightsPanel"),
+  "AssistantInsightsPanel",
+);
+const ConfigPanel = lazyPanel(() => import("@/components/admin/ConfigPanel"), "ConfigPanel");
+const CrmPanel = lazyPanel(() => import("@/components/admin/CrmPanel"), "CrmPanel");
+const IntegrationsPanel = lazyPanel(
+  () => import("@/components/admin/IntegrationsPanel"),
+  "IntegrationsPanel",
+);
+const LogisticsPanel = lazyPanel(
+  () => import("@/components/admin/LogisticsPanel"),
+  "LogisticsPanel",
+);
+const LoyaltyPanel = lazyPanel(() => import("@/components/admin/LoyaltyPanel"), "LoyaltyPanel");
+const MediaCenter = lazyPanel(() => import("@/components/admin/MediaCenter"), "MediaCenter");
+const OrdersPanel = lazyPanel(() => import("@/components/admin/OrdersPanel"), "OrdersPanel");
+const PaymentsPanel = lazyPanel(() => import("@/components/admin/PaymentsPanel"), "PaymentsPanel");
+const ProductsPanel = lazyPanel(() => import("@/components/admin/ProductsPanel"), "ProductsPanel");
+const PromotionsPanel = lazyPanel(
+  () => import("@/components/admin/PromotionsPanel"),
+  "PromotionsPanel",
+);
+const StockPanel = lazyPanel(() => import("@/components/admin/StockPanel"), "StockPanel");
+const RbacPanel = lazyPanel(() => import("@/components/admin/RbacPanel"), "RbacPanel");
+const AuditPanel = lazyPanel(() => import("@/components/admin/RbacPanel"), "AuditPanel");
+import { AcceptInviteForm } from "@/components/admin/RbacPanel";
 import { Header } from "@/components/Header";
 import { Loading } from "@/components/Loading";
 import { STORE_NAME } from "@/config/store";
+import { seoHead } from "@/lib/seo";
 import {
   canAccessAdminModule,
   isAdminModuleKey,
@@ -28,7 +49,8 @@ import { useAuth } from "@/lib/auth";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import type { ReactNode } from "react";
+import { Suspense, lazy, type ReactNode } from "react";
+import type React from "react";
 
 /**
  * /admin fino (Fase 28 + RBAC Fase 29): autenticação + shell + switch
@@ -54,21 +76,12 @@ function parseSearch(search: Record<string, unknown>): AdminSearch {
 
 export const Route = createFileRoute("/admin")({
   validateSearch: parseSearch,
-  head: () => ({
-    meta: [
-      { name: "robots", content: "noindex, nofollow" },
-      { title: `Painel administrativo | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Área restrita para a operação da loja ${STORE_NAME}: vendas, produtos e pedidos.`,
-      },
-      { property: "og:title", content: `Painel administrativo | ${STORE_NAME}` },
-      { property: "og:description", content: `Área restrita da operação da loja ${STORE_NAME}.` },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-      { name: "robots", content: "noindex" },
-    ],
-  }),
+  head: () =>
+    seoHead({
+      title: `Painel administrativo | ${STORE_NAME}`,
+      description: `Área restrita para a operação da loja ${STORE_NAME}: vendas, produtos e pedidos.`,
+      noindex: true,
+    }),
   component: AdminPage,
 });
 
@@ -121,14 +134,16 @@ function AdminPage() {
   else
     body = (
       <AdminShell active={active} onNavigate={onNavigate} permissions={permissions}>
-        <AdminModulePanel module={active} onNavigate={onNavigate} />
+        <Suspense fallback={<Loading label="Carregando módulo…" />}>
+          <AdminModulePanel module={active} onNavigate={onNavigate} />
+        </Suspense>
       </AdminShell>
     );
 
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <main className="mx-auto max-w-7xl px-4 py-8">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-8">
         <h1 className="mb-6 text-2xl font-bold">Painel administrativo</h1>
         {body}
       </main>

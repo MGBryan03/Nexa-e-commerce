@@ -4,29 +4,23 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, ListChecks, ShoppingCart } from "lucide-react";
 import { toast } from "sonner";
 import { STORE_NAME } from "@/config/store";
+import { seoHead } from "@/lib/seo";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { routeError } from "@/components/RouteError";
 import { formatBRL, isAvailable } from "@/data/products";
 import { useCart } from "@/lib/cart";
-import { useCatalog } from "@/lib/catalog";
+import { useCatalog, useEnsureProducts } from "@/lib/catalog";
 import { getSaleMode, getVariants } from "@/lib/product-sale";
 import { getSharedList } from "@/lib/lists";
 
 export const Route = createFileRoute("/lista/$token")({
-  head: () => ({
-    meta: [
-      { name: "robots", content: "noindex, nofollow" },
-      { title: `Lista compartilhada | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Uma lista de compras compartilhada da loja ${STORE_NAME}.`,
-      },
-      { property: "og:title", content: `Lista compartilhada | ${STORE_NAME}` },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
+  head: () =>
+    seoHead({
+      title: `Lista compartilhada | ${STORE_NAME}`,
+      description: `Uma lista de compras compartilhada da loja ${STORE_NAME}.`,
+      noindex: true,
+    }),
   component: SharedListPage,
   errorComponent: routeError("lista_compartilhada", "a lista compartilhada"),
 });
@@ -42,6 +36,7 @@ function SharedListPage() {
     retry: false,
   });
   const list = q.data;
+  useEnsureProducts((list?.items ?? []).map((i) => i.productId));
 
   const estimated = (list?.items ?? []).reduce((sum, i) => {
     if (i.completed || !i.productId) return sum;
@@ -88,7 +83,7 @@ function SharedListPage() {
   return (
     <>
       <Header />
-      <main className="mx-auto max-w-3xl px-4 py-6">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-3xl px-4 py-6">
         {q.isLoading || !ready ? (
           <p className="text-sm text-muted-foreground" aria-live="polite">
             Abrindo a lista compartilhada…

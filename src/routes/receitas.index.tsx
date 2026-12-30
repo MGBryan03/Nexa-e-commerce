@@ -6,28 +6,28 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { recipeCategories, recipes } from "@/data/recipes";
 import { formatBRL } from "@/data/products";
-import { useCatalog } from "@/lib/catalog";
+import { useCatalog, useEnsureProducts } from "@/lib/catalog";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { breadcrumbJsonLd, itemListJsonLd, jsonLdScript, seoHead } from "@/lib/seo";
 import { buildRecipeLines, linesTotal } from "@/lib/recipe-core";
 import { routeError } from "@/components/RouteError";
 
 export const Route = createFileRoute("/receitas/")({
   head: () => ({
-    meta: [
-      { title: `Receitas | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Receitas práticas da loja ${STORE_NAME} com ingredientes que você coloca no carrinho em um clique.`,
-      },
-      { property: "og:title", content: `Receitas | ${STORE_NAME}` },
-      {
-        property: "og:description",
-        content: `Escolha uma receita e compre os ingredientes na loja ${STORE_NAME}.`,
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:url", content: "/receitas" },
+    ...seoHead({
+      title: `Receitas | ${STORE_NAME}`,
+      description: `Receitas práticas da loja ${STORE_NAME} com ingredientes que você coloca no carrinho em um clique.`,
+      path: "/receitas",
+    }),
+    scripts: [
+      jsonLdScript(breadcrumbJsonLd([{ name: "Início", path: "/" }, { name: "Receitas" }])),
+      jsonLdScript(
+        itemListJsonLd(
+          "Receitas",
+          recipes.map((r) => ({ name: r.name, path: `/receitas/${r.slug}` })),
+        ),
+      ),
     ],
-    links: [{ rel: "canonical", href: "/receitas" }],
   }),
   component: RecipesPage,
   errorComponent: routeError("receitas", "as receitas"),
@@ -45,6 +45,7 @@ function RecipesPage() {
   const [cat, setCat] = useState<string | null>(null);
   const [time, setTime] = useState(0);
   const { byId, ready } = useCatalog();
+  useEnsureProducts(recipes.flatMap((r) => r.ingredients.map((i) => i.productId)));
   const costs = useMemo(
     () => new Map(recipes.map((r) => [r.slug, linesTotal(buildRecipeLines(r, r.servings, byId))])),
     [byId],
@@ -70,7 +71,8 @@ function RecipesPage() {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <main className="mx-auto max-w-7xl px-4 py-8">
+      <Breadcrumbs crumbs={[{ name: "Início", path: "/" }, { name: "Receitas" }]} />
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-8">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
           <ChefHat className="size-6 text-primary" /> Receitas {STORE_NAME}
         </h1>
@@ -81,7 +83,12 @@ function RecipesPage() {
         <div className="mt-6 space-y-3">
           <div className="relative max-w-md">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <label htmlFor="busca-receitas" className="sr-only">
+              Buscar receitas
+            </label>
             <input
+              id="busca-receitas"
+              type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Buscar receitas"

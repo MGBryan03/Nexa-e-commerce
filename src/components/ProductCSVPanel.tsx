@@ -94,11 +94,21 @@ export function ProductCSVPanel({
             <table className="w-full text-left text-sm">
               <thead>
                 <tr>
-                  <th className="p-2">Ação</th>
-                  <th className="p-2">ID / SKU</th>
-                  <th className="p-2">Produto</th>
-                  <th className="p-2">Preço</th>
-                  <th className="p-2">Situação</th>
+                  <th scope="col" className="p-2">
+                    Ação
+                  </th>
+                  <th scope="col" className="p-2">
+                    ID / SKU
+                  </th>
+                  <th scope="col" className="p-2">
+                    Produto
+                  </th>
+                  <th scope="col" className="p-2">
+                    Preço
+                  </th>
+                  <th scope="col" className="p-2">
+                    Situação
+                  </th>
                 </tr>
               </thead>
               <tbody>

@@ -355,11 +355,19 @@ export function ProductsPanel({
         <table className="w-full text-sm">
           <thead className="bg-muted text-left">
             <tr>
-              <th className="p-2">Produto</th>
-              <th className="p-2">Preço</th>
-              <th className="p-2">Estoque</th>
-              <th className="p-2">Situação</th>
-              <th className="p-2" />
+              <th scope="col" className="p-2">
+                Produto
+              </th>
+              <th scope="col" className="p-2">
+                Preço
+              </th>
+              <th scope="col" className="p-2">
+                Estoque
+              </th>
+              <th scope="col" className="p-2">
+                Situação
+              </th>
+              <th scope="col" className="p-2" />
             </tr>
           </thead>
           <tbody>

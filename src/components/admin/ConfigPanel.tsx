@@ -99,9 +99,15 @@ function Branding() {
           <table className="w-full text-sm">
             <thead className="bg-muted text-left">
               <tr>
-                <th className="p-2">Campo</th>
-                <th className="p-2">Valor atual</th>
-                <th className="p-2">Variável</th>
+                <th scope="col" className="p-2">
+                  Campo
+                </th>
+                <th scope="col" className="p-2">
+                  Valor atual
+                </th>
+                <th scope="col" className="p-2">
+                  Variável
+                </th>
               </tr>
             </thead>
             <tbody>

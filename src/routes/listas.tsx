@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { STORE_NAME } from "@/config/store";
+import { seoHead } from "@/lib/seo";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { routeError } from "@/components/RouteError";
@@ -27,7 +28,7 @@ import { runListAction } from "@/components/lists-ui";
 import { formatBRL, isAvailable, type Product } from "@/data/products";
 import { findRecipe, recipes } from "@/data/recipes";
 import { useCart } from "@/lib/cart";
-import { useCatalog } from "@/lib/catalog";
+import { useCatalog, useEnsureProducts, useProductSearch } from "@/lib/catalog";
 import { useFavoritesLists, type ItemPatch } from "@/lib/lists";
 import { estimateList, substitutesFor } from "@/lib/lists-core";
 import { usePantry, usePantryOrders } from "@/lib/pantry";
@@ -37,19 +38,12 @@ import { buildRecipeLines } from "@/lib/recipe-core";
 export const Route = createFileRoute("/listas")({
   validateSearch: (search: Record<string, unknown>): { receita?: string } =>
     typeof search["receita"] === "string" ? { receita: search["receita"] } : {},
-  head: () => ({
-    meta: [
-      { name: "robots", content: "noindex, nofollow" },
-      { title: `Minhas listas | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Listas de compras reutilizáveis na loja ${STORE_NAME}: monte, compartilhe e jogue no carrinho.`,
-      },
-      { property: "og:title", content: `Minhas listas | ${STORE_NAME}` },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
+  head: () =>
+    seoHead({
+      title: `Minhas listas | ${STORE_NAME}`,
+      description: `Listas de compras reutilizáveis na loja ${STORE_NAME}: monte, compartilhe e jogue no carrinho.`,
+      noindex: true,
+    }),
   component: ListasPage,
   errorComponent: routeError("listas", "as listas"),
 });
@@ -79,6 +73,12 @@ function ListasPage() {
   const [busy, setBusy] = useState(false);
 
   const lists = api.lists ?? [];
+  useEnsureProducts([
+    ...lists.flatMap((l) => l.items.map((i) => i.productId)),
+    ...(api.favorites ?? []).map((f) => f.productId),
+    ...pantry.entries.map((e) => e.productId),
+    ...(orders.data ?? []).flatMap((o) => o.items.map((i) => i.productId)),
+  ]);
   const active = lists.filter((l) => !l.archivedAt);
   const archived = lists.filter((l) => !!l.archivedAt);
   const queryRecipe = receita ? findRecipe(receita) : undefined;
@@ -133,7 +133,7 @@ function ListasPage() {
   return (
     <>
       <Header />
-      <main className="mx-auto max-w-7xl px-4 py-6">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-6">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
           <ListChecks className="size-6 text-primary" aria-hidden /> Minhas listas
         </h1>
@@ -362,11 +362,7 @@ function ListCard({ list, api }: { list: ShoppingList; api: ListsApi }) {
     return !!p && !isAvailable(p);
   }).length;
 
-  const searchResults = useMemo(() => {
-    const term = productQuery.trim().toLowerCase();
-    if (term.length < 2) return [];
-    return products.filter((p) => p.name.toLowerCase().includes(term)).slice(0, 6);
-  }, [productQuery, products]);
+  const searchResults = useProductSearch(productQuery, 6);
 
   const itemLabel = (i: ListItem) =>
     (i.productId ? byId(i.productId)?.name : undefined) ??
@@ -684,6 +680,7 @@ function ListCard({ list, api }: { list: ShoppingList; api: ListsApi }) {
             id={`add-${list.id}`}
             value={productQuery}
             onChange={(e) => setProductQuery(e.target.value)}
+            aria-label="Buscar produto para a lista"
             placeholder="Buscar pelo nome…"
             className={`${inputCls} mt-1 w-full`}
           />

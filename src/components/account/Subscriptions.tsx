@@ -10,7 +10,7 @@ import { ptBR } from "date-fns/locale";
 import { Check, History, Pause, Pencil, Play, Repeat, SkipForward, X } from "lucide-react";
 import { toast } from "sonner";
 import { formatBRL } from "@/data/products";
-import { useCatalog, useDeliveryConfig } from "@/lib/catalog";
+import { useCatalog, useDeliveryConfig, useEnsureProducts, useProductSearch } from "@/lib/catalog";
 import { useCart } from "@/lib/cart";
 import { fetchAddresses, type Address } from "@/lib/account";
 import { supabase } from "@/integrations/supabase/client";
@@ -775,9 +775,11 @@ function EditSubscription({
       : items.some((i) => i.quantity < 1 || i.quantity > RECURRENCE.maxQuantity)
         ? `Quantidade entre 1 e ${RECURRENCE.maxQuantity} por item.`
         : null;
-  const addable = useMemo(
-    () => products.filter((p) => !items.some((i) => i.productId === p.id)),
-    [products, items],
+  useEnsureProducts(items.map((i) => i.productId));
+  const [addSearch, setAddSearch] = useState("");
+  const searched = useProductSearch(addSearch, 20);
+  const addable = (addSearch.trim().length >= 2 ? searched : products).filter(
+    (p) => !items.some((i) => i.productId === p.id),
   );
 
   const save = useMutation({
@@ -882,7 +884,18 @@ function EditSubscription({
           })}
         </ul>
         {itemsError && <p className="mt-1 text-xs text-destructive">{itemsError}</p>}
-        <div className="mt-2 flex gap-2">
+        <div className="mt-2 flex flex-wrap gap-2">
+          <label className="sr-only" htmlFor="busca-recorrencia">
+            Buscar produto para adicionar
+          </label>
+          <input
+            id="busca-recorrencia"
+            type="search"
+            value={addSearch}
+            onChange={(e) => setAddSearch(e.target.value)}
+            placeholder="Buscar produto…"
+            className="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs"
+          />
           <select
             aria-label="Adicionar produto à recorrência"
             value={addId}

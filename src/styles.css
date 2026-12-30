@@ -118,9 +118,12 @@
   --card-foreground: oklch(0.96 0.003 285);
   --popover: oklch(0.19 0.006 285);
   --popover-foreground: oklch(0.96 0.003 285);
-  --primary: oklch(0.59 0.225 27.5);
-  --primary-foreground: oklch(1 0 0);
-  --primary-dark: oklch(0.5 0.2 27.5);
+  /* Fase 37 WCAG AA: vermelho claro no escuro (#ff5252 sobre #171717 =
+     5,62:1; texto #171717 sobre ele = 5,62:1). O #e00202 da marca sobre
+     fundo escuro dá 3,57:1 e reprova texto normal. */
+  --primary: #ff5252;
+  --primary-foreground: #171717;
+  --primary-dark: #ff7a7a;
   --ink: oklch(0.11 0.004 285);
   --ink-foreground: oklch(0.97 0 0);
   --secondary: oklch(0.11 0.004 285);
@@ -143,8 +146,8 @@
   --chart-5: oklch(0.645 0.246 16.439);
   --sidebar: oklch(0.19 0.006 285);
   --sidebar-foreground: oklch(0.96 0.003 285);
-  --sidebar-primary: oklch(0.59 0.225 27.5);
-  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-primary: #ff5252;
+  --sidebar-primary-foreground: #171717;
   --sidebar-accent: oklch(0.24 0.006 285);
   --sidebar-accent-foreground: oklch(0.96 0.003 285);
   --sidebar-border: oklch(1 0 0 / 12%);
@@ -303,5 +306,33 @@
     background-color: color-mix(in oklch, var(--color-primary) 6%, var(--color-card));
     padding: 0.5rem 0.75rem;
     font-size: 0.8125rem;
+  }
+}
+
+/* Fase 37 — WCAG 2.2 AA: movimento reduzido, foco visível reforçado e
+   zoom 200%/telas pequenas sem rolagem horizontal do corpo. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+html {
+  scroll-behavior: smooth;
+}
+body {
+  overflow-x: clip;
+}
+:focus-visible {
+  outline: 3px solid var(--color-ring);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 3px solid Highlight;
   }
 }

@@ -2,22 +2,19 @@ import { createFileRoute } from "@tanstack/react-router";
 import { STORE_DESCRIPTION, STORE_NAME, STORE_TAGLINE } from "@/config/store";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { breadcrumbJsonLd, jsonLdScript, seoHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/sobre")({
   head: () => ({
-    meta: [
-      { title: `Sobre nós | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: STORE_DESCRIPTION,
-      },
-      { property: "og:title", content: `Sobre nós | ${STORE_NAME}` },
-      { property: "og:description", content: `A história e os serviços: ${STORE_NAME}.` },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:url", content: "/sobre" },
+    ...seoHead({
+      title: `Sobre nós | ${STORE_NAME}`,
+      description: STORE_DESCRIPTION,
+      path: "/sobre",
+    }),
+    scripts: [
+      jsonLdScript(breadcrumbJsonLd([{ name: "Início", path: "/" }, { name: "Sobre nós" }])),
     ],
-    links: [{ rel: "canonical", href: "/sobre" }],
   }),
   component: SobrePage,
 });
@@ -26,7 +23,8 @@ function SobrePage() {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <main className="mx-auto max-w-3xl space-y-10 px-4 py-12">
+      <Breadcrumbs crumbs={[{ name: "Início", path: "/" }, { name: "Sobre nós" }]} />
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-3xl space-y-10 px-4 py-12">
         <section>
           <h1 className="text-3xl font-extrabold text-foreground">Sobre {STORE_NAME}</h1>
           <p className="mt-4 text-muted-foreground">

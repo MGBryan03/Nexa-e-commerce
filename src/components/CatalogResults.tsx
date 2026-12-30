@@ -5,7 +5,9 @@ import { SlidersHorizontal, X } from "lucide-react";
 import { ProductCard } from "@/components/ProductCard";
 import { ProductGridSkeleton } from "@/components/Skeletons";
 import { dietFilters } from "@/data/products";
-import { useCatalog } from "@/lib/catalog";
+import { registerProducts, useCatalog } from "@/lib/catalog";
+import { getCatalogFacets } from "@/lib/catalog.functions";
+import { useQuery } from "@tanstack/react-query";
 import {
   SORTS,
   applyFilters,
@@ -108,8 +110,9 @@ export function CatalogResults({
   });
 
   const firstPage = serverQuery.data?.pages[0];
-  // Erro do servidor ou resposta marcada como fallback: filtra localmente, como antes.
-  const useLocal = serverQuery.isError || firstPage?.source === "fallback";
+  // Fase 37: página "fallback" também é página real paginada do servidor
+  // (PostgREST); só erro de rede cai para o cache local já hidratado.
+  const useLocal = serverQuery.isError;
   const localList = useMemo(
     () => (useLocal ? applyFilters(products, filters, categories) : []),
     [useLocal, products, filters, categories],
@@ -128,12 +131,21 @@ export function CatalogResults({
   const loading = !useLocal && serverQuery.isPending;
   const hasMore = useLocal ? shown < localList.length : !!serverQuery.hasNextPage;
 
-  const brands = useMemo(() => sortedUnique(products.map((p) => p.brand)), [products]);
-  const subcats = useMemo(
-    () => sortedUnique(products.map((p) => p.subcategory ?? p.details?.subcategory)),
-    [products],
-  );
-  const units = useMemo(() => sortedUnique(products.map((p) => p.unit)), [products]);
+  // Facetas vêm do servidor (Fase 37), sem carregar o catálogo inteiro;
+  // enquanto carregam, usa o que já está no cache local.
+  const facetsFn = useServerFn(getCatalogFacets);
+  const facets = useQuery({
+    queryKey: ["catalog-facets"],
+    queryFn: () => facetsFn(),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const brands = facets.data?.brands ?? sortedUnique(products.map((p) => p.brand));
+  const subcats =
+    facets.data?.subcats ??
+    sortedUnique(products.map((p) => p.subcategory ?? p.details?.subcategory));
+  const units = facets.data?.units ?? sortedUnique(products.map((p) => p.unit));
+  useEffect(() => registerProducts(serverProducts), [serverProducts]);
   const terms = useMemo(
     () => suggestTerms(products, categories, filters.q, 6),
     [products, categories, filters.q],

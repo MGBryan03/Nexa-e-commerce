@@ -4,7 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Check, Clock, Loader2, Plus, Search, TrendingUp, X } from "lucide-react";
 import { formatBRL, isAvailable, type Product } from "@/data/products";
 import { useCart } from "@/lib/cart";
-import { useCatalog } from "@/lib/catalog";
+import { registerProducts, useCatalog } from "@/lib/catalog";
 import {
   searchProducts as searchCatalog,
   suggestTerms,
@@ -134,6 +134,7 @@ export function SearchBox({
         .then((page) => {
           if (seqRef.current !== seq) return;
           // source "fallback" também traz página real do servidor; só erro cai p/ local.
+          registerProducts(page.products);
           setResults(page.products.slice(0, MAX_RESULTS));
         })
         .catch(() => {
@@ -239,6 +240,8 @@ export function SearchBox({
         }}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
+        aria-label={placeholder}
+        type="search"
         role="combobox"
         aria-expanded={show}
         aria-controls={listId}

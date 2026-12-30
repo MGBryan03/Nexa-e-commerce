@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { STORE_NAME } from "@/config/store";
+import { seoHead } from "@/lib/seo";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -8,24 +9,12 @@ import { Footer } from "@/components/Footer";
 import { authErrorMessage } from "@/lib/account";
 
 export const Route = createFileRoute("/reset-password")({
-  head: () => ({
-    meta: [
-      { name: "robots", content: "noindex, nofollow" },
-      { title: `Criar nova senha | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Defina uma nova senha para sua conta da loja ${STORE_NAME}.`,
-      },
-      { property: "og:title", content: `Criar nova senha | ${STORE_NAME}` },
-      {
-        property: "og:description",
-        content: `Defina uma nova senha para sua conta da loja ${STORE_NAME}.`,
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-      { name: "robots", content: "noindex" },
-    ],
-  }),
+  head: () =>
+    seoHead({
+      title: `Criar nova senha | ${STORE_NAME}`,
+      description: `Defina uma nova senha para sua conta da loja ${STORE_NAME}.`,
+      noindex: true,
+    }),
   component: ResetPasswordPage,
 });
 
@@ -65,7 +54,7 @@ function ResetPasswordPage() {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <main className="mx-auto max-w-md px-4 py-14">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-md px-4 py-14">
         <div className="rounded-2xl border border-border bg-card p-7 shadow-[var(--shadow-card)]">
           <h1 className="text-xl font-bold text-foreground">Criar nova senha</h1>
           {!ready ? (

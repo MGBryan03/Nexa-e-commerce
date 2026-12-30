@@ -24,3 +24,6 @@ const map: Record<string, string[]> = {
 export function getComplements(id: string, find: (id: string) => Product | undefined): Product[] {
   return (map[id] ?? []).map(find).filter((p): p is Product => Boolean(p));
 }
+
+/** IDs dos complementos (Fase 37: hidratar por IDs sem catálogo inteiro). */
+export const complementIds = (id: string): string[] => map[id] ?? [];

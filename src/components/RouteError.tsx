@@ -22,7 +22,7 @@ export function routeError(area: string, label: string) {
         <SectionBoundary area={`${area}_header`} label="o menu" compact>
           <Header />
         </SectionBoundary>
-        <main className="mx-auto max-w-xl px-4 py-16">
+        <main id="conteudo" tabIndex={-1} className="mx-auto max-w-xl px-4 py-16">
           <div role="alert" className="rounded-xl border border-border bg-card p-6 text-center">
             <AlertTriangle className="mx-auto size-7 text-primary" aria-hidden />
             <h1 className="mt-2 text-lg font-bold text-foreground">

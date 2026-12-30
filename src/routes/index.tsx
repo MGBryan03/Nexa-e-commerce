@@ -22,30 +22,19 @@ import { recordSearchTerm } from "@/lib/search.functions";
 import hero from "@/assets/hero-mercado.jpg";
 import { routeError } from "@/components/RouteError";
 import { SectionBoundary } from "@/components/SectionBoundary";
+import { seoHead } from "@/lib/seo";
 
 export const Route = createFileRoute("/")({
   // Busca/filtros vivem na URL (compartilhável, voltar/avançar funciona).
   // parseCatalogSearch valida; filtersToSearch re-serializa só o não-padrão,
   // para a URL não ganhar cats=[]&offers=false etc. a cada navegação.
   validateSearch: (search: Record<string, unknown>) => filtersToSearch(parseCatalogSearch(search)),
-  head: () => ({
-    meta: [
-      { title: `${STORE_NAME} | Compre online com entrega rápida` },
-      {
-        name: "description",
-        content: `Compre online na loja ${STORE_NAME}: hortifruti, açougue, padaria, bebidas e mercearia com ofertas especiais e entrega rápida.`,
-      },
-      { property: "og:title", content: `${STORE_NAME} | Compre online com entrega rápida` },
-      {
-        property: "og:description",
-        content: `Encontre tudo o que você precisa na loja ${STORE_NAME}. Suas compras de forma rápida e prática.`,
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:url", content: "/" },
-    ],
-    links: [{ rel: "canonical", href: "/" }],
-  }),
+  head: () =>
+    seoHead({
+      title: `${STORE_NAME} | Compre online com entrega rápida`,
+      description: `Compre online na loja ${STORE_NAME}: hortifruti, açougue, padaria, bebidas e mercearia com ofertas especiais e entrega rápida.`,
+      path: "/",
+    }),
   component: Index,
   errorComponent: routeError("catalogo", "o catálogo"),
 });
@@ -62,7 +51,7 @@ const hasUrlFilters = (f: CatalogFilters) =>
   hasActiveFilters(f) || Object.keys(filtersToSearch(f)).length > 0;
 
 function Index() {
-  const { products, categories, ready } = useCatalog();
+  const { products, categories, categoryCounts, ready } = useCatalog();
   const urlSearch = Route.useSearch();
   const navigate = Route.useNavigate();
   const recordTerm = useServerFn(recordSearchTerm);
@@ -168,7 +157,7 @@ function Index() {
         </div>
       </div>
 
-      <main>
+      <main id="conteudo" tabIndex={-1}>
         {showResults ? (
           <CatalogResults
             filters={filters}
@@ -186,6 +175,7 @@ function Index() {
                 alt={`Cliente fazendo compras na loja ${STORE_NAME}`}
                 width={1600}
                 height={912}
+                fetchPriority="high"
                 className="absolute inset-0 size-full object-cover opacity-60"
               />
               <div className="relative mx-auto max-w-7xl px-4 py-10 sm:py-24">
@@ -250,17 +240,22 @@ function Index() {
               ) : (
                 <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-10">
                   {categories.map((c) => (
-                    <button
-                      type="button"
+                    <Link
                       key={c.slug}
-                      onClick={() => setFilters({ ...EMPTY_FILTERS, cats: [c.slug] })}
-                      className="flex flex-col items-center gap-2 rounded-xl border border-border bg-card p-4 text-center transition-colors hover:border-primary hover:bg-accent"
+                      to="/categoria/$slug"
+                      params={{ slug: c.slug }}
+                      className="flex min-h-11 flex-col items-center gap-2 rounded-xl border border-border bg-card p-4 text-center transition-colors hover:border-primary hover:bg-accent"
                     >
                       <span className="text-3xl" aria-hidden>
                         {c.emoji}
                       </span>
                       <span className="text-xs font-medium text-foreground">{c.name}</span>
-                    </button>
+                      {categoryCounts?.[c.slug] != null && (
+                        <span className="text-[11px] text-muted-foreground">
+                          {categoryCounts[c.slug]} itens
+                        </span>
+                      )}
+                    </Link>
                   ))}
                 </div>
               )}
@@ -302,7 +297,15 @@ function Index() {
 
             <section id="ofertas" className="scroll-mt-40 bg-accent/60 py-10">
               <div className="mx-auto max-w-7xl px-4">
-                <h2 className="text-xl font-bold text-primary">Ofertas do dia</h2>
+                <div className="flex items-end justify-between gap-2">
+                  <h2 className="text-xl font-bold text-primary">Ofertas do dia</h2>
+                  <Link
+                    to="/ofertas"
+                    className="text-sm font-semibold text-primary hover:underline"
+                  >
+                    Ver todas as ofertas
+                  </Link>
+                </div>
                 <p className="text-sm text-muted-foreground">
                   Preços especiais da loja {STORE_NAME}
                 </p>
@@ -342,9 +345,9 @@ function Index() {
 }
 
 function CategorySection({ slug, name, emoji }: { slug: string; name: string; emoji: string }) {
-  const [all, setAll] = useState(false);
-  const { products } = useCatalog();
-  const list = products.filter((p) => p.category === slug);
+  const { highlights, categoryCounts } = useCatalog();
+  const list = highlights.filter((p) => p.category === slug);
+  const total = categoryCounts?.[slug];
   if (list.length === 0) return null;
   return (
     <section id={slug} className="mx-auto max-w-7xl scroll-mt-40 px-4 py-8">
@@ -354,19 +357,20 @@ function CategorySection({ slug, name, emoji }: { slug: string; name: string; em
             {emoji}
           </span>
           {name}
-          <span className="ml-2 text-sm font-normal text-muted-foreground">({list.length})</span>
+          {total != null && (
+            <span className="ml-2 text-sm font-normal text-muted-foreground">({total})</span>
+          )}
         </h2>
-        {list.length > 10 && (
-          <button
-            onClick={() => setAll((v) => !v)}
-            className="text-sm font-semibold text-primary hover:underline"
-          >
-            {all ? "Ver menos" : `Ver todos (${list.length})`}
-          </button>
-        )}
+        <Link
+          to="/categoria/$slug"
+          params={{ slug }}
+          className="text-sm font-semibold text-primary hover:underline"
+        >
+          Ver todos{total != null ? ` (${total})` : ""}
+        </Link>
       </div>
       <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        {(all ? list : list.slice(0, 10)).map((p) => (
+        {list.slice(0, 10).map((p) => (
           <ProductCard key={p.id} product={p} />
         ))}
       </div>

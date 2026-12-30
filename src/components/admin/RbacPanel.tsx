@@ -214,9 +214,11 @@ function RoleMatrix({ roles }: { roles: RbacRole[] }) {
       <table className="w-full min-w-[720px] text-sm">
         <thead>
           <tr className="border-b border-border">
-            <th className={th}>Recurso</th>
+            <th scope="col" className={th}>
+              Recurso
+            </th>
             {roles.map((role) => (
-              <th key={role.slug} className={th}>
+              <th scope="col" key={role.slug} className={th}>
                 {role.name}
                 {!role.isSystem && (
                   <span className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -528,10 +530,18 @@ export function RbacPanel() {
             <table className="w-full min-w-[680px] text-sm">
               <thead>
                 <tr className="border-b border-border">
-                  <th className={th}>Pessoa</th>
-                  <th className={th}>Cargo</th>
-                  <th className={th}>Status</th>
-                  <th className={th}>Ações</th>
+                  <th scope="col" className={th}>
+                    Pessoa
+                  </th>
+                  <th scope="col" className={th}>
+                    Cargo
+                  </th>
+                  <th scope="col" className={th}>
+                    Status
+                  </th>
+                  <th scope="col" className={th}>
+                    Ações
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -682,10 +692,18 @@ export function RbacPanel() {
             <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="border-b border-border">
-                  <th className={th}>E-mail</th>
-                  <th className={th}>Cargo</th>
-                  <th className={th}>Status</th>
-                  <th className={th}>Expira</th>
+                  <th scope="col" className={th}>
+                    E-mail
+                  </th>
+                  <th scope="col" className={th}>
+                    Cargo
+                  </th>
+                  <th scope="col" className={th}>
+                    Status
+                  </th>
+                  <th scope="col" className={th}>
+                    Expira
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -864,10 +882,18 @@ export function AuditPanel() {
             <table className="w-full min-w-[640px] text-sm">
               <thead>
                 <tr className="border-b border-border">
-                  <th className={th}>Quando</th>
-                  <th className={th}>Ação</th>
-                  <th className={th}>Detalhes</th>
-                  <th className={th}>Autor</th>
+                  <th scope="col" className={th}>
+                    Quando
+                  </th>
+                  <th scope="col" className={th}>
+                    Ação
+                  </th>
+                  <th scope="col" className={th}>
+                    Detalhes
+                  </th>
+                  <th scope="col" className={th}>
+                    Autor
+                  </th>
                 </tr>
               </thead>
               <tbody>

@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { BellRing, Heart, Search, ShoppingCart, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { STORE_NAME } from "@/config/store";
+import { seoHead } from "@/lib/seo";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { ProductImage } from "@/components/ProductImage";
@@ -11,24 +12,17 @@ import { AddToListButton, runListAction } from "@/components/lists-ui";
 import { Switch } from "@/components/ui/switch";
 import { formatBRL, isAvailable, type Product } from "@/data/products";
 import { useCart } from "@/lib/cart";
-import { useCatalog } from "@/lib/catalog";
+import { useCatalog, useEnsureProducts } from "@/lib/catalog";
 import { useFavoritesLists } from "@/lib/lists";
 import { getSaleMode, getVariants } from "@/lib/product-sale";
 
 export const Route = createFileRoute("/favoritos")({
-  head: () => ({
-    meta: [
-      { name: "robots", content: "noindex, nofollow" },
-      { title: `Favoritos | ${STORE_NAME}` },
-      {
-        name: "description",
-        content: `Seus produtos favoritos na loja ${STORE_NAME}, com preço e disponibilidade atuais.`,
-      },
-      { property: "og:title", content: `Favoritos | ${STORE_NAME}` },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
+  head: () =>
+    seoHead({
+      title: `Favoritos | ${STORE_NAME}`,
+      description: `Seus produtos favoritos na loja ${STORE_NAME}, com preço e disponibilidade atuais.`,
+      noindex: true,
+    }),
   component: FavoritosPage,
   errorComponent: routeError("favoritos", "os favoritos"),
 });
@@ -43,6 +37,7 @@ function FavoritosPage() {
   const [availability, setAvailability] = useState<Availability>("all");
   const [category, setCategory] = useState("all");
 
+  useEnsureProducts((api.favorites ?? []).map((f) => f.productId));
   const rows = useMemo(
     () =>
       (api.favorites ?? []).map((fav) => {
@@ -102,7 +97,7 @@ function FavoritosPage() {
   return (
     <>
       <Header />
-      <main className="mx-auto max-w-7xl px-4 py-6">
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-6">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-foreground">
           <Heart className="size-6 text-primary" aria-hidden /> Meus favoritos
         </h1>
@@ -135,6 +130,7 @@ function FavoritosPage() {
               aria-hidden
             />
             <input
+              type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Buscar nos favoritos…"

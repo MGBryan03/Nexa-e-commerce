@@ -19,8 +19,10 @@ import { Route as FavoritosRouteImport } from './routes/favoritos'
 import { Route as ListasRouteImport } from './routes/listas'
 import { Route as MeusPedidosRouteImport } from './routes/meus-pedidos'
 import { Route as MinhaDespensaRouteImport } from './routes/minha-despensa'
+import { Route as OfertasRouteImport } from './routes/ofertas'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SobreRouteImport } from './routes/sobre'
+import { Route as CategoriaSlugRouteImport } from './routes/categoria.$slug'
 import { Route as ListaTokenRouteImport } from './routes/lista.$token'
 import { Route as ProdutoSlugRouteImport } from './routes/produto.$slug'
 import { Route as ReceitasIndexRouteImport } from './routes/receitas.index'
@@ -76,6 +78,11 @@ const MinhaDespensaRoute = MinhaDespensaRouteImport.update({
   path: '/minha-despensa',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OfertasRoute = OfertasRouteImport.update({
+  id: '/ofertas',
+  path: '/ofertas',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
@@ -84,6 +91,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const SobreRoute = SobreRouteImport.update({
   id: '/sobre',
   path: '/sobre',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CategoriaSlugRoute = CategoriaSlugRouteImport.update({
+  id: '/categoria/$slug',
+  path: '/categoria/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ListaTokenRoute = ListaTokenRouteImport.update({
@@ -118,8 +130,10 @@ export interface FileRoutesByFullPath {
   '/listas': typeof ListasRoute
   '/meus-pedidos': typeof MeusPedidosRoute
   '/minha-despensa': typeof MinhaDespensaRoute
+  '/ofertas': typeof OfertasRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sobre': typeof SobreRoute
+  '/categoria/$slug': typeof CategoriaSlugRoute
   '/lista/$token': typeof ListaTokenRoute
   '/produto/$slug': typeof ProdutoSlugRoute
   '/receitas/$slug': typeof ReceitasSlugRoute
@@ -136,8 +150,10 @@ export interface FileRoutesByTo {
   '/listas': typeof ListasRoute
   '/meus-pedidos': typeof MeusPedidosRoute
   '/minha-despensa': typeof MinhaDespensaRoute
+  '/ofertas': typeof OfertasRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sobre': typeof SobreRoute
+  '/categoria/$slug': typeof CategoriaSlugRoute
   '/lista/$token': typeof ListaTokenRoute
   '/produto/$slug': typeof ProdutoSlugRoute
   '/receitas/$slug': typeof ReceitasSlugRoute
@@ -155,8 +171,10 @@ export interface FileRoutesById {
   '/listas': typeof ListasRoute
   '/meus-pedidos': typeof MeusPedidosRoute
   '/minha-despensa': typeof MinhaDespensaRoute
+  '/ofertas': typeof OfertasRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sobre': typeof SobreRoute
+  '/categoria/$slug': typeof CategoriaSlugRoute
   '/lista/$token': typeof ListaTokenRoute
   '/produto/$slug': typeof ProdutoSlugRoute
   '/receitas/$slug': typeof ReceitasSlugRoute
@@ -175,8 +193,10 @@ export interface FileRouteTypes {
     | '/listas'
     | '/meus-pedidos'
     | '/minha-despensa'
+    | '/ofertas'
     | '/reset-password'
     | '/sobre'
+    | '/categoria/$slug'
     | '/lista/$token'
     | '/produto/$slug'
     | '/receitas/$slug'
@@ -193,8 +213,10 @@ export interface FileRouteTypes {
     | '/listas'
     | '/meus-pedidos'
     | '/minha-despensa'
+    | '/ofertas'
     | '/reset-password'
     | '/sobre'
+    | '/categoria/$slug'
     | '/lista/$token'
     | '/produto/$slug'
     | '/receitas/$slug'
@@ -211,8 +233,10 @@ export interface FileRouteTypes {
     | '/listas'
     | '/meus-pedidos'
     | '/minha-despensa'
+    | '/ofertas'
     | '/reset-password'
     | '/sobre'
+    | '/categoria/$slug'
     | '/lista/$token'
     | '/produto/$slug'
     | '/receitas/$slug'
@@ -230,8 +254,10 @@ export interface RootRouteChildren {
   ListasRoute: typeof ListasRoute
   MeusPedidosRoute: typeof MeusPedidosRoute
   MinhaDespensaRoute: typeof MinhaDespensaRoute
+  OfertasRoute: typeof OfertasRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SobreRoute: typeof SobreRoute
+  CategoriaSlugRoute: typeof CategoriaSlugRoute
   ListaTokenRoute: typeof ListaTokenRoute
   ProdutoSlugRoute: typeof ProdutoSlugRoute
   ReceitasSlugRoute: typeof ReceitasSlugRoute
@@ -310,6 +336,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MinhaDespensaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ofertas': {
+      id: '/ofertas'
+      path: '/ofertas'
+      fullPath: '/ofertas'
+      preLoaderRoute: typeof OfertasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/reset-password': {
       id: '/reset-password'
       path: '/reset-password'
@@ -322,6 +355,13 @@ declare module '@tanstack/react-router' {
       path: '/sobre'
       fullPath: '/sobre'
       preLoaderRoute: typeof SobreRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/categoria/$slug': {
+      id: '/categoria/$slug'
+      path: '/categoria/$slug'
+      fullPath: '/categoria/$slug'
+      preLoaderRoute: typeof CategoriaSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/lista/$token': {
@@ -366,8 +406,10 @@ const rootRouteChildren: RootRouteChildren = {
   ListasRoute: ListasRoute,
   MeusPedidosRoute: MeusPedidosRoute,
   MinhaDespensaRoute: MinhaDespensaRoute,
+  OfertasRoute: OfertasRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SobreRoute: SobreRoute,
+  CategoriaSlugRoute: CategoriaSlugRoute,
   ListaTokenRoute: ListaTokenRoute,
   ProdutoSlugRoute: ProdutoSlugRoute,
   ReceitasSlugRoute: ReceitasSlugRoute,

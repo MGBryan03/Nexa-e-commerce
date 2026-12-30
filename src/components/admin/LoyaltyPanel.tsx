@@ -1323,11 +1323,21 @@ function RecurrencesSection({ onNotice }: { onNotice: (m: string) => void }) {
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-border text-muted-foreground">
-                  <th className="py-2 pr-3 font-medium">Produto</th>
-                  <th className="py-2 pr-3 font-medium">Qtd.</th>
-                  <th className="py-2 pr-3 font-medium">Frequência</th>
-                  <th className="py-2 pr-3 font-medium">Próxima data</th>
-                  <th className="py-2 font-medium">Status</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    Produto
+                  </th>
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    Qtd.
+                  </th>
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    Frequência
+                  </th>
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    Próxima data
+                  </th>
+                  <th scope="col" className="py-2 font-medium">
+                    Status
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -1363,10 +1373,18 @@ function RecurrencesSection({ onNotice }: { onNotice: (m: string) => void }) {
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-border text-muted-foreground">
-                  <th className="py-2 pr-3 font-medium">Data prevista</th>
-                  <th className="py-2 pr-3 font-medium">Status</th>
-                  <th className="py-2 pr-3 font-medium">Pedido</th>
-                  <th className="py-2 font-medium">Gerada em</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    Data prevista
+                  </th>
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    Status
+                  </th>
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    Pedido
+                  </th>
+                  <th scope="col" className="py-2 font-medium">
+                    Gerada em
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -1433,11 +1451,21 @@ function RedemptionsSection() {
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-border text-muted-foreground">
-                <th className="py-2 pr-3 font-medium">Pedido</th>
-                <th className="py-2 pr-3 font-medium">Pontos</th>
-                <th className="py-2 pr-3 font-medium">Desconto</th>
-                <th className="py-2 pr-3 font-medium">Status</th>
-                <th className="py-2 font-medium">Data</th>
+                <th scope="col" className="py-2 pr-3 font-medium">
+                  Pedido
+                </th>
+                <th scope="col" className="py-2 pr-3 font-medium">
+                  Pontos
+                </th>
+                <th scope="col" className="py-2 pr-3 font-medium">
+                  Desconto
+                </th>
+                <th scope="col" className="py-2 pr-3 font-medium">
+                  Status
+                </th>
+                <th scope="col" className="py-2 font-medium">
+                  Data
+                </th>
               </tr>
             </thead>
             <tbody>

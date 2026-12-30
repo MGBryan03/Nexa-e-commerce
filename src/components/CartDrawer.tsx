@@ -10,9 +10,9 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { formatBRL, type Product } from "@/data/products";
-import { getComplements } from "@/data/complements";
+import { complementIds, getComplements } from "@/data/complements";
 import { useCart } from "@/lib/cart";
-import { useCatalog } from "@/lib/catalog";
+import { useCatalog, useEnsureProducts } from "@/lib/catalog";
 import { calcDelivery } from "@/lib/shipping";
 import { useDeliveryConfig } from "@/lib/catalog";
 import { ProductImage } from "./ProductImage";
@@ -32,6 +32,7 @@ export function CartDrawer() {
   const offersSavings = legacySavings(items);
   const delivery = calcDelivery(subtotal, useDeliveryConfig());
   const { byId } = useCatalog();
+  useEnsureProducts(items.flatMap((i) => complementIds(i.product.id)));
 
   const suggestions = useMemo(() => {
     const inCart = new Set(items.map((i) => i.product.id));

@@ -118,6 +118,7 @@ export function mapCatalogProduct(r: CatalogProductRow, variants: ProductVariant
     ...(r.organic ? { organic: true } : {}),
     ...(r.high_protein ? { highProtein: true } : {}),
     stock: r.stock,
+    ...(r.updated_at ? { updatedAt: r.updated_at } : {}),
     // Fase 17 — nomes canônicos do backend + equivalentes que a UI consome.
     ...(r.store_id ? { storeId: r.store_id } : {}),
     ...(r.category_name ? { categoryName: r.category_name } : {}),

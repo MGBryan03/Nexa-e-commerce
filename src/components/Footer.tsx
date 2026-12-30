@@ -15,7 +15,7 @@ export function Footer() {
         </div>
 
         <div className="space-y-3 text-sm">
-          <h3 className="text-base font-semibold">Atendimento</h3>
+          <h2 className="text-base font-semibold">Atendimento</h2>
           <p className="flex items-center gap-2 text-ink-foreground/75">
             <MessageCircle className="size-4 text-primary" /> WhatsApp: {formatWhatsappDisplay()}
           </p>
@@ -42,7 +42,7 @@ export function Footer() {
         </div>
 
         <div className="space-y-3 text-sm">
-          <h3 className="text-base font-semibold">Institucional</h3>
+          <h2 className="text-base font-semibold">Institucional</h2>
           <ul className="space-y-2 text-ink-foreground/75">
             <li>
               <Link to="/sobre" className="hover:text-primary">
@@ -64,11 +64,21 @@ export function Footer() {
                 Minha conta
               </Link>
             </li>
+            <li>
+              <Link to="/ofertas" className="hover:text-primary">
+                Ofertas
+              </Link>
+            </li>
+            <li>
+              <Link to="/receitas" className="hover:text-primary">
+                Receitas
+              </Link>
+            </li>
           </ul>
         </div>
 
         <div className="space-y-3 text-sm">
-          <h3 className="text-base font-semibold">Ajuda</h3>
+          <h2 className="text-base font-semibold">Ajuda</h2>
           <ul className="space-y-2 text-ink-foreground/75">
             <li>
               <Link to="/sobre" hash="privacidade" className="hover:text-primary">
@@ -90,7 +100,7 @@ export function Footer() {
       </div>
 
       <div className="border-t border-ink-foreground/10">
-        <p className="mx-auto max-w-7xl px-4 py-5 text-center text-xs text-ink-foreground/60">
+        <p className="mx-auto max-w-7xl px-4 py-5 text-center text-xs text-ink-foreground/75">
           © {STORE_NAME} — Todos os direitos reservados.
         </p>
       </div>

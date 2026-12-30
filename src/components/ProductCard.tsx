@@ -3,13 +3,13 @@ import { PantryButton } from "./PantryButton";
 import { AddToListButton, FavoriteButton } from "./lists-ui";
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, Minus, Plus } from "lucide-react";
-import { getComplements } from "@/data/complements";
+import { complementIds, getComplements } from "@/data/complements";
 import { Complements } from "./Complements";
 import { ProductImage } from "./ProductImage";
 import { RecurrenceButton } from "./RecurrenceDialog";
 import { dietFilters, formatBRL, isAvailable, type Product } from "@/data/products";
 import { useCart } from "@/lib/cart";
-import { useCatalog } from "@/lib/catalog";
+import { useCatalog, useEnsureProducts } from "@/lib/catalog";
 import {
   describePromotion,
   promotionAppliesTo,
@@ -48,6 +48,7 @@ export function ProductCard({ product }: { product: Product }) {
     return () => window.clearTimeout(t);
   }, [added]);
   const { byId } = useCatalog();
+  useEnsureProducts(complementIds(product.id));
   const complements = getComplements(product.id, byId);
   const available = isAvailable(product);
   const { promotions } = useActivePromotions();

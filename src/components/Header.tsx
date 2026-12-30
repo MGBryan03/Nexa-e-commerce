@@ -110,6 +110,7 @@ export function Header({
             <label className="hidden items-center gap-2 rounded-full bg-primary-dark px-3 py-2 text-xs xl:flex">
               <MapPin className="size-4" />
               <input
+                autoComplete="postal-code"
                 value={cep}
                 onChange={(e) => setCep(e.target.value)}
                 placeholder="Informar CEP"
@@ -184,7 +185,10 @@ export function Header({
         </div>
       </div>
 
-      <nav className="hidden bg-ink text-ink-foreground lg:block">
+      <nav
+        aria-label="Departamentos e atalhos"
+        className="hidden bg-ink text-ink-foreground lg:block"
+      >
         <div className="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4">
           <span className="mr-2 flex items-center gap-2 py-2.5 text-sm font-semibold">
             <Menu className="size-4" /> Departamentos
@@ -213,31 +217,49 @@ export function Header({
           >
             Minhas listas
           </Link>
+          <Link
+            to="/ofertas"
+            className="whitespace-nowrap rounded-md px-3 py-2.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+          >
+            Ofertas
+          </Link>
           {categories.map((c) => (
-            <a
+            <Link
               key={c.slug}
-              href={`/#${c.slug}`}
+              to="/categoria/$slug"
+              params={{ slug: c.slug }}
               className="whitespace-nowrap rounded-md px-3 py-2.5 text-sm text-ink-foreground/85 transition-colors hover:bg-primary hover:text-primary-foreground"
             >
               {c.name}
-            </a>
+            </Link>
           ))}
         </div>
       </nav>
 
       {open && (
-        <nav className="border-b border-border bg-card lg:hidden">
+        <nav aria-label="Menu" className="border-b border-border bg-card lg:hidden">
           <div className="grid grid-cols-2 gap-1 p-3">
             {categories.map((c) => (
-              <a
+              <Link
                 key={c.slug}
-                href={`/#${c.slug}`}
+                to="/categoria/$slug"
+                params={{ slug: c.slug }}
                 onClick={() => setOpen(false)}
-                className="rounded-md px-3 py-3 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground"
+                className="flex min-h-11 items-center rounded-md px-3 py-3 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground"
               >
-                {c.emoji} {c.name}
-              </a>
+                <span aria-hidden className="mr-1">
+                  {c.emoji}
+                </span>{" "}
+                {c.name}
+              </Link>
             ))}
+            <Link
+              to="/ofertas"
+              onClick={() => setOpen(false)}
+              className="flex min-h-11 items-center rounded-md px-3 py-3 text-sm font-medium"
+            >
+              Ofertas
+            </Link>
             <Link
               to="/receitas"
               onClick={() => setOpen(false)}

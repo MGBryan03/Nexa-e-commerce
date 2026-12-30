@@ -32,7 +32,9 @@ import {
 import { formatBRL, type Product } from "@/data/products";
 import { findRecipe, recipes } from "@/data/recipes";
 import { useCart } from "@/lib/cart";
-import { useCatalog } from "@/lib/catalog";
+import { useCatalog, useEnsureProducts } from "@/lib/catalog";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { breadcrumbJsonLd, jsonLdScript, recipeJsonLd, seoHead } from "@/lib/seo";
 import { usePantry } from "@/lib/pantry";
 import {
   buildRecipeLines,
@@ -58,58 +60,31 @@ export const Route = createFileRoute("/receitas/$slug")({
       steps: recipe.steps,
     };
   },
-  head: ({ loaderData }) => {
-    const title = loaderData
-      ? `${loaderData.name} | Receitas ${STORE_NAME}`
-      : `Receita | ${STORE_NAME}`;
-    const description = loaderData?.description ?? `Receitas da loja ${STORE_NAME}.`;
-    return {
-      meta: [
-        { title },
-        { name: "description", content: description },
-        { property: "og:title", content: title },
-        { property: "og:description", content: description },
-        { property: "og:type", content: "article" },
-        { name: "twitter:card", content: "summary_large_image" },
-        ...(loaderData ? [{ property: "og:url", content: `/receitas/${loaderData.slug}` }] : []),
-      ],
-      links: loaderData ? [{ rel: "canonical", href: `/receitas/${loaderData.slug}` }] : [],
-      scripts: loaderData
-        ? [
-            {
-              type: "application/ld+json",
-              children: JSON.stringify({
-                "@context": "https://schema.org",
-                "@type": "Recipe",
-                name: loaderData.name,
-                description: loaderData.description,
-                recipeCategory: loaderData.category,
-                totalTime: `PT${loaderData.minutes}M`,
-                recipeYield: `${loaderData.servings} porções`,
-                recipeIngredient: loaderData.ingredients,
-                recipeInstructions: loaderData.steps.map((text) => ({
-                  "@type": "HowToStep",
-                  text,
-                })),
-                author: { "@type": "Organization", name: `${STORE_NAME}` },
-              }),
-            },
-            {
-              type: "application/ld+json",
-              children: JSON.stringify({
-                "@context": "https://schema.org",
-                "@type": "BreadcrumbList",
-                itemListElement: [
-                  { "@type": "ListItem", position: 1, name: "Início", item: "/" },
-                  { "@type": "ListItem", position: 2, name: "Receitas", item: "/receitas" },
-                  { "@type": "ListItem", position: 3, name: loaderData.name },
-                ],
-              }),
-            },
-          ]
-        : [],
-    };
-  },
+  head: ({ loaderData }) =>
+    loaderData
+      ? {
+          ...seoHead({
+            title: `${loaderData.name} | Receitas ${STORE_NAME}`,
+            description: loaderData.description,
+            path: `/receitas/${loaderData.slug}`,
+            type: "article",
+          }),
+          scripts: [
+            jsonLdScript(recipeJsonLd(loaderData)),
+            jsonLdScript(
+              breadcrumbJsonLd([
+                { name: "Início", path: "/" },
+                { name: "Receitas", path: "/receitas" },
+                { name: loaderData.name },
+              ]),
+            ),
+          ],
+        }
+      : seoHead({
+          title: `Receita | ${STORE_NAME}`,
+          description: `Receitas da loja ${STORE_NAME}.`,
+          noindex: true,
+        }),
   component: RecipePage,
   notFoundComponent: () => (
     <Shell>
@@ -126,7 +101,9 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <main className="mx-auto max-w-7xl px-4 py-12 text-center">{children}</main>
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-12 text-center">
+        {children}
+      </main>
       <Footer />
     </div>
   );
@@ -145,6 +122,7 @@ function RecipePage() {
   const recipe = findRecipe(slug)!;
   const { add, setQty, items, setDrawerOpen } = useCart();
   const { byId, ready } = useCatalog();
+  useEnsureProducts([...recipe.ingredients.map((i) => i.productId), ...recipe.related]);
   const pantry = usePantry();
   const [servings, setServings] = useState(recipe.servings);
   // Guardamos só o que o cliente desmarcou: novos itens do catálogo já entram marcados.
@@ -191,7 +169,14 @@ function RecipePage() {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      <main className="mx-auto max-w-7xl px-4 py-8">
+      <Breadcrumbs
+        crumbs={[
+          { name: "Início", path: "/" },
+          { name: "Receitas", path: "/receitas" },
+          { name: recipe.name },
+        ]}
+      />
+      <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-8">
         <Link
           to="/receitas"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-primary"

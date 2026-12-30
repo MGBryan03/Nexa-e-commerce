@@ -52,6 +52,7 @@ vi.mock("@/lib/catalog", () => {
     { id: "p-leite", name: "Leite 1L", brand: "Marca", unit: "un", price: 5, stock: 0 },
   ];
   return {
+    useEnsureProducts: () => undefined,
     useCatalog: () => ({
       products,
       categories: [],

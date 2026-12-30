@@ -37,6 +37,8 @@ export type Product = {
   highProtein?: boolean;
   /** Estoque: null/ausente = não controlado; 0 = esgotado. */
   stock?: number | null;
+  /** Última atualização real no banco (lastmod/SEO); ausente = desconhecida. */
+  updatedAt?: string | undefined;
   /**
    * Fase 17 (catálogo profissional / white-label) — todos opcionais:
    * ausente = venda por unidade, como antes. Leitura tolerante a
