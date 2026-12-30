@@ -518,7 +518,7 @@ describe("Fase 20 — server functions: reserva do dono, tipo real, devolução"
   it("devolução aceita restock=false e passa _restock/_condition à RPC", () => {
     expect(stockFunctions).not.toContain("ainda não é suportada pelo banco");
     const ret = stockFunctions.split("export const authorizeStockReturn")[1] ?? "";
-    expect(ret).toContain("await assertAdmin(db, context.userId);");
+    expect(ret).toContain('await assertPermission(db, context.userId, "stock.approve");');
     expect(ret).toContain("_restock: restock,");
     expect(ret).toContain("_condition: condition,");
   });

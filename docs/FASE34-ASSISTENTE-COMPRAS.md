@@ -129,7 +129,6 @@ Nenhum preço de provedor é presumido no código.
 - Quantidades são sugestões ajustáveis; ingrediente/alergênico só do
   cadastro — confira o rótulo.
 
-
 ## Homologação 29/12/2026
 
 Migration `0025` aplicada em `gslydyfzyzukxkpjzhxx`; smoke real: 210 produtos, `provider_enabled=false`, rate limit 30/h, quota 2 permitiu 2 e bloqueou a 3ª (eventos de smoke removidos).

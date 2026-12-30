@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
@@ -32,9 +33,10 @@ import {
 /**
  * Fase 25 — operação de pedidos (server functions, só admin).
  *
- * Padrão das Fases 23/24: requireSupabaseAuth + has_role(admin) local
- * (assertAdmin não é exportado por admin.functions/payment.functions) e
- * leitura/escrita como o admin sob RLS, sem service role. Tabelas/colunas
+ * requireSupabaseAuth + permissão granular orders.* no servidor
+ * (admin legado/proprietário têm todas) e leitura/escrita sob RLS, sem
+ * service role. RPCs de domínio ainda podem exigir has_role(admin).
+ * Tabelas/colunas
  * da migration da Fase 25 ainda não estão nos tipos gerados: acesso por
  * tipos locais com cast controlado (LooseDb), como payment.functions.
  *
@@ -116,11 +118,6 @@ export function isMissingOpsMigrationError(error: DbError | null | undefined): b
     message.includes("could not find the") ||
     message.includes("schema cache")
   );
-}
-
-async function assertAdmin(db: Db, userId: string) {
-  const { data, error } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (error || !data) throw new Error("Acesso restrito a administradores.");
 }
 
 function dbFail(where: string, error: DbError, userMessage: string): never {
@@ -523,7 +520,7 @@ export const listOpsOrders = createServerFn({ method: "GET" })
   .inputValidator((d: ListOpsOrdersInput) => parseOrThrow(listOpsOrdersSchema, d ?? {}))
   .handler(async ({ data, context }): Promise<OpsOrdersResult> => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "orders.view");
     const probe = await probeOrderColumns(db);
 
     let q = loose(db)
@@ -655,7 +652,7 @@ export const getOpsOrder = createServerFn({ method: "GET" })
   .inputValidator((d: GetOpsOrderInput) => parseOrThrow(getOpsOrderSchema, d))
   .handler(async ({ data, context }): Promise<OpsOrderDetail> => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "orders.view");
     const probe = await probeOrderColumns(db);
 
     const { data: orderRow, error: orderError } = await loose(db)
@@ -922,7 +919,7 @@ export const transitionOpsOrder = createServerFn({ method: "POST" })
   .inputValidator((d: TransitionOpsOrderInput) => parseOrThrow(transitionOpsOrderSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "orders.edit");
     const known = Object.keys(OPS_LABEL as Record<string, string>);
     if (known.length && !known.includes(data.to))
       throw new Error(`Status operacional desconhecido: ${data.to}.`);
@@ -1000,7 +997,7 @@ export const updatePicking = createServerFn({ method: "POST" })
   .inputValidator((d: UpdatePickingInput) => parseOrThrow(updatePickingSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "orders.edit");
     // RPC admin_update_picking(_order_id,_item_id,_expected_version,
     // _picked_qty,_unavailable,_notes,_ean): _picked_qty em unidades ou
     // kg no item de peso (picked_grams/1000). Versão omitida = lê a atual
@@ -1040,7 +1037,7 @@ export const requestSubstitution = createServerFn({ method: "POST" })
   .inputValidator((d: RequestSubstitutionInput) => parseOrThrow(requestSubstitutionSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "orders.edit");
     // RPC admin_request_substitution(_order_id,_item_id,
     // _substitute_product_id,_substitute_variant_id,_substitute_qty,
     // _reason,_idempotency_key,_preference). Qty/variante/preferência
@@ -1071,7 +1068,7 @@ export const decideSubstitution = createServerFn({ method: "POST" })
   .inputValidator((d: DecideSubstitutionInput) => parseOrThrow(decideSubstitutionSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "orders.edit");
     // RPC admin_decide_substitution(_substitution_id,_decision,
     // _decision_source,_approved_action,_financial_approved,_reason).
     // A preferência do cliente manda lá dentro (contact_me exige fonte
@@ -1099,7 +1096,7 @@ export const assignOrder = createServerFn({ method: "POST" })
   .inputValidator((d: AssignOrderInput) => parseOrThrow(assignOrderSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "orders.edit");
     // RPC admin_assign_order(_order_id,_expected_version,_priority,
     // _assigned_to,_clear_assignee): NULL mantém, clear desatribui.
     const expectedVersion = data.expected_version ?? (await currentOpsVersion(db, data.id));
@@ -1124,7 +1121,7 @@ export const saveInternalNote = createServerFn({ method: "POST" })
   .inputValidator((d: SaveInternalNoteInput) => parseOrThrow(saveInternalNoteSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "orders.edit");
     // Mesma tabela/regra de updateAdminOrder: nota vazia apaga.
     const notes = data.notes.trim();
     const result = notes
@@ -1148,7 +1145,7 @@ export const listAssignees = createServerFn({ method: "GET" })
   .inputValidator((d: ListAssigneesInput) => parseOrThrow(listAssigneesSchema, d ?? {}))
   .handler(async ({ context }): Promise<{ items: OpsAssignee[] }> => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "orders.edit");
     const { data: roles, error } = await loose(db)
       .from<Row[]>("user_roles")
       .select("user_id, role")

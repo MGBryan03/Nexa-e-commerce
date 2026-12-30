@@ -7,6 +7,7 @@ import { ProductCard } from "@/components/ProductCard";
 import { registerProducts } from "@/lib/catalog";
 import { SORTS, type SortId } from "@/lib/catalog-search";
 import type { Product } from "@/data/products";
+import { clampPage, totalPages } from "@/lib/pagination";
 
 export type CategoryPageData = {
   slug: string;
@@ -26,7 +27,8 @@ export type CategoryPageData = {
  * ordenação e paginação por links (funciona sem JS e é rastreável).
  */
 export function CategoryPage({ data, basePath }: { data: CategoryPageData; basePath: string }) {
-  const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  const pages = totalPages(data.total, data.pageSize);
+  const page = clampPage(data.page, data.total, data.pageSize);
   useEffect(() => registerProducts(data.products), [data.products]);
   const href = (page: number, sort: SortId = data.sort) => {
     const params = new URLSearchParams();
@@ -58,7 +60,7 @@ export function CategoryPage({ data, basePath }: { data: CategoryPageData; baseP
         <p className="mt-1 text-sm text-muted-foreground" role="status">
           {data.total === 0
             ? "Nenhum produto nesta página no momento."
-            : `${data.total} ${data.total === 1 ? "produto" : "produtos"} — página ${data.page} de ${pages}`}
+            : `${data.total} ${data.total === 1 ? "produto" : "produtos"} — página ${page} de ${pages}`}
         </p>
 
         <form method="get" action={basePath} className="mt-5 flex flex-wrap items-end gap-2">
@@ -102,9 +104,9 @@ export function CategoryPage({ data, basePath }: { data: CategoryPageData; baseP
 
         {pages > 1 && (
           <nav aria-label="Paginação" className="mt-8 flex flex-wrap items-center gap-2">
-            {data.page > 1 && (
+            {page > 1 && (
               <a
-                href={href(data.page - 1)}
+                href={href(page - 1)}
                 rel="prev"
                 className="min-h-11 rounded-md border border-input px-4 py-2 text-sm font-semibold text-foreground hover:bg-accent"
               >
@@ -112,11 +114,11 @@ export function CategoryPage({ data, basePath }: { data: CategoryPageData; baseP
               </a>
             )}
             <span className="text-sm text-muted-foreground">
-              Página {data.page} de {pages}
+              Página {page} de {pages}
             </span>
-            {data.page < pages && (
+            {page < pages && (
               <a
-                href={href(data.page + 1)}
+                href={href(page + 1)}
                 rel="next"
                 className="min-h-11 rounded-md border border-input px-4 py-2 text-sm font-semibold text-foreground hover:bg-accent"
               >

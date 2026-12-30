@@ -4,6 +4,13 @@ import type { Category, Product, StoreBranding } from "@/data/products";
 import type { Catalog } from "@/lib/catalog.functions";
 import { getProductsByIds } from "@/lib/catalog.functions";
 import { DEFAULT_DELIVERY, type DeliveryConfig } from "@/lib/delivery";
+import {
+  CATALOG_CACHE_TTL_MS,
+  isCacheEntryStale,
+  isMissingExpired,
+  mergeCatalogProducts,
+  shouldReplaceCachedProduct,
+} from "@/lib/catalog-cache";
 
 const EMPTY: Catalog = { products: [], categories: [] };
 
@@ -15,9 +22,9 @@ const EMPTY: Catalog = { products: [], categories: [] };
  * (nunca o catálogo inteiro de uma vez) e `byId` lê do mesmo cache —
  * uma fonte só, sem divergência de preço/estoque entre telas.
  */
-const cache = new Map<string, Product>();
-/** IDs já pedidos ao servidor e ausentes (produto saiu do catálogo). */
-const missing = new Set<string>();
+const cache = new Map<string, { product: Product; fetchedAt: number }>();
+/** IDs ausentes e quando foram marcados; expiram para poder revalidar. */
+const missing = new Map<string, number>();
 const inflight = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 let version = 0;
@@ -28,19 +35,23 @@ function emit() {
 }
 
 /** Registra produtos vindos de qualquer página/busca no cache único. */
-export function registerProducts(products: Product[]) {
+export function registerProducts(products: Product[], fetchedAt = Date.now()) {
   let changed = false;
   for (const p of products) {
-    if (cache.get(p.id) !== p) {
-      cache.set(p.id, p);
-      missing.delete(p.id);
-      changed = true;
+    const existing = cache.get(p.id);
+    if (shouldReplaceCachedProduct(existing?.product, p, existing?.fetchedAt ?? 0, fetchedAt)) {
+      if (existing?.product !== p) changed = true;
+      cache.set(p.id, { product: p, fetchedAt });
+    } else if (existing && fetchedAt > existing.fetchedAt) {
+      // Resposta antiga não troca o dado, mas confirma que revalidamos.
+      cache.set(p.id, { product: existing.product, fetchedAt });
     }
+    if (missing.delete(p.id)) changed = true;
   }
   if (changed) emit();
 }
 
-export const isKnownMissing = (id: string) => missing.has(id);
+export const isKnownMissing = (id: string) => missing.has(id) && !isMissingExpired(missing.get(id));
 
 /**
  * Hidrata os IDs que faltam (dedupe de pedidos simultâneos, teto no
@@ -48,7 +59,13 @@ export const isKnownMissing = (id: string) => missing.has(id);
  * "missing" (não apaga carrinho/favorito por falha passageira).
  */
 export function ensureProductsByIds(ids: string[]): Promise<void> {
-  const wanted = [...new Set(ids)].filter((id) => id && !cache.has(id) && !missing.has(id));
+  const now = Date.now();
+  const wanted = [...new Set(ids)].filter((id) => {
+    if (!id) return false;
+    if (missing.has(id) && !isMissingExpired(missing.get(id), now)) return false;
+    const entry = cache.get(id);
+    return !entry || isCacheEntryStale(entry.fetchedAt, now);
+  });
   if (!wanted.length) return Promise.resolve();
   const pending = wanted.filter((id) => !inflight.has(id));
   if (pending.length) {
@@ -60,7 +77,9 @@ export function ensureProductsByIds(ids: string[]): Promise<void> {
         let changed = false;
         for (const id of pending)
           if (!found.has(id)) {
-            missing.add(id);
+            // Ausência confirmada remove o registro velho; expira p/ revalidar.
+            if (cache.delete(id)) changed = true;
+            missing.set(id, Date.now());
             changed = true;
           }
         if (changed) emit();
@@ -79,7 +98,11 @@ export function ensureProductsByIds(ids: string[]): Promise<void> {
 export function useEnsureProducts(ids: (string | undefined | null)[]) {
   const key = [...new Set(ids.filter((i): i is string => !!i))].sort().join(",");
   useEffect(() => {
-    if (key) void ensureProductsByIds(key.split(","));
+    if (!key) return;
+    const ids = key.split(",");
+    void ensureProductsByIds(ids);
+    const timer = window.setTimeout(() => void ensureProductsByIds(ids), CATALOG_CACHE_TTL_MS);
+    return () => window.clearTimeout(timer);
   }, [key]);
 }
 
@@ -111,10 +134,12 @@ export function useCatalog() {
   const failed = !!data?.error;
   return useMemo(() => {
     void cacheVersion;
-    const map = new Map<string, Product>();
-    for (const p of highlights) map.set(p.id, p);
-    for (const [id, p] of cache) if (!map.has(id)) map.set(id, p);
-    const products = [...map.values()];
+    const products = mergeCatalogProducts(
+      highlights,
+      [...cache.values()].map((entry) => entry.product),
+      (id) => cache.get(id)?.fetchedAt ?? Date.now(),
+    );
+    const map = new Map(products.map((p) => [p.id, p]));
     const byId = (id: string): Product | undefined => map.get(id);
     return { products, highlights, categories, categoryCounts, byId, ready, failed };
   }, [highlights, categories, categoryCounts, ready, failed, cacheVersion]);

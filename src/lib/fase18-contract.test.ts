@@ -133,15 +133,16 @@ describe("Fase 18 — bucket e policies de storage", () => {
 });
 
 describe("Fase 18 — server functions e tipos", () => {
-  it("toda função exige autenticação e papel admin, com erro genérico", () => {
+  it("toda função exige autenticação e permissão granular de mídia, com erro genérico", () => {
     const exported = functions.match(/export const \w+ = createServerFn/g) ?? [];
-    const guarded = functions.match(/await assertAdmin\(db, context\.userId\)/g) ?? [];
+    const guarded =
+      functions.match(/await assertPermission\(db, context\.userId, "media\.\w+"\)/g) ?? [];
     expect(exported.length).toBe(9);
     expect(guarded.length).toBe(exported.length);
     expect(functions.match(/\.middleware\(\[requireSupabaseAuth\]\)/g)).toHaveLength(
       exported.length,
     );
-    expect(functions).toContain("Acesso restrito a administradores.");
+    expect(functions).not.toContain("await assertAdmin(");
     for (const name of [
       "listMedia",
       "registerMedia",

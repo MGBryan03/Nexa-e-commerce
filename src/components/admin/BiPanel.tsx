@@ -649,25 +649,37 @@ export function BiPanel() {
     {
       label: "Custo dos produtos vendidos",
       value:
-        summary.costCents === null ? "Incompleto/indisponível" : formatBrlCents(summary.costCents),
+        summary.costCents === null
+          ? report.costsVisible
+            ? "Incompleto/indisponível"
+            : "Sem permissão de custos"
+          : formatBrlCents(summary.costCents),
     },
     {
       label: "Margem bruta (líquida − custo)",
       value:
-        summary.grossProfitCents === null ? "Sem base" : formatBrlCents(summary.grossProfitCents),
+        summary.grossProfitCents === null
+          ? report.costsVisible
+            ? "Sem base"
+            : "Sem permissão de custos"
+          : formatBrlCents(summary.grossProfitCents),
     },
     {
       label: "Margem bruta %",
       value:
         summary.marginPercent === null
-          ? "Sem base"
+          ? report.costsVisible
+            ? "Sem base"
+            : "Sem permissão de custos"
           : formatPercent(summary.marginPercent, "sem base"),
     },
     {
       label: "Cobertura de custo",
       value:
         summary.costCents === null
-          ? "Incompleta — margem não calculada"
+          ? report.costsVisible
+            ? "Incompleta — margem não calculada"
+            : "Sem permissão de custos"
           : "Completa para os itens do recorte",
     },
     { label: "Taxas de pagamento", value: "Indisponível neste relatório" },
@@ -698,7 +710,11 @@ export function BiPanel() {
           {
             label: "Valor em estoque (custo)",
             value:
-              stock.costValueCents === null ? "Indisponível" : formatBrlCents(stock.costValueCents),
+              stock.costValueCents === null
+                ? report.costsVisible
+                  ? "Indisponível"
+                  : "Sem permissão de custos"
+                : formatBrlCents(stock.costValueCents),
           },
           { label: "Produtos parados (sem venda)", value: int(stock.deadStockCount) },
         ]

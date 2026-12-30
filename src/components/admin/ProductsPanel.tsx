@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
+import { clampPage, pageOffset, totalPages } from "@/lib/pagination";
 
 /**
  * Produtos + departamentos/categorias, extraído mecanicamente de
@@ -63,7 +64,10 @@ export function ProductsPanel({
   const router = useRouter();
   const qc = useQueryClient();
   const list = useServerFn(listAdminProducts);
-  const { data, isLoading } = useQuery({ queryKey: ["admin", "products"], queryFn: () => list() });
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["admin", "products"],
+    queryFn: () => list(),
+  });
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<{
     p: ProductInput;
@@ -94,7 +98,22 @@ export function ProductsPanel({
       void router.invalidate();
     },
   });
-  if (isLoading || !data) return <Loading label="Carregando produtos..." />;
+  if (isLoading) return <Loading label="Carregando produtos..." />;
+  if (isError || !data)
+    return (
+      <div
+        role="alert"
+        className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm"
+      >
+        <p className="font-semibold">Não foi possível carregar os produtos.</p>
+        <p className="mt-1 text-muted-foreground">
+          {error instanceof Error ? error.message : "Tente novamente em instantes."}
+        </p>
+        <button type="button" className={`${btn2} mt-3`} onClick={() => void refetch()}>
+          Tentar de novo
+        </button>
+      </div>
+    );
   const term = q.trim().toLowerCase();
   const rows = data.products.filter(
     (p) =>
@@ -105,6 +124,8 @@ export function ProductsPanel({
       (!department || p.category_slug === department) &&
       (!status || p.status === status),
   );
+  const effectivePage = clampPage(page + 1, rows.length, 25) - 1;
+  const pageCount = totalPages(rows.length, 25);
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["admin"] });
     void router.invalidate();
@@ -372,10 +393,7 @@ export function ProductsPanel({
           </thead>
           <tbody>
             {rows
-              .slice(
-                Math.min(page, Math.max(0, Math.ceil(rows.length / 25) - 1)) * 25,
-                (Math.min(page, Math.max(0, Math.ceil(rows.length / 25) - 1)) + 1) * 25,
-              )
+              .slice(pageOffset(effectivePage + 1, 25), pageOffset(effectivePage + 1, 25) + 25)
               .map((p) => (
                 <tr key={p.id} className="border-t border-border">
                   <td className="p-2">
@@ -466,19 +484,18 @@ export function ProductsPanel({
       <div className="flex items-center gap-3 text-sm">
         <button
           className={btn2}
-          disabled={page <= 0}
-          onClick={() => setPage((v) => Math.max(0, v - 1))}
+          disabled={effectivePage <= 0}
+          onClick={() => setPage(Math.max(0, effectivePage - 1))}
         >
           Anterior
         </button>
         <span>
-          Página {Math.min(page + 1, Math.max(1, Math.ceil(rows.length / 25)))} de{" "}
-          {Math.max(1, Math.ceil(rows.length / 25))}
+          Página {effectivePage + 1} de {pageCount}
         </span>
         <button
           className={btn2}
-          disabled={(page + 1) * 25 >= rows.length}
-          onClick={() => setPage((v) => v + 1)}
+          disabled={effectivePage + 1 >= pageCount}
+          onClick={() => setPage(Math.min(pageCount - 1, effectivePage + 1))}
         >
           Próxima
         </button>

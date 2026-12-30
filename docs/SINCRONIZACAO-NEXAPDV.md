@@ -31,19 +31,19 @@
 Cada produto sincronizado tem um vínculo persistido (tabela de vínculos
 do sync, ex.: `sync_links`), um por loja e entidade:
 
-| Campo | Regra |
-| --- | --- |
-| `store_id` | Loja Nexxa dona do vínculo. |
-| `entity` | `product`, `order`, (futuro: `category`, `customer`). |
-| `local_id` | ID no Nexxa (produto/pedido). Nunca muda. |
-| `external_id` | ID estável do mesmo registro no NexaPDV. É a chave primária do vínculo depois de criado; não é reutilizado para outro produto. |
-| `sku` | Chave de negócio por loja. Usado para casar registros na primeira sincronização e como referência humana. Único por loja em cada lado. |
-| `ean` | GTIN (8/12/13/14 dígitos). **Auxílio** de casamento, não chave única absoluta: variação, peso e pack podem compartilhar ou não ter EAN. |
-| `sync_version` | Versão monotônica da entidade/campo sincronizado (§4). |
-| `updated_at` | Última alteração conhecida, UTC, relógio do servidor de origem. |
-| `source` | Quem originou a última versão (`nexapdv` / `nexxa` / `manual`). |
-| `payload_hash` | Hash do conteúdo sincronizado, para reconciliação barata. |
-| `last_synced_at`, `status` | Último sucesso e estado (`ok`, `pending`, `conflict`, `error`). |
+| Campo                      | Regra                                                                                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `store_id`                 | Loja Nexxa dona do vínculo.                                                                                                             |
+| `entity`                   | `product`, `order`, (futuro: `category`, `customer`).                                                                                   |
+| `local_id`                 | ID no Nexxa (produto/pedido). Nunca muda.                                                                                               |
+| `external_id`              | ID estável do mesmo registro no NexaPDV. É a chave primária do vínculo depois de criado; não é reutilizado para outro produto.          |
+| `sku`                      | Chave de negócio por loja. Usado para casar registros na primeira sincronização e como referência humana. Único por loja em cada lado.  |
+| `ean`                      | GTIN (8/12/13/14 dígitos). **Auxílio** de casamento, não chave única absoluta: variação, peso e pack podem compartilhar ou não ter EAN. |
+| `sync_version`             | Versão monotônica da entidade/campo sincronizado (§4).                                                                                  |
+| `updated_at`               | Última alteração conhecida, UTC, relógio do servidor de origem.                                                                         |
+| `source`                   | Quem originou a última versão (`nexapdv` / `nexxa` / `manual`).                                                                         |
+| `payload_hash`             | Hash do conteúdo sincronizado, para reconciliação barata.                                                                               |
+| `last_synced_at`, `status` | Último sucesso e estado (`ok`, `pending`, `conflict`, `error`).                                                                         |
 
 Estado entregue na `0008`: o vínculo mora por enquanto no próprio produto
 e na variação — `external_id`, `external_source` (ex.: `nexapdv`),
@@ -72,18 +72,18 @@ Last-writer-wins **não** é a regra geral. Cada campo tem uma fonte
 oficial; o outro lado recebe e não sobrescreve. Só campo editável nos
 dois lados usa last-writer por campo (§4).
 
-| Campo | Fonte oficial | Observação |
-| --- | --- | --- |
-| `sku`, `ean` | NexaPDV | Correção no Nexxa vira sugestão/fila, não sobrescreve. |
-| Preço de venda base | NexaPDV | Promoção online (`old_price`/vigência) é do Nexxa, sobrepõe na vitrine e **não** escreve no PDV. |
-| Estoque físico (`on_hand`) | NexaPDV | Ver §6: estoque não é LWW, é evento/ledger. |
-| Reserva de pedido online | Nexxa | `available = on_hand − reserved`; reserva expira/cancela por evento. |
-| Custo | NexaPDV (privado) | **Padrão: não sincroniza.** Se um dia sincronizar, é campo privado com escopo próprio, nunca em payload público/log/CSV (ver Fase 17 §6). |
-| Nome curto / unidade / modo de venda (un × peso) | NexaPDV | Mudança de modo de venda exige conferência (afeta carrinho aberto). |
-| Nome de vitrine, descrição rica, fotos, slug, SEO, categorias da vitrine, relacionados | Nexxa | PDV não sobrescreve conteúdo de vitrine. |
-| Ativo/inativo | Ambos podem inativar | Inativar num lado inativa a venda online; reativar só pela fonte que inativou ou por operador, registrado. Arquivar ≠ apagar. |
-| Pedido online (criação, itens, totais, peso aprovado) | Nexxa | PDV recebe como pedido externo; status operacional volta do PDV (§7). |
-| Status operacional do pedido | NexaPDV após aceite | Máquina de estados (§7), sem pular etapa nem voltar sem regra. |
+| Campo                                                                                  | Fonte oficial        | Observação                                                                                                                                |
+| -------------------------------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `sku`, `ean`                                                                           | NexaPDV              | Correção no Nexxa vira sugestão/fila, não sobrescreve.                                                                                    |
+| Preço de venda base                                                                    | NexaPDV              | Promoção online (`old_price`/vigência) é do Nexxa, sobrepõe na vitrine e **não** escreve no PDV.                                          |
+| Estoque físico (`on_hand`)                                                             | NexaPDV              | Ver §6: estoque não é LWW, é evento/ledger.                                                                                               |
+| Reserva de pedido online                                                               | Nexxa                | `available = on_hand − reserved`; reserva expira/cancela por evento.                                                                      |
+| Custo                                                                                  | NexaPDV (privado)    | **Padrão: não sincroniza.** Se um dia sincronizar, é campo privado com escopo próprio, nunca em payload público/log/CSV (ver Fase 17 §6). |
+| Nome curto / unidade / modo de venda (un × peso)                                       | NexaPDV              | Mudança de modo de venda exige conferência (afeta carrinho aberto).                                                                       |
+| Nome de vitrine, descrição rica, fotos, slug, SEO, categorias da vitrine, relacionados | Nexxa                | PDV não sobrescreve conteúdo de vitrine.                                                                                                  |
+| Ativo/inativo                                                                          | Ambos podem inativar | Inativar num lado inativa a venda online; reativar só pela fonte que inativou ou por operador, registrado. Arquivar ≠ apagar.             |
+| Pedido online (criação, itens, totais, peso aprovado)                                  | Nexxa                | PDV recebe como pedido externo; status operacional volta do PDV (§7).                                                                     |
+| Status operacional do pedido                                                           | NexaPDV após aceite  | Máquina de estados (§7), sem pular etapa nem voltar sem regra.                                                                            |
 
 Campo novo só entra na sincronização com linha nesta tabela (fonte
 oficial, direção e conflito) **antes** de ir para código.
@@ -245,19 +245,20 @@ sincronizar saldo inventado para o PDV).
   ao PDV antes da baixa definitiva.
 - Status mapeado por máquina de estados, sem tradução livre:
 
-  | Nexxa | NexaPDV (operacional) |
-  | --- | --- |
-  | `pending_confirmation` | recebido / aguardando aceite |
-  | `confirmed` | aceito |
-  | `preparing` | em separação |
-  | `ready_for_delivery` | pronto |
-  | `out_for_delivery` | saiu para entrega |
-  | `delivered` | entregue |
-  | `cancelled` | cancelado (com motivo e origem) |
+  | Nexxa                  | NexaPDV (operacional)           |
+  | ---------------------- | ------------------------------- |
+  | `pending_confirmation` | recebido / aguardando aceite    |
+  | `confirmed`            | aceito                          |
+  | `preparing`            | em separação                    |
+  | `ready_for_delivery`   | pronto                          |
+  | `out_for_delivery`     | saiu para entrega               |
+  | `delivered`            | entregue                        |
+  | `cancelled`            | cancelado (com motivo e origem) |
 
   Transição inválida é rejeitada (409) e registrada; cancelamento libera
   reserva/estoque e reverte pontos pelas regras já existentes, uma vez
   só (idempotente).
+
 - O PDV **não** transforma pedido online em venda fiscal automaticamente
   por este contrato. Fiscal, se um dia entrar, é contrato próprio, com
   homologação própria — nada aqui promete nota.

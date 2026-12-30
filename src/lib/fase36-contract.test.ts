@@ -4,10 +4,7 @@ import { describe, expect, it } from "vitest";
 // Contrato da Fase 36 (BI): a migration 0027 é a fonte da verdade das
 // definições; este teste trava assinatura, permissão, definições
 // financeiras e a ausência de PII no payload da RPC.
-const sql = readFileSync(
-  "drizzle/migrations/0027_fase36_bi_relatorios.sql",
-  "utf8",
-);
+const sql = readFileSync("drizzle/migrations/0027_fase36_bi_relatorios.sql", "utf8");
 
 describe("fase36 contrato bi_report", () => {
   it("assinatura, security definer e grants", () => {
@@ -30,9 +27,7 @@ describe("fase36 contrato bi_report", () => {
     expect(sql).toContain("public.has_role(v_uid, 'admin')");
     expect(sql).toContain("public.has_permission(v_uid, 'reports.view')");
     expect(sql).toContain("RAISE EXCEPTION 'bi_forbidden'");
-    expect(sql.indexOf("bi_forbidden")).toBeLessThan(
-      sql.indexOf("bi_invalid_filter: period"),
-    );
+    expect(sql.indexOf("bi_forbidden")).toBeLessThan(sql.indexOf("bi_invalid_filter: period"));
   });
 
   it("cria o recurso reports no RBAC e concede só a quem pode ver custo", () => {
@@ -40,9 +35,7 @@ describe("fase36 contrato bi_report", () => {
     expect(sql).toContain("'reports'");
     expect(sql).toContain("INSERT INTO public.rbac_permissions (resource, action)");
     expect(sql).toContain("VALUES ('reports', 'view')");
-    expect(sql).toContain(
-      "r.slug IN ('proprietario', 'administrador', 'financeiro')",
-    );
+    expect(sql).toContain("r.slug IN ('proprietario', 'administrador', 'financeiro')");
     // Gerente não tem custo/margem na matriz da Fase 29.
     expect(sql).not.toContain("'gerente'");
   });

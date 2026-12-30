@@ -433,7 +433,8 @@ export type GetActivePromotionsInput = z.input<typeof getActivePromotionsSchema>
 
 export const validateCouponSchema = z
   .object({
-    couponCode: couponCodeSchema,
+    /** Ausente/nulo = estimar só promoções automáticas, sem cupom. */
+    couponCode: couponCodeSchema.nullable().optional(),
     items: z.array(promoCartItemSchema).min(1).max(200),
     store_id: storeId,
     /** CEP p/ o servidor calcular o frete (free_shipping); nunca o valor. */
@@ -447,6 +448,9 @@ export const validateCouponSchema = z
   })
   .strict();
 export type ValidateCouponInput = z.input<typeof validateCouponSchema>;
+/** Mesmo contrato, nome do uso sem cupom (promoção automática). */
+export const estimatePromotionsSchema = validateCouponSchema;
+export type EstimatePromotionsInput = ValidateCouponInput;
 
 export const listPromotionsSchema = z
   .object({

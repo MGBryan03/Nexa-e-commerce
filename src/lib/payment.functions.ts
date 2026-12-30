@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
@@ -84,7 +85,7 @@ interface LooseDb {
 
 const loose = (db: unknown): LooseDb => db as LooseDb;
 
-/** Cliente service role, só depois de assertAdmin (escrita da 0015). */
+/** Cliente service role, só depois da permissão granular (escrita da 0015). */
 async function adminDb(): Promise<LooseDb> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return loose(supabaseAdmin);
@@ -441,11 +442,6 @@ export type ReconciliationReportInput = z.input<typeof reconciliationReportSchem
 // Helpers
 // ---------------------------------------------------------------------------
 
-async function assertAdmin(db: Db, userId: string) {
-  const { data, error } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (error || !data) throw new Error("Acesso restrito a administradores.");
-}
-
 function dbFail(where: string, error: DbError, userMessage: string): never {
   console.error(`[payment] ${where}`, error.code ?? "", error.message ?? "");
   if (isMissingPaymentMigrationError(error)) throw new Error(PAYMENT_MIGRATION_MESSAGE);
@@ -666,7 +662,7 @@ export const listTransactions = createServerFn({ method: "GET" })
   .inputValidator((d: ListTransactionsInput) => parseOrThrow(listTransactionsSchema, d ?? {}))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "payments.view");
 
     const applyPeriod = <T>(q: LooseQuery<T>): LooseQuery<T> => {
       let out = q;
@@ -723,7 +719,7 @@ export const getPaymentConfig = createServerFn({ method: "GET" })
   .inputValidator((d: GetPaymentConfigInput) => parseOrThrow(getPaymentConfigSchema, d ?? {}))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "payments.view");
     const [providerRow, methodRows] = await Promise.all([
       loadProviderConfig(db, data.store_id),
       loadMethodConfigs(db, data.store_id),
@@ -736,7 +732,7 @@ export const updatePaymentConfig = createServerFn({ method: "POST" })
   .inputValidator((d: UpdatePaymentConfigInput) => parseOrThrow(updatePaymentConfigSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "settings.administer");
     const [providerRow, methodRows] = await Promise.all([
       loadProviderConfig(db, data.store_id),
       loadMethodConfigs(db, data.store_id),
@@ -840,7 +836,7 @@ export const manualConfirmPresencial = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "payments.approve");
 
     let orderId = data.order_id ?? null;
     let method: string | null = data.method ?? null;
@@ -906,7 +902,7 @@ export const requestRefund = createServerFn({ method: "POST" })
   .inputValidator((d: RequestRefundInput) => parseOrThrow(requestRefundSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "refunds.create");
     const tx = await loadTransaction(db, data.transaction_id);
     if (tx.status !== "paid" && tx.status !== "partially_refunded") {
       throw new Error(
@@ -959,7 +955,7 @@ export const listRefunds = createServerFn({ method: "GET" })
   .inputValidator((d: ListRefundsInput) => parseOrThrow(listRefundsSchema, d ?? {}))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "refunds.view");
     let q = loose(db)
       .from<PaymentRefundRow[]>("payment_refunds")
       .select(REFUND_COLUMNS, { count: "exact" })
@@ -1006,7 +1002,7 @@ export const listPaymentEvents = createServerFn({ method: "GET" })
   .inputValidator((d: ListPaymentEventsInput) => parseOrThrow(listPaymentEventsSchema, d ?? {}))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "payments.view");
     let q = loose(db)
       .from<AuditRow[]>("payment_audit_log")
       .select(AUDIT_COLUMNS, { count: "exact" })
@@ -1075,7 +1071,7 @@ export const getReconciliationReport = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "payments.view");
     const page = await loadReconciliation(db, data, data.limit, data.offset);
     // Resumo do período inteiro (não só da página), com teto explícito.
     const SUMMARY_LIMIT = 10_000;
@@ -1145,7 +1141,7 @@ export const exportReconciliationCsv = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "payments.export");
     const EXPORT_LIMIT = 10_000;
     const { items, total } = await loadReconciliation(db, data, EXPORT_LIMIT + 1, 0);
     const exported = items.slice(0, EXPORT_LIMIT);

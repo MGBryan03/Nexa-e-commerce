@@ -1,3 +1,19 @@
+/**
+ * Base de fidelidade no checkout: subtotal menos o desconto promocional
+ * de MERCADORIA. Desconto de frete não reduz a base, espelhando a RPC
+ * `place_order_loyalty`; o servidor continua sendo a fonte final.
+ */
+export function loyaltyBaseCents(subtotalCents: number, merchandiseDiscountCents: number): number {
+  return Math.max(
+    0,
+    Math.round(subtotalCents || 0) - Math.max(0, Math.round(merchandiseDiscountCents || 0)),
+  );
+}
+
+export function loyaltyBaseBRL(subtotal: number, merchandiseDiscountCents: number): number {
+  return loyaltyBaseCents(Math.round((subtotal || 0) * 100), merchandiseDiscountCents) / 100;
+}
+
 /** Fase 32: mensagens/erros de resgate (puro, sem server). */
 export const LOYALTY_UNAVAILABLE_MESSAGE =
   "Pontos/recompensa indisponíveis: o resgate ainda não foi ativado nesta loja. Remova o resgate para concluir ou tente mais tarde.";

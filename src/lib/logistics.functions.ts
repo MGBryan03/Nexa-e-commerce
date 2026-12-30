@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
@@ -97,11 +98,6 @@ export function isMissingLogisticsMigrationError(error: DbError | null | undefin
   );
 }
 
-async function assertAdmin(db: Db, userId: string) {
-  const { data, error } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (error || !data) throw new Error("Acesso restrito a administradores.");
-}
-
 const RPC_ERROR_MESSAGES: Record<string, string> = {
   forbidden: "Acesso restrito.",
   order_not_found: "Pedido não encontrado.",
@@ -187,7 +183,7 @@ export interface LogisticsConfig {
 export const getLogisticsConfig = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<LogisticsConfig> => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.view");
     const db = loose(context.supabase);
     const [settingsRes, slotsRes, zonesRes, closuresRes] = await Promise.all([
       db.from<Row>("delivery_settings").select("*").eq("id", true).maybeSingle(),
@@ -244,7 +240,7 @@ export const saveDeliverySettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => parseOrThrow(deliverySettingsSchema, data))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.approve");
     const db = loose(context.supabase);
     const legacy = {
       min_order: data.minOrder,
@@ -281,7 +277,7 @@ export const saveDeliverySlot = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => parseOrThrow(deliverySlotSchema, data))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.approve");
     const errors = validateSlot(data);
     if (errors.length) throw new Error(errors[0]);
     const db = loose(context.supabase);
@@ -303,7 +299,7 @@ export const deleteDeliverySlot = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => parseOrThrow(deleteSlotSchema, data))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.delete");
     const res = await loose(context.supabase).from("delivery_slots").delete().eq("id", data.id);
     if (res.error) fail("deleteSlot", res.error, "Não foi possível apagar a faixa.");
     return { ok: true };
@@ -313,7 +309,7 @@ export const saveDeliveryZone = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => parseOrThrow(deliveryZoneSchema, data))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.approve");
     const db = loose(context.supabase);
     const othersRes = await db.from<Row[]>("delivery_zones").select("*");
     if (othersRes.error) fail("zones", othersRes.error, "Não foi possível ler as regiões.");
@@ -345,7 +341,7 @@ export const deleteDeliveryZone = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => parseOrThrow(deleteZoneSchema, data))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.delete");
     const res = await loose(context.supabase).from("delivery_zones").delete().eq("id", data.id);
     if (res.error) fail("deleteZone", res.error, "Não foi possível apagar a região.");
     return { ok: true };
@@ -355,7 +351,7 @@ export const saveDeliveryClosure = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => parseOrThrow(deliveryClosureSchema, data))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.approve");
     const res = await loose(context.supabase)
       .from("delivery_closures")
       .upsert({ day: data.day, reason: data.reason }, { onConflict: "day" });
@@ -367,7 +363,7 @@ export const deleteDeliveryClosure = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => parseOrThrow(deleteClosureSchema, data))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.delete");
     const res = await loose(context.supabase)
       .from("delivery_closures")
       .delete()
@@ -405,7 +401,7 @@ const mapCourier = (r: Row): CourierRow => ({
 export const listCouriers = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.approve");
     const res = await loose(context.supabase)
       .from<Row[]>("couriers")
       .select("*")
@@ -422,7 +418,7 @@ export const saveCourier = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => parseOrThrow(courierSchema, data))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.approve");
     const res = await loose(context.supabase).rpc("admin_upsert_courier", {
       _id: data.id ?? null,
       _display_name: data.name,
@@ -467,7 +463,7 @@ export const getLogisticsQueue = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => parseOrThrow(logisticsQueueSchema, data ?? { date: null }))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.approve");
     const db = loose(context.supabase);
     const today = new Date();
     const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -577,7 +573,7 @@ async function adminRpc(
   args: Record<string, Json>,
   fallback: string,
 ) {
-  await assertAdmin(db, userId);
+  await assertPermission(db, userId, "deliveries.approve");
   const res = await loose(db).rpc(fn, args);
   if (res.error) fail(fn, res.error, fallback);
   const result = (res.data ?? { ok: true }) as Row;
@@ -677,7 +673,7 @@ export const generateProofCode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => parseOrThrow(generateProofCodeSchema, data))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "deliveries.approve");
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(
       6,
       "0",
@@ -689,7 +685,7 @@ export const generateProofCode = createServerFn({ method: "POST" })
     if (res.error) fail("proofCode", res.error, "Não foi possível gerar o código.");
     const result = (res.data ?? {}) as Row;
     // Cliente com conta recebe pelo centro de notificações (service role
-    // só depois do assertAdmin; o código é destinado ao próprio cliente).
+    // só depois de deliveries.approve; o código é do próprio cliente).
     let notified = false;
     const customerUserId = str(result["customer_user_id"]);
     if (customerUserId) {

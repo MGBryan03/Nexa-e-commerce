@@ -38,11 +38,6 @@ import {
 type Db = SupabaseClient<Database>;
 
 /** Toda função administrativa valida o papel no servidor; o banco reforça via RLS. */
-async function assertAdmin(db: Db, userId: string) {
-  const { data, error } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (error || !data) throw new Error("Acesso restrito a administradores.");
-}
-
 /** Registra só código e mensagem do banco (sem dados do pedido/cliente) e devolve um texto seguro. */
 function dbFail(
   where: string,
@@ -121,11 +116,10 @@ export const getAdminDashboard = createServerFn({ method: "GET" })
   .inputValidator((d?: { days?: 1 | 7 | 30 }) => parseOrThrow(adminDashboardSchema, d ?? {}))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    // Fase 29 (gradual): dashboard já exige dashboard.view no servidor,
-    // com fallback do admin legado sem a migration 0019. Os demais
-    // domínios seguem em assertAdmin até a RLS de cada tabela aceitar
-    // has_permission — trocar tudo de uma vez trancaria funcionários
-    // fora de telas cuja RLS ainda é só has_role(admin).
+    // RBAC granular no servidor, com admin legado/proprietário tendo
+    // todas as permissões. Onde a RLS/RPC de domínio ainda exige
+    // has_role(admin), funcionário não legado pode passar aqui e ser
+    // recusado no banco — limitação registrada, sem afrouxar a RLS.
     await assertPermission(db, context.userId, "dashboard.view");
     const now = new Date();
     const { previousStart, weekStart } = dashboardWindows(data.days, now);
@@ -271,7 +265,7 @@ export const getAdminDashboard = createServerFn({ method: "GET" })
 export const listAdminProducts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "products.view");
     const [p, c] = await Promise.all([
       context.supabase.from("products").select("*").order("name").limit(5000),
       context.supabase.from("categories").select("*").order("sort_order"),
@@ -396,7 +390,7 @@ export const saveProduct = createServerFn({ method: "POST" })
     parseOrThrow(saveProductSchema, d),
   )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "products.edit");
     if (!data.isNew) {
       const { data: existing } = await context.supabase
         .from("products")
@@ -515,7 +509,7 @@ export const saveCategory = createServerFn({ method: "POST" })
     }) => parseOrThrow(saveCategorySchema, d),
   )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "categories.edit");
     const { isNew, store_id, ...rest } = data;
     const row = { ...rest, ...(store_id !== undefined ? { store_id } : {}) };
     const { error } = isNew
@@ -538,7 +532,7 @@ export const listAdminOrders = createServerFn({ method: "GET" })
     parseOrThrow(listOrdersSchema, d),
   )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "orders.view");
     let q = context.supabase
       .from("orders")
       .select(
@@ -558,9 +552,15 @@ export const getAdminOrder = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { id: string }) => parseOrThrow(orderIdSchema, d))
   .handler(async ({ data, context }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "orders.view");
     const [o, i, n] = await Promise.all([
-      context.supabase.from("orders").select("*").eq("id", data.id).single(),
+      context.supabase
+        .from("orders")
+        .select(
+          "id, order_number, store_id, user_id, customer_name, customer_phone, delivery_address, delivery_date, delivery_slot, delivery_fee, discount, subtotal, total, status, operational_status, payment_method, notes, fulfillment_type, delivery_instructions, substitution_preference, priority, assigned_to, ops_version, delivered_at, created_at, updated_at",
+        )
+        .eq("id", data.id)
+        .single(),
       context.supabase.from("order_items").select("*").eq("order_id", data.id),
       context.supabase
         .from("order_internal_notes")
@@ -578,7 +578,7 @@ export const updateAdminOrder = createServerFn({ method: "POST" })
     parseOrThrow(updateOrderSchema, d),
   )
   .handler(async ({ data, context }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "orders.edit");
     if (data.internal_notes !== undefined) {
       const notes = data.internal_notes.trim();
       const r = notes
@@ -616,7 +616,7 @@ export const importAdminProducts = createServerFn({ method: "POST" })
     return { text: d.text };
   })
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "products.edit");
     const existing: Tables<"products">[] = [];
     for (let offset = 0; ;) {
       const { data: rows, error } = await context.supabase
@@ -679,7 +679,7 @@ export const bulkProductStatus = createServerFn({ method: "POST" })
     return d;
   })
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "products.edit");
     const { error } = await context.supabase
       .from("products")
       .update({ status: data.status, active: data.status === "active" })
@@ -693,7 +693,7 @@ export const listProductVariants = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { product_id: string }) => parseOrThrow(listVariantsSchema, d))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "products.view");
     const { data: rows, error } = await context.supabase
       .from("product_variants")
       .select("*")
@@ -709,7 +709,7 @@ export const saveProductVariant = createServerFn({ method: "POST" })
     parseOrThrow(saveVariantSchema, d),
   )
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "products.edit");
     // A variação herda a loja do produto quando não informada, e o produto
     // precisa existir (a FK também garante; aqui a mensagem é clara).
     const { data: product, error: productError } = await context.supabase
@@ -763,7 +763,7 @@ export const deleteProductVariant = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { id: string }) => parseOrThrow(deleteVariantSchema, d))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "products.delete");
     const { error } = await context.supabase.from("product_variants").delete().eq("id", data.id);
     if (error) dbFail("deleteVariant", error, "Não foi possível apagar a variação.");
     return { ok: true };
@@ -780,7 +780,7 @@ export const duplicateProduct = createServerFn({ method: "POST" })
     parseOrThrow(duplicateProductSchema, d),
   )
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "products.create");
     const db = context.supabase;
     const { data: source, error: sourceError } = await db
       .from("products")
@@ -876,7 +876,7 @@ export const bulkEditProducts = createServerFn({ method: "POST" })
     }) => parseOrThrow(bulkEditProductsSchema, d),
   )
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "products.edit");
     const db = context.supabase;
     const ids = [...new Set(data.ids)];
     const patch: TablesUpdate<"products"> = {};
@@ -930,7 +930,7 @@ export const bulkEditProducts = createServerFn({ method: "POST" })
 export const listStores = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "settings.view");
     const { data, error } = await context.supabase.from("stores").select("*").order("name");
     if (error) dbFail("listStores", error, "Não foi possível carregar as lojas.");
     return data ?? [];
@@ -941,7 +941,7 @@ export const getStoreSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { slug?: string }) => parseOrThrow(getStoreSettingsSchema, d ?? {}))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "settings.view");
     const { data: store, error } = await context.supabase
       .from("stores")
       .select("*")
@@ -956,7 +956,7 @@ export const saveStoreSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: StoreSettingsInput) => parseOrThrow(storeSettingsSchema, d))
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "settings.edit");
     const row = Object.fromEntries(
       Object.entries(data).filter(([, value]) => value !== undefined),
     ) as TablesInsert<"stores">;
@@ -983,7 +983,7 @@ export const registerActualWeight = createServerFn({ method: "POST" })
     parseOrThrow(registerActualWeightSchema, d),
   )
   .handler(async ({ context, data }) => {
-    await assertAdmin(context.supabase, context.userId);
+    await assertPermission(context.supabase, context.userId, "orders.edit");
     const { data: result, error } = await context.supabase.rpc(
       "register_order_item_actual_weight",
       {

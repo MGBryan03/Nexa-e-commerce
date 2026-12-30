@@ -181,11 +181,6 @@ export interface OrderLoyaltyRedemptionRow {
 // ---------------------------------------------------------------------------
 
 /** Toda função administrativa valida o papel no servidor; o banco reforça via RLS. */
-async function assertAdmin(db: Db, userId: string) {
-  const { data, error } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (error || !data) throw new Error("Acesso restrito a administradores.");
-}
-
 function dbFail(where: string, error: DbError, userMessage: string): never {
   console.error(`[loyalty-admin] ${where}`, error.code ?? "", error.message ?? "");
   if (isMissingLoyaltyMigrationError(error)) throw new Error(LOYALTY_MIGRATION_MESSAGE);
@@ -305,7 +300,7 @@ export const getLoyaltyAdminData = createServerFn({ method: "GET" })
   .inputValidator((d?: EmptyLoyaltyInput) => parseOrThrow(emptyLoyaltySchema, d ?? {}))
   .handler(async ({ context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "customers.view");
     const { data: settingsRow, error } = await loose(db)
       .from<Row>("loyalty_settings")
       .select("*")
@@ -335,7 +330,7 @@ export const saveLoyaltySettings = createServerFn({ method: "POST" })
   .inputValidator((d: SaveLoyaltySettingsInput) => parseOrThrow(saveLoyaltySettingsSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "settings.administer");
     const { enabled, ...rest } = data;
     const patch: Record<string, Json> = { ...rest, active: enabled };
     const { data: existing, error: readError } = await loose(db)
@@ -394,7 +389,7 @@ export const saveLoyaltyTier = createServerFn({ method: "POST" })
   .inputValidator((d: SaveLoyaltyTierInput) => parseOrThrow(saveLoyaltyTierSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "settings.administer");
     const item = await saveRow(
       db,
       "loyalty_tiers",
@@ -417,7 +412,7 @@ export const deleteLoyaltyTier = createServerFn({ method: "POST" })
   .inputValidator((d: LoyaltyIdInput) => parseOrThrow(loyaltyIdSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "settings.administer");
     await deleteRow(db, "loyalty_tiers", "o nível", data.id);
     return { ok: true };
   });
@@ -427,7 +422,7 @@ export const saveLoyaltyReward = createServerFn({ method: "POST" })
   .inputValidator((d: SaveLoyaltyRewardInput) => parseOrThrow(saveLoyaltyRewardSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "settings.administer");
     const item = await saveRow(
       db,
       "loyalty_rewards",
@@ -455,7 +450,7 @@ export const deleteLoyaltyReward = createServerFn({ method: "POST" })
   .inputValidator((d: LoyaltyIdInput) => parseOrThrow(loyaltyIdSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "settings.administer");
     await deleteRow(db, "loyalty_rewards", "a recompensa", data.id);
     return { ok: true };
   });
@@ -465,7 +460,7 @@ export const saveLoyaltyCampaign = createServerFn({ method: "POST" })
   .inputValidator((d: SaveLoyaltyCampaignInput) => parseOrThrow(saveLoyaltyCampaignSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "campaigns.edit");
     const item = await saveRow(
       db,
       "loyalty_campaigns",
@@ -491,7 +486,7 @@ export const deleteLoyaltyCampaign = createServerFn({ method: "POST" })
   .inputValidator((d: LoyaltyIdInput) => parseOrThrow(loyaltyIdSchema, d))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "campaigns.delete");
     await deleteRow(db, "loyalty_campaigns", "a campanha", data.id);
     return { ok: true };
   });
@@ -507,7 +502,7 @@ export const listRecurrencesAdmin = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "customers.view");
     const limit = data.limit ?? 200;
     let subsQ = loose(db)
       .from<Row[]>("subscriptions")
@@ -565,7 +560,7 @@ export const listLoyaltyRedemptionsAdmin = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "customers.view");
     let q = loose(db)
       .from<Row[]>("order_loyalty_redemptions")
       .select("*")
@@ -611,7 +606,7 @@ export const getLoyaltyReportsAdmin = createServerFn({ method: "GET" })
   .inputValidator((d?: EmptyLoyaltyInput) => parseOrThrow(emptyLoyaltySchema, d ?? {}))
   .handler(async ({ context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "reports.view");
     const [loyalty, recurrence] = await Promise.all([
       callReport(db, "loyalty_admin_report"),
       callReport(db, "recurrence_admin_report"),
@@ -624,7 +619,7 @@ export const getLoyaltyReportsAdmin = createServerFn({ method: "GET" })
   });
 
 // ---------------------------------------------------------------------------
-// Scheduler manual: única exceção de service role, após admin + RBAC.
+// Scheduler manual: única exceção de service role, após settings.administer.
 // process_due_subscriptions gera propostas vencidas (idempotente no banco);
 // não cria pedido nem cobra o cliente.
 // ---------------------------------------------------------------------------
@@ -634,8 +629,7 @@ export const runSubscriptionScheduler = createServerFn({ method: "POST" })
   .inputValidator((d?: EmptyLoyaltyInput) => parseOrThrow(emptyLoyaltySchema, d ?? {}))
   .handler(async ({ context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
-    await assertPermission(db, context.userId, "customers.edit");
+    await assertPermission(db, context.userId, "settings.administer");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data, error } = await loose(supabaseAdmin).rpc("process_due_subscriptions");
     if (error) {

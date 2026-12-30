@@ -16,6 +16,15 @@ admin, PWA, SEO e mensagens). **Não é white-label multi-empresa.**
   Contratos históricos das fases (incl. o antigo desenho white-label da
   Fase 17, superado por este ajuste) seguem em `docs/`.
 
+- Auditoria de regressão global (29–30/12/2026): checkout com
+  confirmação explícita de estoque a confirmar (210 produtos sem estoque
+  informado, política `confirm` intacta), migration `0033` de grants/
+  colunas sensíveis/BI aplicada no projeto do mercado, pagamento
+  presencial controlado por `payment_methods_config` no checkout e no
+  servidor, RBAC granular nas server functions principais e margem do
+  BI só com `costs.view`. Detalhe, provas e pendências:
+  [`docs/AUDITORIA-REGRESSAO-GLOBAL.md`](docs/AUDITORIA-REGRESSAO-GLOBAL.md).
+
 ---
 
 # Histórico — Mercado Matos: Sua Mercearia Online

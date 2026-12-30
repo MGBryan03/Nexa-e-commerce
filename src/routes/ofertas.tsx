@@ -36,7 +36,7 @@ export const Route = createFileRoute("/ofertas")({
       name: "Ofertas",
       products: page.products,
       total: page.total,
-      page: deps.pagina,
+      page: page.page,
       pageSize: CATEGORY_PAGE_SIZE,
       sort: deps.ordem,
       offersOnly: true,

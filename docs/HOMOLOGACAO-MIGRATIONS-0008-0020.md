@@ -1,6 +1,7 @@
 # Homologação migrations 0008–0020 e migração de projeto (29/12/2026)
 
 ## Prova descartável (antes do ambiente real)
+
 Postgres real via PGlite (WASM, PostgreSQL 19) com stubs Supabase só no
 harness (auth.uid/role, auth.users, storage.buckets/objects, roles
 anon/authenticated/service_role, extensões pg_trgm/pgcrypto/unaccent).
@@ -16,16 +17,19 @@ Limite: PGlite é conexão única — concorrência real simultânea não foi
 provada aqui; a serialização é por locks no banco (place_order).
 
 ### Defeito achado e corrigido na origem
+
 `place_order` (0011) quebrava em runtime: `SELECT DISTINCT ... ORDER BY
 coalesce(...)` — expressão do ORDER BY fora da lista do DISTINCT.
 Corrigido para `ORDER BY 1, 2` (4 ocorrências na 0011). Sem a prova
 descartável, o checkout quebraria na primeira compra real.
 
 ## Projeto novo (autorizado por Miguel)
+
 Supabase antigo era do Lovable, sem acesso. Projeto novo criado por
 Miguel: `gslydyfzyzukxkpjzhxx` (Nexa E-commerce). Cadeia completa
 0000→0020 aplicada uma a uma via Management API, todas OK, sobre banco
 vazio (0 tabelas públicas antes).
+
 - Catálogo: base semeia 210 produtos/10 categorias; conferido contra a
   API pública do projeto antigo (210 produtos, mesmos IDs) e
   sincronizados nome/slug/imagens divergentes (9 com imagem). Preços
@@ -44,6 +48,7 @@ vazio (0 tabelas públicas antes).
   (publishable key pública; nenhum secret no repo).
 
 ## Fora / pendente
+
 - SIP e pagamento online continuam desativados/não conectados.
 - NexaPDV oficial não foi tocado.
 - Concorrência simultânea real, upload de mídia e checkout ponta a

@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const sql = readFileSync(
-  "drizzle/migrations/0028_mercado_matos_loja_unica_acessos.sql",
-  "utf8",
-);
+const sql = readFileSync("drizzle/migrations/0028_mercado_matos_loja_unica_acessos.sql", "utf8");
 
 describe("ajuste Mercado Matos loja única (0028)", () => {
   it("dev e proprietário com todas as permissões e acessos iguais", () => {

@@ -3,6 +3,7 @@ import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { cepDigits, isCepValid } from "@/lib/delivery";
 import { couponCodeSchema, normalizeCouponCode } from "@/lib/promo-schemas";
+import type { CheckoutPaymentMethod, PaymentMethodConfigRow } from "@/lib/payment-checkout";
 
 /**
  * Fase 23 — checkout profissional (servidor), unidade B.
@@ -64,6 +65,12 @@ export const checkoutItemSchema = z
     quantity: z.number().int().min(1).max(999),
     variantId: z.string().min(1).max(80).optional(),
     estimatedGrams: z.number().int().min(1).max(1_000_000).optional(),
+    /**
+     * Confirmação explícita do cliente para item com estoque desconhecido
+     * (`stock IS NULL`) quando a política do banco é `confirm`. Sem ela o
+     * banco recusa; com ela, a loja ainda confere a disponibilidade.
+     */
+    unknownStockConfirmed: z.boolean().optional(),
     expectedUnitPriceCents: z.number().int().min(0).max(100_000_000).optional(),
   })
   .strip();
@@ -142,7 +149,11 @@ export interface CheckoutFingerprintInput {
   deliveryDate: string;
   deliverySlot: string;
   couponCode?: string | null;
-  items: Pick<CheckoutItemInput, "productId" | "quantity" | "variantId" | "estimatedGrams">[];
+  paymentMethod?: string | null;
+  items: Pick<
+    CheckoutItemInput,
+    "productId" | "quantity" | "variantId" | "estimatedGrams" | "unknownStockConfirmed"
+  >[];
 }
 
 /**
@@ -153,7 +164,15 @@ export interface CheckoutFingerprintInput {
  */
 export async function checkoutFingerprint(input: CheckoutFingerprintInput): Promise<string> {
   const items = input.items
-    .map((i) => [i.productId, i.variantId ?? "", i.estimatedGrams ?? 0, i.quantity].join(":"))
+    .map((i) =>
+      [
+        i.productId,
+        i.variantId ?? "",
+        i.estimatedGrams ?? 0,
+        i.quantity,
+        i.unknownStockConfirmed ? "unknown-stock-confirmed" : "",
+      ].join(":"),
+    )
     .sort();
   return sha256Hex(
     JSON.stringify([
@@ -162,6 +181,7 @@ export async function checkoutFingerprint(input: CheckoutFingerprintInput): Prom
       input.deliveryDate,
       input.deliverySlot,
       normalizeCouponCode(input.couponCode) ?? "",
+      input.paymentMethod ?? "",
       items,
     ]),
   );
@@ -325,6 +345,7 @@ interface LooseQuery<T = unknown> extends PromiseLike<LooseResult<T>> {
   select(columns?: string): LooseQuery<T>;
   eq(column: string, value: unknown): LooseQuery<T>;
   in(column: string, values: unknown[]): LooseQuery<T>;
+  order(column: string, options?: { ascending?: boolean }): LooseQuery<T>;
   limit(count: number): LooseQuery<T>;
   maybeSingle(): PromiseLike<LooseResult<T>>;
 }
@@ -333,6 +354,28 @@ interface LooseDb {
   rpc(fn: string, args?: Record<string, unknown>): PromiseLike<LooseResult>;
 }
 const loose = (db: unknown): LooseDb => db as LooseDb;
+
+export interface CheckoutPaymentMethodsResult {
+  ok: boolean;
+  methods: CheckoutPaymentMethod[];
+  message?: string;
+}
+
+/**
+ * Configuração presencial atual do banco. Erro de leitura não vira lista
+ * estática: devolve `ok=false` para a UI bloquear a escolha e o servidor
+ * recusar método escolhido sem conseguir conferir.
+ */
+export async function loadPaymentMethodConfig(
+  db: unknown,
+): Promise<{ rows: PaymentMethodConfigRow[]; error: DbError | null }> {
+  const { data, error } = await loose(db)
+    .from<PaymentMethodConfigRow[]>("payment_methods_config")
+    .select("store_id, method, channel, label, enabled, sort_order")
+    .order("sort_order", { ascending: true })
+    .limit(100);
+  return { rows: data ?? [], error };
+}
 
 /** Cliente com conta: token verificado no servidor, nunca user_id do browser. */
 export async function resolveCheckoutUserId(db: {

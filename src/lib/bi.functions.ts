@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Json } from "@/integrations/supabase/types";
 import { parseOrThrow } from "@/lib/admin-schemas";
-import { normalizeBiReport, type BiReport } from "@/lib/bi-core";
+import { normalizeBiReport, redactBiReportCosts, type BiReport } from "@/lib/bi-core";
 import {
   BI_MIGRATION_MESSAGE,
   BI_VIEW_PERMISSION,
@@ -19,11 +19,9 @@ export type { BiReportFilters, BiReportFiltersInput } from "@/lib/bi-schemas";
  *
  * Padrão do repo (assistant/crm.functions): `requireSupabaseAuth` +
  * autorização no servidor, sem service role, rodando sob RLS como o
- * usuário. Autorização: admin legado (`has_role(admin)`, como
- * admin.functions) OU RBAC `reports.view` (`assertPermission`) — o
- * fallback do admin existe porque `reports` ainda não está na matriz
- * de `rbac-core.ts`; quando entrar, os dois caminhos continuam válidos
- * e a RPC deve repetir a checagem no banco (defesa em profundidade).
+ * usuário. Autorização: `reports.view` via assertPermission (admin
+ * legado/proprietário têm todas). Custo/margem exigem também
+ * `costs.view`: sem ela, RPC (0033) e este servidor redigem os campos.
  *
  * Contrato da RPC (migration 0027 da Fase 36):
  * `bi_report(_from timestamptz, _to timestamptz, _filters jsonb)`
@@ -55,20 +53,21 @@ interface LooseDb {
 }
 const loose = (db: unknown): LooseDb => db as LooseDb;
 
-/** Admin legado OU `reports.view`; qualquer outro é recusado. */
-async function assertBiAccess(db: unknown, userId: string): Promise<void> {
-  const admin = await loose(db).rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (!admin.error && admin.data === true) return;
-  // Sem papel admin: vale o RBAC. `assertPermission` lança a mensagem
-  // de permissão padrão do repo quando o cargo não tem reports.view.
+async function assertBiAccess(db: unknown, userId: string): Promise<boolean> {
   await assertPermission(db, userId, BI_VIEW_PERMISSION);
+  try {
+    await assertPermission(db, userId, "costs.view");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export const getBiReport = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => parseOrThrow(biReportFiltersSchema, data ?? {}))
   .handler(async ({ context, data }): Promise<BiReport> => {
-    await assertBiAccess(context.supabase, context.userId);
+    const costsVisible = await assertBiAccess(context.supabase, context.userId);
 
     if (data.statuses && data.statuses.length > 1)
       throw new Error("Filtre por um status de cada vez (a RPC de BI aceita um status).");
@@ -103,9 +102,10 @@ export const getBiReport = createServerFn({ method: "GET" })
       throw new Error("Não foi possível gerar o relatório. Tente de novo em instantes.");
     }
     if (res.data == null) throw new Error(BI_MIGRATION_MESSAGE);
-    return normalizeBiReport(res.data, {
+    const report = normalizeBiReport(res.data, {
       from: data.from,
       to: data.to,
       timezone: data.timezone,
     });
+    return costsVisible ? report : redactBiReportCosts(report);
   });

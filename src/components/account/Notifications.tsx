@@ -64,6 +64,24 @@ export function Notifications({ userId }: { userId: string }) {
 
       {prefsQ.isLoading ? (
         <Loading className="mt-4" />
+      ) : prefsQ.isError ? (
+        <div
+          role="alert"
+          className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm"
+        >
+          <p className="font-semibold">Não foi possível carregar suas preferências.</p>
+          <p className="mt-1 text-muted-foreground">
+            Para não salvar padrões por cima das suas escolhas, o formulário fica bloqueado até
+            carregar.
+          </p>
+          <button
+            type="button"
+            className="mt-3 h-10 rounded-lg bg-primary px-4 font-semibold text-primary-foreground"
+            onClick={() => void prefsQ.refetch()}
+          >
+            Tentar de novo
+          </button>
+        </div>
       ) : (
         <form
           className="mt-4 space-y-4"
@@ -132,7 +150,16 @@ export function Notifications({ userId }: { userId: string }) {
         {listQ.isLoading ? (
           <Loading className="mt-2" />
         ) : listQ.isError ? (
-          <p className="mt-2 text-sm text-destructive">Não foi possível carregar o histórico.</p>
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            Não foi possível carregar o histórico.{" "}
+            <button
+              type="button"
+              className="font-semibold underline"
+              onClick={() => void listQ.refetch()}
+            >
+              Tentar de novo
+            </button>
+          </p>
         ) : (listQ.data ?? []).length === 0 ? (
           <p className="mt-2 text-sm text-muted-foreground">Nenhuma notificação por enquanto.</p>
         ) : (
@@ -311,7 +338,7 @@ function MarketingConsent({ userId }: { userId: string }) {
               type="date"
               className="mt-2 h-10 rounded-lg border border-border bg-background px-3"
               value={birthQuery.data?.birthDate ?? ""}
-              disabled={birthQuery.isLoading || saveBirthDate.isPending}
+              disabled={birthQuery.isLoading || birthQuery.isError || saveBirthDate.isPending}
               onChange={(e) => saveBirthDate.mutate(e.target.value || null)}
             />
           </label>

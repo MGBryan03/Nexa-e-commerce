@@ -1,6 +1,7 @@
 # Fase 35 — PWA instalável (Nexxa white-label)
 
 ## Entregue
+
 - **Manifest dinâmico** `/manifest.webmanifest` gerado no servidor da marca
   da loja (`VITE_STORE_*`): nome, nome curto, descrição, `standalone`,
   portrait, cores, atalhos (listas/favoritos/pedidos) e ícones
@@ -40,6 +41,7 @@
 - Mobile: `viewport-fit=cover`, safe-area no banner/nav, standalone.
 
 ## Validação
+
 - Testes puros de manifest/cache/instruções/stale/push/ícone
   (`pwa-core.test.ts`) e contrato SW×core+migration
   (`fase35-contract.test.ts`).

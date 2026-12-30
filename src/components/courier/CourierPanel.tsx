@@ -54,16 +54,38 @@ export function CourierPanel() {
 
   if (deliveries.isLoading)
     return <Loading label="Carregando suas entregas..." className="justify-center py-16" />;
-  if (deliveries.error)
+  if (deliveries.error && !deliveries.data)
     return (
-      <p className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
-        {errText(deliveries.error)}
-      </p>
+      <div
+        role="alert"
+        className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm"
+      >
+        <p className="font-semibold">Não foi possível carregar suas entregas.</p>
+        <p className="mt-1">{errText(deliveries.error)}</p>
+        <button type="button" className={`${btn2} mt-3`} onClick={() => void deliveries.refetch()}>
+          Tentar de novo
+        </button>
+      </div>
     );
 
   const list = deliveries.data?.deliveries ?? [];
   return (
     <div className="space-y-4">
+      {deliveries.error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm"
+        >
+          Não foi possível atualizar agora; mostrando a última lista carregada.{" "}
+          <button
+            type="button"
+            className="font-semibold underline"
+            onClick={() => void deliveries.refetch()}
+          >
+            Tentar de novo
+          </button>
+        </div>
+      )}
       {notice && (
         <p
           className={`rounded-xl border p-3 text-sm ${

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatBRL } from "@/data/products";
 import { useCart } from "@/lib/cart";
+import { isCompleteCep, readStoredCep, subscribeStoredCep } from "@/lib/cep-storage";
 
 /**
  * Fase 22 (promoções/cupons) — UI do cliente.
@@ -8,8 +9,9 @@ import { useCart } from "@/lib/cart";
  * Contrato do servidor (`@/lib/promo.functions` + `promo-schemas`):
  * - `getActivePromotions({})` -> `{ migrationApplied, promotions, banners, showcases }`
  *   (só automáticas; cupom nunca entra; sem migration 0013: listas vazias)
- * - `validateCoupon({ couponCode, items: [{ productId, quantity, variantId?, estimatedGrams? }] })`
- *     -> `{ ok, discountCents, shippingDiscountCents, applied }` ou `{ ok:false, error, message }`
+ * - `validateCoupon({ couponCode?, items: [{ productId, quantity, variantId?, estimatedGrams? }], cep? })`
+ *     -> estimativa de automáticas + cupom opcional, com desconto de
+ *     mercadoria/frete separados; sem cupom, `ok=true` mesmo com zero.
  * - admin: `listPromotions`, `savePromotion`, `deletePromotion`,
  *   `duplicatePromotion`, `setPromotionStatus`, `getPromotionPerformance({id})`,
  *   `savePromotionBanner`/`savePromotionShowcase` (aliases abaixo aceitam os
@@ -84,9 +86,21 @@ export type Promotion = {
 
 export type CouponResult = {
   ok: boolean;
+  /** Total de mercadoria (automáticas + cupom). */
   discountCents: number;
+  merchandiseDiscountCents: number;
+  automaticDiscountCents: number;
+  automaticMerchandiseDiscountCents: number;
+  couponDiscountCents: number;
+  couponMerchandiseDiscountCents: number;
   shippingDiscountCents: number;
-  applied: { id?: string | undefined; name: string; discountCents?: number | undefined }[];
+  totalDiscountCents: number;
+  applied: {
+    id?: string | undefined;
+    name: string;
+    discountCents?: number | undefined;
+    coupon?: boolean | undefined;
+  }[];
   rejectedReason?: string | undefined;
   rejectedMessage?: string | undefined;
 };
@@ -329,20 +343,42 @@ export function normalizeCouponResult(raw: unknown): CouponResult {
         name:
           str(a["name"]) ?? str(a["title"]) ?? (typeof x === "string" ? x : "Promoção aplicada"),
         discountCents: cents(a, "discount_cents", "discountCents"),
+        coupon: bool(a["coupon"]),
       };
     },
   );
-  const discountCents = cents(r, "discount_cents", "discountCents") ?? 0;
+  const merchandiseDiscountCents =
+    cents(r, "merchandise_discount_cents", "merchandiseDiscountCents") ??
+    cents(r, "discount_cents", "discountCents") ??
+    0;
   const shippingDiscountCents =
     cents(r, "shipping_discount_cents", "shippingDiscountCents", "free_shipping_cents") ?? 0;
+  const couponDiscountCents = cents(r, "coupon_discount_cents", "couponDiscountCents") ?? 0;
+  const couponMerchandiseDiscountCents =
+    cents(r, "coupon_merchandise_discount_cents", "couponMerchandiseDiscountCents") ?? 0;
+  const automaticMerchandiseDiscountCents =
+    cents(r, "automatic_merchandise_discount_cents", "automaticMerchandiseDiscountCents") ??
+    Math.max(0, merchandiseDiscountCents - couponMerchandiseDiscountCents);
+  const automaticDiscountCents =
+    cents(r, "automatic_discount_cents", "automaticDiscountCents") ??
+    automaticMerchandiseDiscountCents;
+  const totalDiscountCents =
+    cents(r, "total_discount_cents", "totalDiscountCents") ??
+    merchandiseDiscountCents + shippingDiscountCents;
   const ok =
     bool(r["ok"]) ??
     bool(r["valid"]) ??
-    (discountCents > 0 || shippingDiscountCents > 0 || applied.length > 0);
+    (merchandiseDiscountCents > 0 || shippingDiscountCents > 0 || applied.length > 0);
   return {
-    ok: ok && !rejectedReason ? true : ok && discountCents + shippingDiscountCents > 0,
-    discountCents,
+    ok: ok && !rejectedReason,
+    discountCents: merchandiseDiscountCents,
+    merchandiseDiscountCents,
+    automaticDiscountCents,
+    automaticMerchandiseDiscountCents,
+    couponDiscountCents,
+    couponMerchandiseDiscountCents,
     shippingDiscountCents,
+    totalDiscountCents,
     applied,
     rejectedReason,
     rejectedMessage: str(r["message"]),
@@ -513,6 +549,7 @@ export function loadPromoFns(): Promise<PromoServerFns> {
     for (const name of [
       "getActivePromotions",
       "validateCoupon",
+      "estimatePromotions",
       "listPromotionsAdmin",
       "savePromotion",
       "deletePromotion",
@@ -601,38 +638,60 @@ export type CouponState =
   | { status: "rejected"; result: CouponResult }
   | { status: "error"; message: string };
 
+const estimateCache = new Map<string, { at: number; promise: Promise<CouponResult> }>();
+
+function fetchPromotionEstimate(sig: string, data: Rec): Promise<CouponResult> {
+  const cached = estimateCache.get(sig);
+  if (cached && Date.now() - cached.at < 15_000) return cached.promise;
+  const promise = loadPromoFns()
+    .then((fns) => {
+      const fn = fns["estimatePromotions"] ?? fns["validateCoupon"];
+      if (!fn) throw new Error("Estimativa de promoções ainda não ativada nesta loja.");
+      return fn({ data });
+    })
+    .then(normalizeCouponResult)
+    .catch((e) => {
+      estimateCache.delete(sig);
+      throw e;
+    });
+  estimateCache.set(sig, { at: Date.now(), promise });
+  return promise;
+}
+
 export function useCouponEstimate() {
   const { items, couponCode } = useCart();
   const [state, setState] = useState<CouponState>({ status: "idle" });
   const [nonce, setNonce] = useState(0);
+  const [storedCep, setStoredCep] = useState<string | null>(() => readStoredCep());
   const retry = useCallback(() => setNonce((n) => n + 1), []);
-  // Contrato (promo-schemas, strict): { couponCode, items: [{ productId,
-  // quantity, variantId?, estimatedGrams? }] } — sem preço, servidor busca.
+  useEffect(() => subscribeStoredCep(setStoredCep), []);
+  // Contrato (promo-schemas, strict): cupom opcional; itens sem preço e
+  // CEP só para o servidor estimar frete grátis. Peso: 1 pacote com
+  // estimatedGrams totais (qty do carrinho são incrementos de peso).
   const payload = items.map((i) => ({
     productId: i.product.id,
     quantity: i.saleMode === "weight" ? 1 : i.qty,
     ...(i.variantId ? { variantId: i.variantId } : {}),
     ...(i.saleMode === "weight" && i.estimatedGrams ? { estimatedGrams: i.estimatedGrams } : {}),
   }));
-  const sig = JSON.stringify([couponCode, payload]);
+  const cep = storedCep && isCompleteCep(storedCep) ? storedCep : undefined;
+  const sig = JSON.stringify([couponCode, payload, cep, nonce]);
 
   useEffect(() => {
-    if (!couponCode || !payload.length) {
+    if (!payload.length) {
       setState({ status: "idle" });
       return;
     }
     let alive = true;
     setState({ status: "loading" });
     const t = window.setTimeout(() => {
-      loadPromoFns()
-        .then((fns) => {
-          if (!fns["validateCoupon"])
-            throw new Error("Validação de cupom ainda não ativada nesta loja.");
-          return fns["validateCoupon"]({ data: { couponCode, items: payload } });
-        })
-        .then((raw) => {
+      fetchPromotionEstimate(sig, {
+        ...(couponCode ? { couponCode } : {}),
+        items: payload,
+        ...(cep ? { cep } : {}),
+      })
+        .then((result) => {
           if (!alive) return;
-          const result = normalizeCouponResult(raw);
           setState(result.ok ? { status: "ok", result } : { status: "rejected", result });
         })
         .catch((e) => alive && setState({ status: "error", message: errText(e) }));
@@ -642,12 +701,26 @@ export function useCouponEstimate() {
       window.clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, nonce]);
+  }, [sig]);
 
-  const discountCents = state.status === "ok" ? state.result.discountCents : 0;
-  const shippingDiscountCents = state.status === "ok" ? state.result.shippingDiscountCents : 0;
-  return { state, retry, discountCents, shippingDiscountCents, couponCode };
+  const result = state.status === "ok" ? state.result : null;
+  return {
+    state,
+    retry,
+    /** Desconto total de mercadoria (automáticas + cupom), em centavos. */
+    discountCents: result?.merchandiseDiscountCents ?? 0,
+    merchandiseDiscountCents: result?.merchandiseDiscountCents ?? 0,
+    automaticDiscountCents: result?.automaticDiscountCents ?? 0,
+    automaticMerchandiseDiscountCents: result?.automaticMerchandiseDiscountCents ?? 0,
+    couponDiscountCents: result?.couponDiscountCents ?? 0,
+    shippingDiscountCents: result?.shippingDiscountCents ?? 0,
+    totalDiscountCents: result?.totalDiscountCents ?? 0,
+    couponCode,
+  };
 }
+
+/** Nome semântico do uso sem cupom; mesmo hook/estimativa. */
+export const usePromotionEstimate = useCouponEstimate;
 
 /** Economia já embutida no preço legado (oldPrice real do catálogo). */
 export function legacySavings(
@@ -724,18 +797,27 @@ export function CouponField({ compact = false }: { compact?: boolean }) {
       </div>
       <div aria-live="polite">
         {state.status === "loading" && (
-          <p className="mt-1.5 text-xs text-muted-foreground">Validando o cupom no servidor…</p>
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            {couponCode ? "Validando o cupom no servidor…" : "Calculando promoções automáticas…"}
+          </p>
         )}
-        {state.status === "ok" && (
+        {state.status === "ok" && couponCode && (
           <p className="mt-1.5 text-xs text-foreground">
-            Cupom <strong>{couponCode}</strong> aceito
+            Cupom <strong>{couponCode}</strong> aceito. Economia do cupom estimada de{" "}
+            <strong>{formatBRL(state.result.couponDiscountCents / 100)}</strong>
+            {state.result.automaticDiscountCents > 0 &&
+              `, além de ${formatBRL(state.result.automaticDiscountCents / 100)} em promoção automática`}{" "}
+            — confirmada no fechamento do pedido.
+          </p>
+        )}
+        {state.status === "ok" && !couponCode && state.result.automaticDiscountCents > 0 && (
+          <p className="mt-1.5 text-xs text-foreground">
+            Promoção automática aplicada
             {state.result.applied.length > 0 &&
               ` (${state.result.applied.map((a) => a.name).join(", ")})`}
             . Economia estimada de{" "}
-            <strong>
-              {formatBRL((state.result.discountCents + state.result.shippingDiscountCents) / 100)}
-            </strong>{" "}
-            — confirmada no fechamento do pedido.
+            <strong>{formatBRL(state.result.automaticDiscountCents / 100)}</strong> — confirmada no
+            fechamento do pedido.
           </p>
         )}
         {state.status === "rejected" && (
@@ -746,8 +828,8 @@ export function CouponField({ compact = false }: { compact?: boolean }) {
         )}
         {state.status === "error" && (
           <p role="alert" className="mt-1.5 text-xs text-destructive">
-            Não foi possível validar o cupom agora ({state.message}). Nenhum desconto foi aplicado;
-            você pode tentar de novo ou finalizar sem cupom.{" "}
+            Não foi possível calcular as promoções agora ({state.message}). Nenhum desconto foi
+            aplicado nesta estimativa; você pode tentar de novo.{" "}
             <button type="button" onClick={retry} className="font-semibold underline">
               Tentar de novo
             </button>

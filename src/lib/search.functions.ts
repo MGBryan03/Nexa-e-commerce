@@ -27,6 +27,7 @@ import {
   type DietFilter,
   type SearchPageInput,
 } from "@/lib/search-input";
+import { clampPage, pageOffset } from "@/lib/pagination";
 
 export type { SearchPageInput };
 
@@ -49,9 +50,8 @@ type Db = ReturnType<typeof publicDb>;
 async function fallbackPage(
   db: Db,
   input: SearchPageInput,
-  offset: number,
-): Promise<{ products: Product[]; total: number }> {
-  const run = (select: string) => {
+): Promise<{ products: Product[]; total: number; page: number }> {
+  const run = (select: string, offset: number) => {
     let query = db
       .from("products")
       .select(select as typeof PRODUCT_SELECT_FASE17, { count: "exact" })
@@ -95,19 +95,33 @@ async function fallbackPage(
     return ordered.range(offset, offset + input.pageSize - 1);
   };
 
-  let result = await run(PRODUCT_SELECT_FASE17);
-  if (result.error) {
-    // Migration 0008 pendente neste ambiente: select legado, como no catálogo.
-    const legacy = await run(PRODUCT_SELECT_LEGACY);
-    if (!legacy.error) result = legacy;
-  }
+  const runWithLegacyFallback = async (offset: number) => {
+    let result = await run(PRODUCT_SELECT_FASE17, offset);
+    if (result.error) {
+      // Migration 0008 pendente neste ambiente: select legado, como no catálogo.
+      const legacy = await run(PRODUCT_SELECT_LEGACY, offset);
+      if (!legacy.error) result = legacy;
+    }
+    return result;
+  };
+  let result = await runWithLegacyFallback(pageOffset(input.page, input.pageSize));
   if (result.error) {
     console.error("searchCatalogPage fallback", result.error);
-    return { products: [], total: 0 };
+    return { products: [], total: 0, page: 1 };
+  }
+  const total = result.count ?? 0;
+  const page = clampPage(input.page, total, input.pageSize);
+  if (page !== input.page && total > 0) {
+    result = await runWithLegacyFallback(pageOffset(page, input.pageSize));
+    if (result.error) {
+      console.error("searchCatalogPage fallback clamp", result.error);
+      return { products: [], total, page };
+    }
   }
   return {
     products: (result.data as unknown as CatalogProductRow[]).map((r) => mapCatalogProduct(r)),
-    total: result.count ?? 0,
+    total,
+    page,
   };
 }
 
@@ -116,10 +130,8 @@ export const searchCatalogPage = createServerFn({ method: "GET" })
   .inputValidator((d: SearchPageInput) => validateSearchPageInput(d))
   .handler(async ({ data: input }): Promise<SearchPageResult> => {
     const db = publicDb();
-    const offset = (input.page - 1) * input.pageSize;
-    const base = { page: input.page, pageSize: input.pageSize };
-    try {
-      const { data: rows, error } = await db.rpc("search_products", {
+    const rpcPage = async (page: number) =>
+      db.rpc("search_products", {
         _q: input.q,
         _cats: input.cats,
         _brands: input.brands,
@@ -132,26 +144,81 @@ export const searchCatalogPage = createServerFn({ method: "GET" })
         _diets: input.diets,
         _sort: input.sort,
         _limit: input.pageSize,
-        _offset: offset,
+        _offset: pageOffset(page, input.pageSize),
       });
+    try {
+      const { data: rows, error } = await rpcPage(input.page);
       if (!error && rows) {
-        return {
-          ...base,
-          products: rows.map((r) => ({
-            ...mapCatalogProduct(r),
-            popularity: Number(r.popularity ?? 0),
-          })),
-          total: Number(rows[0]?.total_count ?? 0),
-          source: "rpc",
-        };
+        if (rows.length > 0) {
+          return {
+            page: input.page,
+            pageSize: input.pageSize,
+            products: rows.map((r) => ({
+              ...mapCatalogProduct(r),
+              popularity: Number(r.popularity ?? 0),
+            })),
+            total: Number(rows[0]?.total_count ?? 0),
+            source: "rpc",
+          };
+        }
+        if (input.page === 1) {
+          return {
+            page: 1,
+            pageSize: input.pageSize,
+            products: [],
+            total: 0,
+            source: "rpc",
+          };
+        }
+        // Página além do total: RPC devolve zero linhas e perde total_count.
+        // Sonda a primeira linha para descobrir o total e busca a última válida.
+        const probe = await db.rpc("search_products", {
+          _q: input.q,
+          _cats: input.cats,
+          _brands: input.brands,
+          _subcats: input.subcats,
+          _units: input.units,
+          _min: input.min ?? null,
+          _max: input.max ?? null,
+          _offers: input.offers,
+          _available: input.available,
+          _diets: input.diets,
+          _sort: input.sort,
+          _limit: 1,
+          _offset: 0,
+        });
+        if (!probe.error && probe.data) {
+          const total = Number(probe.data[0]?.total_count ?? 0);
+          const page = clampPage(input.page, total, input.pageSize);
+          if (total === 0) {
+            return { page: 1, pageSize: input.pageSize, products: [], total: 0, source: "rpc" };
+          }
+          const last = await rpcPage(page);
+          if (!last.error && last.data) {
+            return {
+              page,
+              pageSize: input.pageSize,
+              products: last.data.map((r) => ({
+                ...mapCatalogProduct(r),
+                popularity: Number(r.popularity ?? 0),
+              })),
+              total,
+              source: "rpc",
+            };
+          }
+          console.error("search_products clamp", last.error);
+        } else {
+          console.error("search_products probe", probe.error);
+        }
+      } else {
+        // RPC ausente (migration 0010 pendente) ou erro: fallback paginado.
+        console.error("search_products", error);
       }
-      // RPC ausente (migration 0010 pendente) ou erro: fallback paginado.
-      console.error("search_products", error);
     } catch (e) {
       console.error("search_products", e);
     }
-    const fallback = await fallbackPage(db, input, offset);
-    return { ...base, ...fallback, source: "fallback" };
+    const fallback = await fallbackPage(db, input);
+    return { pageSize: input.pageSize, ...fallback, source: "fallback" };
   });
 
 /** Termos mais buscados (agregado sem PII); vazio enquanto a 0010 não roda. */

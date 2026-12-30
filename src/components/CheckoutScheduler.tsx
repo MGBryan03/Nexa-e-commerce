@@ -7,14 +7,21 @@ import { Check, ChevronLeft, ChevronRight, Store, Truck } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
 import { formatBRL } from "@/data/products";
 import { useCart } from "@/lib/cart";
-import {
-  PAYMENT_METHODS,
-  STORE_CONTACT,
-  WHATSAPP_NUMBER,
-  type PaymentMethod,
-} from "@/config/store";
+import { STORE_CONTACT, WHATSAPP_NUMBER, type PaymentMethod } from "@/config/store";
 import { buildOrderMessage } from "@/lib/order-message";
-import { placeOrder, type PlaceOrderInput } from "@/lib/orders.functions";
+import {
+  getCheckoutPaymentMethods,
+  placeOrder,
+  type PlaceOrderInput,
+} from "@/lib/orders.functions";
+import {
+  hasUnknownStock,
+  unknownStockItems,
+  unknownStockProblem,
+  unknownStockSignature,
+} from "@/lib/checkout-stock";
+import { loyaltyBaseBRL } from "@/lib/loyalty-checkout";
+import { isCompleteCep, readStoredCep, storeCep, subscribeStoredCep } from "@/lib/cep-storage";
 import { useDeliveryConfig } from "@/lib/catalog";
 import { getSlotAvailability } from "@/lib/catalog.functions";
 import {
@@ -145,6 +152,8 @@ const ERRORS: Record<string, string> = {
     "Esta recompensa não está mais disponível. Escolha outra ou finalize sem recompensa.",
   loyalty_invalid:
     "Não foi possível aplicar o resgate de pontos. Confira saldo, mínimo e limite, ou finalize sem resgate.",
+  payment_method_unavailable:
+    "Esta forma de pagamento não está disponível no momento. Escolha outra ou combine com a loja.",
 };
 
 const formatCep = (v: string) => {
@@ -164,7 +173,9 @@ export function CheckoutScheduler({
   const { items, unavailable, notices, clear, subtotal, couponCode, acknowledgePrices } = useCart();
   const removeWithUndo = useRemoveWithUndo();
   const coupon = useCouponEstimate();
-  const estimatedDiscount = (coupon.discountCents + coupon.shippingDiscountCents) / 100;
+  const estimatedDiscount = coupon.totalDiscountCents / 100;
+  const merchandiseDiscountCents = coupon.merchandiseDiscountCents;
+  const loyaltyBase = loyaltyBaseBRL(subtotal, merchandiseDiscountCents);
   const offersSavings = legacySavings(items);
   const cfg = useDeliveryConfig();
   const loadAvailability = useServerFn(getSlotAvailability);
@@ -181,6 +192,15 @@ export function CheckoutScheduler({
   const open = (d: Date, s: (typeof cfg.slots)[number]) =>
     isSlotAvailable(d, s, new Date(), cfg) && left(d, s.id) !== 0;
   const submit = useServerFn(placeOrder);
+  const loadPaymentMethods = useServerFn(getCheckoutPaymentMethods);
+  const paymentMethodsQuery = useQuery({
+    queryKey: ["checkout-payment-methods"],
+    queryFn: () => loadPaymentMethods(),
+    staleTime: 30_000,
+  });
+  const paymentMethods =
+    paymentMethodsQuery.data?.ok === true ? paymentMethodsQuery.data.methods : [];
+  const paymentConfigFailed = paymentMethodsQuery.isError || paymentMethodsQuery.data?.ok === false;
 
   // --- Estado das 6 etapas (nada se perde ao avançar/voltar) ---
   const [step, setStep] = useState(0);
@@ -198,6 +218,10 @@ export function CheckoutScheduler({
   const [substitution, setSubstitution] = useState<SubstitutionPreference>("contact_me");
   const [recoveryConsent, setRecoveryConsent] = useState(false);
   const [confirmWithoutUnavailable, setConfirmWithoutUnavailable] = useState(false);
+  const [unknownStockConfirmedSignature, setUnknownStockConfirmedSignature] = useState<
+    string | null
+  >(null);
+  const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
   const [priceChangedPending, setPriceChangedPending] = useState(false);
   const [reconfirmed, setReconfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -228,6 +252,7 @@ export function CheckoutScheduler({
 
   // Cliente com conta: preenche nome, telefone e endereço principal (só campos ainda vazios).
   const { user } = useAuth();
+  const [accountPrefillDone, setAccountPrefillDone] = useState(false);
   const prefilled = useRef<string | null>(null);
   useEffect(() => {
     if (!user || prefilled.current === user.id) return;
@@ -251,8 +276,25 @@ export function CheckoutScheduler({
       })
       .catch(() => {
         /* sem preenchimento automático; cliente digita normalmente */
-      });
+      })
+      .finally(() => setAccountPrefillDone(true));
   }, [user]);
+
+  // CEP informado no cabeçalho preenche só campo vazio; endereço salvo da
+  // conta tem prioridade e nunca é sobrescrito pelo CEP guardado.
+  useEffect(() => {
+    const applyStored = (cep: string | null) => {
+      if (!cep || (user && !accountPrefillDone)) return;
+      setForm((f) => (f.cep.trim() ? f : { ...f, cep: formatCep(cep) }));
+    };
+    applyStored(readStoredCep());
+    return subscribeStoredCep(applyStored);
+  }, [user, accountPrefillDone]);
+
+  // CEP válido digitado aqui volta para o cabeçalho/estimativas.
+  useEffect(() => {
+    if (isCompleteCep(form.cep)) storeCep(form.cep);
+  }, [form.cep]);
 
   // Fase 32: programa + saldo só p/ cliente logado. Visitante não vê nem
   // envia resgate. Programa ausente (migration/contrato pendente) usa as
@@ -275,12 +317,14 @@ export function CheckoutScheduler({
   const loyaltyDisabled =
     !!loyaltyProgram && (!loyaltySettings.enabled || !loyaltySettings.redemptionEnabled);
   const chosenReward = loyaltyRewards.find((r) => r.id === rewardId) ?? null;
+  const deliveryFee = fulfillment === "pickup" ? 0 : calcDelivery(subtotal, cfg, form.cep);
+  const remainingDeliveryFee = Math.max(0, deliveryFee - coupon.shippingDiscountCents / 100);
   // Pontos e recompensa podem ir juntos (RPC soma o custo): o teto de
   // pontos diretos considera o que sobra do saldo após a recompensa.
   const redeemCap = maxRedeemPoints(
     loyaltySettings,
     Math.max(0, loyaltyAvailable - (chosenReward?.pointsCost ?? 0)),
-    subtotal,
+    loyaltyBase,
   );
   const requestedPoints = usePoints
     ? Math.min(redeemCap, Math.max(0, Math.floor(Number(pointsInput) || redeemCap)))
@@ -288,13 +332,7 @@ export function CheckoutScheduler({
   const loyaltyPointsValid = !usePoints || requestedPoints >= loyaltySettings.minRedeemPoints;
   const loyaltyEstimate =
     (requestedPoints > 0 ? pointsValueBRL(loyaltySettings, requestedPoints) : 0) +
-    (chosenReward
-      ? (rewardEstimateBRL(
-          chosenReward,
-          subtotal,
-          fulfillment === "pickup" ? 0 : calcDelivery(subtotal, cfg, form.cep),
-        ) ?? 0)
-      : 0);
+    (chosenReward ? (rewardEstimateBRL(chosenReward, loyaltyBase, remainingDeliveryFee) ?? 0) : 0);
   const loyaltyTotalPoints = requestedPoints + (chosenReward?.pointsCost ?? 0);
   const loyaltyRequested = !!user && (requestedPoints > 0 || !!chosenReward);
 
@@ -364,16 +402,35 @@ export function CheckoutScheduler({
   const slot = cfg.slots.find((s) => s.id === slotId);
   const priceNotices = notices.filter((n) => n.kind === "price");
   const couponBlocked = !!couponCode && coupon.state.status === "rejected";
-  const deliveryFee = fulfillment === "pickup" ? 0 : calcDelivery(subtotal, cfg, form.cep);
   const estimatedTotal = Math.max(0, subtotal + deliveryFee - estimatedDiscount - loyaltyEstimate);
-  const paymentLabel = PAYMENT_METHODS.find((p) => p.id === payment)?.label ?? null;
+  const paymentLabel = paymentMethods.find((p) => p.id === payment)?.label ?? null;
+  const paymentSelectionValid =
+    payment == null || paymentMethods.some((method) => method.id === payment);
+  const unknownItems = unknownStockItems(items);
+  const currentUnknownSignature = unknownStockSignature(items);
+  const unknownStockConfirmed =
+    unknownItems.length === 0 || unknownStockConfirmedSignature === currentUnknownSignature;
   const substitutionLabel =
     SUBSTITUTION_OPTIONS.find((o) => o.id === substitution)?.label ?? substitution;
+
+  useEffect(() => {
+    if (
+      payment != null &&
+      paymentMethodsQuery.data?.ok === true &&
+      !paymentMethods.some((method) => method.id === payment)
+    ) {
+      setPayment(null);
+      setPaymentNotice(
+        "A forma de pagamento escolhida foi desativada pela loja. Escolha outra ou combine na confirmação.",
+      );
+    }
+  }, [payment, paymentMethods, paymentMethodsQuery.data]);
 
   const stepValid = [
     items.length > 0 &&
       priceNotices.length === 0 &&
       (unavailable.length === 0 || confirmWithoutUnavailable) &&
+      unknownStockConfirmed &&
       !errors.minimum,
     !errors.name && !errors.phone,
     fulfillment === "pickup"
@@ -384,7 +441,7 @@ export function CheckoutScheduler({
         !errors.district &&
         !errors.date &&
         !errors.slot,
-    !couponBlocked && loyaltyPointsValid,
+    !couponBlocked && loyaltyPointsValid && paymentSelectionValid,
     // Revisão: tudo válido + reconfirmação de preço/indisponível quando houver aviso.
     items.length > 0 &&
       !errors.name &&
@@ -396,6 +453,8 @@ export function CheckoutScheduler({
         (!errors.cep && !errors.address && !errors.number && !errors.district)) &&
       !couponBlocked &&
       loyaltyPointsValid &&
+      paymentSelectionValid &&
+      unknownStockConfirmed &&
       priceNotices.length === 0 &&
       !priceChangedPending &&
       (unavailable.length === 0 || confirmWithoutUnavailable),
@@ -455,6 +514,7 @@ export function CheckoutScheduler({
     substitution,
     recoveryConsent,
     couponCode ?? "",
+    unknownStockConfirmed ? currentUnknownSignature : "",
     loyaltyRequested ? requestedPoints : 0,
     loyaltyRequested ? (chosenReward?.id ?? "") : "",
   ]);
@@ -527,6 +587,7 @@ export function CheckoutScheduler({
           ),
           expectedUnitPrice: i.unitPrice,
           expectedLineTotal: i.lineTotal,
+          ...(hasUnknownStock(i) && unknownStockConfirmed ? { unknownStockConfirmed: true } : {}),
         })),
         // Fase 23: campos extras via cast até o schema do servidor conhecê-los.
         // Schema atual (zod .strip) descarta o que não conhece; notes acima
@@ -601,7 +662,19 @@ export function CheckoutScheduler({
         setFailure(
           res.message ?? ERRORS[code] ?? "Não foi possível registrar o pedido. Tente novamente.",
         );
-        if (code === "items" || code === "unavailable" || code === "empty_cart") goTo(0);
+        if (unknownStockProblem(res.problems)) {
+          setUnknownStockConfirmedSignature(null);
+          goTo(0);
+        } else if (code === "items" || code === "unavailable" || code === "empty_cart") goTo(0);
+        if (code === "payment_method_unavailable") {
+          setPayment(null);
+          setPaymentNotice(
+            res.message ??
+              "Esta forma de pagamento não está disponível. Escolha outra ou combine com a loja.",
+          );
+          void paymentMethodsQuery.refetch();
+          goTo(3);
+        }
         if (code.startsWith("loyalty_")) goTo(3);
         return;
       }
@@ -615,44 +688,30 @@ export function CheckoutScheduler({
               ? raw["trackingToken"]
               : undefined;
       const dateLabel = format(date, "dd/MM/yyyy (EEEE)", { locale: ptBR });
-      const message = buildOrderMessage(
-        {
-          orderNumber: res.orderNumber,
-          name: form.name.trim(),
-          phone: form.phone.trim(),
-          address,
-          fulfillmentType: fulfillment,
-          date: dateLabel,
-          slot: slot.label,
-          items: res.items.length
-            ? res.items
-            : items.map((i) => ({
-                name: i.product.name,
-                qty: i.saleMode === "weight" ? 1 : i.qty,
-                unitPrice: i.saleMode === "weight" ? i.lineTotal : i.unitPrice,
-                ...(i.variant || i.saleMode === "weight"
-                  ? {
-                      detail: [
-                        i.variant?.name,
-                        i.saleMode === "weight"
-                          ? `≈${formatGrams(i.estimatedGrams ?? 0)} estimadas, ${formatBRL(i.unitPrice)}/kg — valor final pelo peso separado`
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · "),
-                    }
-                  : {}),
-              })),
-          subtotal: res.subtotal,
-          deliveryFee: res.deliveryFee,
-          discount: res.discount,
-          total: res.total,
-          paymentMethod: payment,
-          notes,
-          ...(couponCode ? { couponCode } : {}),
-        },
-        formatBRL,
-      );
+      const recordedItems = res.items;
+      const message = recordedItems.length
+        ? buildOrderMessage(
+            {
+              orderNumber: res.orderNumber,
+              name: form.name.trim(),
+              phone: form.phone.trim(),
+              address,
+              fulfillmentType: fulfillment,
+              date: dateLabel,
+              slot: slot.label,
+              items: recordedItems,
+              subtotal: res.subtotal,
+              deliveryFee: res.deliveryFee,
+              discount: res.discount,
+              total: res.total,
+              paymentMethod: payment,
+              paymentLabel: res.paymentMethodLabel ?? paymentLabel,
+              notes,
+              ...(couponCode ? { couponCode } : {}),
+            },
+            formatBRL,
+          )
+        : `Olá! Acabei de registrar o pedido *${res.orderNumber}* na loja, total ${formatBRL(res.total)}. O resumo detalhado dos itens não carregou aqui; aguardo a confirmação da loja. Obrigado!`;
       saveOrder({
         items: items.map((i) => ({
           productId: i.product.id,
@@ -675,7 +734,7 @@ export function CheckoutScheduler({
         fulfillment,
         dateLabel,
         slotLabel: slot.label,
-        paymentLabel,
+        paymentLabel: res.paymentMethodLabel ?? paymentLabel,
         ...(res.loyaltyPoints != null ? { loyaltyPoints: res.loyaltyPoints } : {}),
         ...(res.loyaltyDiscountCents != null
           ? { loyaltyDiscountCents: res.loyaltyDiscountCents }
@@ -752,7 +811,7 @@ export function CheckoutScheduler({
       )}
       <div className="flex justify-between">
         <dt className="text-muted-foreground">
-          Desconto{couponCode ? ` (cupom ${couponCode}, estimado)` : ""}
+          Desconto (promoções{couponCode ? ` + cupom ${couponCode}` : ""}, estimado)
         </dt>
         <dd className="font-medium">
           {estimatedDiscount > 0 ? `−${formatBRL(estimatedDiscount)}` : formatBRL(0)}
@@ -799,6 +858,33 @@ export function CheckoutScheduler({
       </div>
       <div className="mt-1 space-y-1 text-sm text-muted-foreground">{children}</div>
     </section>
+  );
+
+  const unknownStockConfirmation = unknownItems.length > 0 && (
+    <div className="rounded-md border border-primary/40 bg-accent p-3 text-sm text-accent-foreground">
+      <p className="font-semibold">Estoque a confirmar</p>
+      <p className="mt-1 text-xs">
+        A loja ainda não controla o estoque de{" "}
+        {unknownItems.length === 1 ? "1 item" : `${unknownItems.length} itens`} deste pedido (
+        {unknownItems
+          .slice(0, 3)
+          .map((i) => i.product.name)
+          .join(", ")}
+        {unknownItems.length > 3 ? "…" : ""}). Isso não garante disponibilidade: a loja confere
+        antes de confirmar e avisa se algo faltar.
+      </p>
+      <label className="mt-2 flex min-h-11 items-start gap-2">
+        <input
+          type="checkbox"
+          checked={unknownStockConfirmed}
+          onChange={(e) =>
+            setUnknownStockConfirmedSignature(e.target.checked ? currentUnknownSignature : null)
+          }
+          className="mt-0.5 size-4 shrink-0 accent-primary"
+        />
+        <span>Entendo e confirmo o pedido com estoque a confirmar pela loja.</span>
+      </label>
+    </div>
   );
 
   const whenLabel = fulfillment === "pickup" ? "retirada" : "entrega";
@@ -884,6 +970,7 @@ export function CheckoutScheduler({
                     {i.saleMode === "weight"
                       ? `${formatBRL(i.unitPrice)}/kg — valor final pelo peso separado`
                       : `${formatBRL(i.unitPrice)} cada`}
+                    {hasUnknownStock(i) ? " · estoque a confirmar" : ""}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
@@ -942,6 +1029,7 @@ export function CheckoutScheduler({
               </span>
             </label>
           )}
+          {unknownStockConfirmation}
           {errors.minimum && (
             <p role="alert" className="text-xs text-destructive">
               Pedido mínimo de {formatBRL(cfg.minOrder)} — faltam{" "}
@@ -1334,32 +1422,68 @@ export function CheckoutScheduler({
               Pagamento {fulfillment === "pickup" ? "na retirada" : "na entrega"} — nenhum valor é
               cobrado agora e o pedido só é confirmado pela loja depois da conferência.
             </p>
-            <div
-              className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3"
-              role="radiogroup"
-              aria-label={`Forma de pagamento na ${whenLabel}`}
-            >
-              {PAYMENT_METHODS.map((p) => (
+            {paymentMethodsQuery.isLoading ? (
+              <p className="mt-2 text-sm text-muted-foreground" aria-live="polite">
+                Carregando formas de pagamento da loja…
+              </p>
+            ) : paymentConfigFailed ? (
+              <div
+                role="alert"
+                className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+              >
+                <p>
+                  Não foi possível carregar as formas de pagamento agora. Você pode combinar com a
+                  loja na confirmação ou tentar de novo.
+                </p>
                 <button
-                  key={p.id}
                   type="button"
-                  role="radio"
-                  aria-checked={payment === p.id}
-                  onClick={() => setPayment(payment === p.id ? null : p.id)}
-                  className={`min-h-11 rounded-md border px-2 py-2 text-sm font-medium transition-colors ${
-                    payment === p.id
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border hover:border-primary"
-                  }`}
+                  onClick={() => void paymentMethodsQuery.refetch()}
+                  className="mt-2 min-h-11 rounded-md border border-destructive/40 px-3 font-semibold"
                 >
-                  {p.id === "card_on_delivery" ? `Cartão na ${whenLabel}` : p.label}
+                  Tentar de novo
                 </button>
-              ))}
-            </div>
+              </div>
+            ) : paymentMethods.length === 0 ? (
+              <p className="mt-2 rounded-md bg-accent p-3 text-sm text-accent-foreground">
+                Nenhuma forma presencial está ativa agora; combine o pagamento com a loja na
+                confirmação.
+              </p>
+            ) : (
+              <div
+                className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3"
+                role="radiogroup"
+                aria-label={`Forma de pagamento na ${whenLabel}`}
+              >
+                {paymentMethods.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={payment === p.id}
+                    onClick={() => {
+                      setPaymentNotice(null);
+                      setPayment(payment === p.id ? null : (p.id as PaymentMethod));
+                    }}
+                    className={`min-h-11 rounded-md border px-2 py-2 text-sm font-medium transition-colors ${
+                      payment === p.id
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border hover:border-primary"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {paymentNotice && (
+              <p role="alert" className="mt-2 text-xs text-destructive">
+                {paymentNotice}
+              </p>
+            )}
             <p className="mt-1 text-[11px] text-muted-foreground">
               {payment
-                ? `Você paga ${paymentLabel} na ${whenLabel}.`
-                : "Sem escolha agora? Toque de novo para desmarcar e combine com a loja na confirmação."}
+                ? `Você paga ${paymentLabel ?? "na forma escolhida"} na ${whenLabel}.`
+                : "Sem escolha agora? Combine com a loja na confirmação."}
             </p>
           </div>
           <div>
@@ -1461,8 +1585,8 @@ export function CheckoutScheduler({
                         {loyaltyRewards.map((r) => {
                           const affordable = loyaltyAvailable - requestedPoints >= r.pointsCost;
                           const belowMin =
-                            r.minSubtotalCents != null && subtotal * 100 < r.minSubtotalCents;
-                          const estimate = rewardEstimateBRL(r, subtotal);
+                            r.minSubtotalCents != null && loyaltyBase * 100 < r.minSubtotalCents;
+                          const estimate = rewardEstimateBRL(r, loyaltyBase, remainingDeliveryFee);
                           return (
                             <label
                               key={r.id}
@@ -1486,7 +1610,7 @@ export function CheckoutScheduler({
                                   {!affordable
                                     ? ` · faltam ${r.pointsCost - (loyaltyAvailable - requestedPoints)} pts (considerando os pontos escolhidos)`
                                     : belowMin
-                                      ? ` · exige ${formatBRL((r.minSubtotalCents ?? 0) / 100)} em produtos`
+                                      ? ` · exige ${formatBRL((r.minSubtotalCents ?? 0) / 100)} em produtos após o desconto promocional`
                                       : ""}
                                 </span>
                               </span>
@@ -1576,6 +1700,7 @@ export function CheckoutScheduler({
             </div>
           )}
 
+          {unknownStockConfirmation}
           {reviewSection(
             "Itens",
             0,
@@ -1777,7 +1902,11 @@ export function CheckoutScheduler({
             ? "Confirme os novos preços para continuar."
             : step === 0 && unavailable.length > 0 && !confirmWithoutUnavailable
               ? "Confirme continuar sem os itens esgotados, ou substitua/remova acima."
-              : "Preencha os campos destacados para continuar."}
+              : step === 0 && !unknownStockConfirmed
+                ? "Confirme o estoque a confirmar para continuar."
+                : step === 3 && !paymentSelectionValid
+                  ? "Escolha uma forma de pagamento disponível ou combine com a loja."
+                  : "Preencha os campos destacados para continuar."}
         </p>
       )}
       <CartSyncStatus className="mt-3" />

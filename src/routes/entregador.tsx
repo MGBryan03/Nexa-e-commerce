@@ -50,6 +50,25 @@ function EntregadorPage() {
         </Link>
       </p>
     );
+  else if (role.isError)
+    body = (
+      <div
+        role="alert"
+        className="mx-auto max-w-xl rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-center text-sm"
+      >
+        <p className="font-semibold">Não foi possível verificar seu cadastro agora.</p>
+        <p className="mt-1 text-muted-foreground">
+          Isso não significa que você não seja entregador; tente novamente.
+        </p>
+        <button
+          type="button"
+          onClick={() => void role.refetch()}
+          className="mt-3 min-h-11 rounded-md bg-primary px-4 font-semibold text-primary-foreground"
+        >
+          Tentar de novo
+        </button>
+      </div>
+    );
   else if (!role.data?.isCourier)
     body = (
       <p className="py-20 text-center">

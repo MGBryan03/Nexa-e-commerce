@@ -136,7 +136,7 @@ Pontos críticos desse grupo:
 ### RLS / autorização
 
 - RLS está habilitado nas tabelas (98 `ALTER TABLE … ENABLE ROW LEVEL
-  SECURITY` distintos no grep; Fase 38 registrou 97 tabelas com RLS no
+SECURITY` distintos no grep; Fase 38 registrou 97 tabelas com RLS no
   projeto real) e o desenho dono-só/admin é consistente **para uma loja**.
 - Mas a autorização de equipe é global: ~197 ocorrências de `has_role` e
   ~33 de `has_permission` nas migrations, nenhuma escopada por loja.
@@ -388,11 +388,11 @@ registrado com valor, então **nenhum custo em R$ é afirmado aqui**. A
 avaliação, na decisão, compara três modelos com cotação datada de cada
 fornecedor:
 
-| Modelo | Custo fixo por cliente | Custo que escala | Risco/operação |
-|---|---|---|---|
-| **Cópia por cliente** (vigente) | Projeto Supabase + deploy + domínio próprios por mercado | Suporte e atualização repetidos N vezes | Isolamento máximo; migration/deploy N vezes, frota diverge |
-| **Banco compartilhado multi-tenant** (este plano) | Quase zero marginal de infra | Compute/storage/egress/backup do projeto único, suporte | Um erro de isolamento vaza todos; restore/noisy-neighbor afetam todos |
-| **Projeto por tenant, app único** | Projeto Supabase por mercado, um deploy | Orquestração de migrations em N projetos | Isolamento forte com um código só; operação de frota de bancos |
+| Modelo                                            | Custo fixo por cliente                                   | Custo que escala                                        | Risco/operação                                                        |
+| ------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------- |
+| **Cópia por cliente** (vigente)                   | Projeto Supabase + deploy + domínio próprios por mercado | Suporte e atualização repetidos N vezes                 | Isolamento máximo; migration/deploy N vezes, frota diverge            |
+| **Banco compartilhado multi-tenant** (este plano) | Quase zero marginal de infra                             | Compute/storage/egress/backup do projeto único, suporte | Um erro de isolamento vaza todos; restore/noisy-neighbor afetam todos |
+| **Projeto por tenant, app único**                 | Projeto Supabase por mercado, um deploy                  | Orquestração de migrations em N projetos                | Isolamento forte com um código só; operação de frota de bancos        |
 
 Itens para cotar/medir antes de precificar o SaaS: plano Supabase
 (compute, storage de mídia, egress, backup/PITR, MAU de Auth), hospedagem
@@ -418,7 +418,6 @@ escopo de loja, não um ajuste.
   sem UI multi-empresa, outro e-commerce = cópia em deploy/banco próprios,
   pagamento online e integração ERP/PDV desativados até homologação e
   autorização próprias (Fases 21/24).
-
 
 ## Implementado nesta fase (0031)
 

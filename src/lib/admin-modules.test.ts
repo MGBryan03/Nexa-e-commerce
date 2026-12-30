@@ -132,7 +132,7 @@ describe("registry de módulos do admin", () => {
       estoque: "stock.view",
       clientes: "customers.view",
       promocoes: "campaigns.view",
-      entregas: "deliveries.view",
+      entregas: "deliveries.approve",
       financeiro: "payments.view",
       "fidelidade-recorrencias": "customers.view",
       midia: "media.view",
@@ -194,9 +194,9 @@ describe("acesso por permissão (Fase 29)", () => {
   });
 
   it("accessibleAdminModules lista só o que o cargo abre, na ordem da navegação", () => {
-    expect(accessibleAdminModules(permissionsForRole("entregador")).map((m) => m.key)).toEqual([
-      "entregas",
-    ]);
+    // Entregador usa /entregador (próprias entregas), não o painel admin:
+    // deliveries.view/edit não abre fila/config/entregadores da loja.
+    expect(accessibleAdminModules(permissionsForRole("entregador"))).toEqual([]);
     expect(accessibleAdminModules(permissionsForRole("estoquista")).map((m) => m.key)).toEqual([
       "produtos",
       "estoque",
@@ -213,7 +213,7 @@ describe("acesso por permissão (Fase 29)", () => {
   });
 
   it("rota permitida resolve para ela mesma com permissões", () => {
-    expect(resolveAdminModule("entregas", permissionsForRole("entregador"))).toBe("entregas");
+    expect(resolveAdminModule("entregas", permissionsForRole("gerente"))).toBe("entregas");
     expect(resolveAdminModule("financeiro", permissionsForRole("financeiro"))).toBe("financeiro");
     expect(resolveAdminModule("promocoes", permissionsForRole("marketing"))).toBe("promocoes");
     expect(resolveAdminModule("funcionarios-permissoes", permissionsForRole("gerente"))).toBe(
@@ -225,9 +225,11 @@ describe("acesso por permissão (Fase 29)", () => {
   });
 
   it("rota sem permissão cai no primeiro módulo permitido, não no padrão cego", () => {
-    // Entregador não tem dashboard.view: padrão seria tela negada.
-    expect(resolveAdminModule("financeiro", permissionsForRole("entregador"))).toBe("entregas");
-    expect(resolveAdminModule("visao-geral", permissionsForRole("entregador"))).toBe("entregas");
+    // Entregador não abre módulo admin; cai no padrão negado, sem vazar fila.
+    expect(resolveAdminModule("financeiro", permissionsForRole("entregador"))).toBe(
+      DEFAULT_ADMIN_MODULE,
+    );
+    expect(canAccessAdminModule("entregas", permissionsForRole("entregador"))).toBe(false);
     expect(resolveAdminModule("configuracoes", permissionsForRole("estoquista"))).toBe("produtos");
     expect(resolveAdminModule("funcionarios-permissoes", permissionsForRole("separador"))).toBe(
       "pedidos",
@@ -238,7 +240,9 @@ describe("acesso por permissão (Fase 29)", () => {
   });
 
   it("chave inválida ou indisponível com permissões cai no primeiro permitido", () => {
-    expect(resolveAdminModule("nao-existe", permissionsForRole("entregador"))).toBe("entregas");
+    expect(resolveAdminModule("nao-existe", permissionsForRole("entregador"))).toBe(
+      DEFAULT_ADMIN_MODULE,
+    );
     expect(resolveAdminModule(null, permissionsForRole("estoquista"))).toBe("produtos");
     expect(resolveAdminModule("clientes", permissionsForRole("proprietario"))).toBe("clientes");
     expect(resolveAdminModule("clientes", permissionsForRole("marketing"))).toBe("visao-geral");

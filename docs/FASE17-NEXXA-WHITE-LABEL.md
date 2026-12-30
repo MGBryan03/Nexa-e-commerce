@@ -37,12 +37,12 @@ Regras que não mudam:
 
 ### 2.1 Conceitos
 
-| Conceito | Significado |
-| --- | --- |
-| `tenant` | Cliente da Nexxa (empresa contratante). Dono dos dados comerciais. |
-| `store` | Loja/vitrine do tenant. Unidade de catálogo, preço, estoque, pedido, entrega e marca. Um tenant pode ter várias lojas; o Mercado Matos começa com uma. |
-| `store_member` | Vínculo usuário ↔ loja com papel (ex.: `owner`, `admin`, `operator`, `finance`). Substitui, para dados de loja, o papel global `admin` atual. |
-| `platform_admin` | Equipe Nexxa. Acesso de suporte/operação auditado; **não** é o `admin` da loja e não deve ser confundido com ele. |
+| Conceito                | Significado                                                                                                                                                                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tenant`                | Cliente da Nexxa (empresa contratante). Dono dos dados comerciais.                                                                                                                                                                             |
+| `store`                 | Loja/vitrine do tenant. Unidade de catálogo, preço, estoque, pedido, entrega e marca. Um tenant pode ter várias lojas; o Mercado Matos começa com uma.                                                                                         |
+| `store_member`          | Vínculo usuário ↔ loja com papel (ex.: `owner`, `admin`, `operator`, `finance`). Substitui, para dados de loja, o papel global `admin` atual.                                                                                                  |
+| `platform_admin`        | Equipe Nexxa. Acesso de suporte/operação auditado; **não** é o `admin` da loja e não deve ser confundido com ele.                                                                                                                              |
 | branding/config da loja | Nome, logo, cores (tokens), WhatsApp, formas de pagamento, textos institucionais, domínio/subdomínio, regras de entrega. Vive no banco por loja; `src/config/store.ts` vira apenas fallback histórico/dev da loja única, não fonte multi-loja. |
 
 Nomes de tabelas/colunas acima são o **contrato-alvo**. Antes de homologar,

@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
@@ -176,11 +177,6 @@ export interface IntegrationDivergenceRow {
 // Helpers
 // ---------------------------------------------------------------------------
 
-async function assertAdmin(db: Db, userId: string) {
-  const { data, error } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (error || !data) throw new Error("Acesso restrito a administradores.");
-}
-
 const RPC_ERROR_LABELS: Record<string, string> = {
   forbidden: "Sem permissão para esta operação de integração.",
   connection_not_found: "Conexão de integração não encontrada.",
@@ -231,7 +227,7 @@ export const getIntegrationOverview = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "integrations.view");
     const connections = await listConnections(db, data.store_id);
     if (connections.error) {
       if (isMissingIntegrationMigrationError(connections.error)) {
@@ -349,7 +345,7 @@ export const saveIntegrationConnection = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "integrations.edit");
     // Update preserva o que foi omitido (salvar configuração não
     // desconecta nem apaga homologação); criação nasce disconnected.
     let existing: IntegrationConnectionRow | null = null;
@@ -428,7 +424,7 @@ export const listIntegrationQueue = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "integrations.view");
     const table = data.direction === "inbox" ? "integration_inbox" : "integration_outbox";
     let q = loose(db)
       .from<IntegrationQueueRow[]>(table)
@@ -457,7 +453,7 @@ export const listIntegrationLogs = createServerFn({ method: "GET" })
   .inputValidator((d: ListIntegrationLogsInput) => parseOrThrow(listIntegrationLogsSchema, d ?? {}))
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "integrations.view");
     let q = loose(db)
       .from<IntegrationLogRow[]>("integration_logs")
       .select("*", { count: "exact" })
@@ -477,7 +473,7 @@ export const listIntegrationLinks = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "integrations.view");
     let q = loose(db)
       .from<IntegrationLinkRow[]>("integration_entity_links")
       .select("*", { count: "exact" })
@@ -507,7 +503,7 @@ export const listIntegrationDivergences = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "integrations.view");
     let q = loose(db)
       .from<IntegrationDivergenceRow[]>("integration_reconciliation_divergences")
       .select("*", { count: "exact" })
@@ -534,7 +530,7 @@ export const requeueIntegrationEvent = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "integrations.edit");
     const fn =
       data.direction === "inbox" ? "requeue_integration_inbox" : "requeue_integration_outbox";
     const args =
@@ -563,7 +559,7 @@ export const startIntegrationReconciliation = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "integrations.edit");
     const { data: result, error } = await loose(db).rpc("start_integration_reconciliation", {
       _connection_id: data.connection_id,
       _scope: data.scope,
@@ -600,7 +596,7 @@ export const getIntegrationDiagnostic = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "integrations.view");
     const connections = await listConnections(db);
     if (connections.error) {
       if (isMissingIntegrationMigrationError(connections.error)) {

@@ -55,7 +55,7 @@ export const Route = createFileRoute("/categoria/$slug")({
       ...(category?.emoji ? { emoji: category.emoji } : {}),
       products: page.products,
       total: page.total,
-      page: deps.pagina,
+      page: page.page,
       pageSize: CATEGORY_PAGE_SIZE,
       sort: deps.ordem,
     };

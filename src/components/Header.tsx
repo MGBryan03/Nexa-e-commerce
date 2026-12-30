@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { STORE_NAME, STORE_TAGLINE, formatWhatsappDisplay } from "@/config/store";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -19,7 +19,17 @@ import {
 import { Logo } from "./Logo";
 import { SearchBox } from "./SearchBox";
 import { useCart } from "@/lib/cart";
-import { useCatalog } from "@/lib/catalog";
+import { useCatalog, useDeliveryConfig } from "@/lib/catalog";
+import { findZone } from "@/lib/delivery";
+import {
+  clearStoredCep,
+  formatCep,
+  isCompleteCep,
+  readStoredCep,
+  storeCep,
+  subscribeStoredCep,
+} from "@/lib/cep-storage";
+import { formatBRL } from "@/data/products";
 import { useAuth } from "@/lib/auth";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -73,7 +83,27 @@ export function Header({
     ""
   ).split(" ")[0];
   const [open, setOpen] = useState(false);
-  const [cep, setCep] = useState("");
+  const deliveryConfig = useDeliveryConfig();
+  const [cep, setCep] = useState(() => formatCep(readStoredCep() ?? ""));
+  useEffect(
+    () =>
+      subscribeStoredCep((stored) => {
+        setCep((current) => {
+          const next = formatCep(stored ?? "");
+          return current === next ? current : next;
+        });
+      }),
+    [],
+  );
+  const cepComplete = isCompleteCep(cep);
+  const cepZone = cepComplete ? findZone(cep, deliveryConfig) : undefined;
+  const cepStatus = !cep
+    ? "Informe para ver a entrega"
+    : !cepComplete
+      ? "CEP incompleto"
+      : cepZone
+        ? `Entrega ${formatBRL(cepZone.feeOverride ?? deliveryConfig.fee)}`
+        : "Fora da área de entrega";
 
   return (
     <header className="sticky top-0 z-50">
@@ -109,14 +139,27 @@ export function Header({
           <div className="ml-auto flex items-center gap-1">
             <label className="hidden items-center gap-2 rounded-full bg-primary-dark px-3 py-2 text-xs xl:flex">
               <MapPin className="size-4" />
-              <input
-                autoComplete="postal-code"
-                value={cep}
-                onChange={(e) => setCep(e.target.value)}
-                placeholder="Informar CEP"
-                aria-label="Informar CEP para entrega"
-                className="w-24 bg-transparent outline-none placeholder:text-primary-foreground/70"
-              />
+              <span className="flex flex-col">
+                <input
+                  autoComplete="postal-code"
+                  inputMode="numeric"
+                  maxLength={9}
+                  value={cep}
+                  onChange={(e) => {
+                    const next = formatCep(e.target.value);
+                    setCep(next);
+                    if (isCompleteCep(next)) storeCep(next);
+                    else if (!next) clearStoredCep();
+                  }}
+                  placeholder="Informar CEP"
+                  aria-label="Informar CEP para entrega"
+                  aria-describedby="header-cep-status"
+                  className="w-24 bg-transparent outline-none placeholder:text-primary-foreground/70"
+                />
+                <span id="header-cep-status" className="text-[10px] opacity-90" aria-live="polite">
+                  {cepStatus}
+                </span>
+              </span>
             </label>
             <ThemeToggle />
             {admin.data?.isAdmin && (

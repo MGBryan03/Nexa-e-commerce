@@ -169,24 +169,24 @@ describe("contrato do servidor/painel (Fase 32 admin)", () => {
   const functions = readFileSync("src/lib/loyalty-admin.functions.ts", "utf8");
   const panel = readFileSync("src/components/admin/LoyaltyPanel.tsx", "utf8");
 
-  it("toda server function exige autenticação + has_role(admin)", () => {
+  it("toda server function exige autenticação + permissão granular", () => {
     const handlers = functions.match(/createServerFn\(/g) ?? [];
     const middlewares = functions.match(/\.middleware\(\[requireSupabaseAuth\]\)/g) ?? [];
     expect(middlewares.length).toBe(handlers.length);
-    expect(functions).toContain('db.rpc("has_role", { _user_id: userId, _role: "admin" })');
+    expect(functions).not.toContain("await assertAdmin(");
     expect(
-      functions.match(/await assertAdmin\(db, context\.userId\)/g)?.length,
+      functions.match(/await assertPermission\(db, context\.userId, "/g)?.length,
     ).toBeGreaterThanOrEqual(8);
   });
 
-  it("service role só no scheduler, depois de admin + RBAC", () => {
+  it("service role só no scheduler, depois de settings.administer", () => {
     const occurrences = functions.match(/supabaseAdmin/g) ?? [];
     // import dinâmico + uso na RPC (e menções em comentário).
     expect(functions).toContain('rpc("process_due_subscriptions")');
-    expect(functions.indexOf("await assertAdmin")).toBeLessThan(
-      functions.indexOf('import("@/integrations/supabase/client.server")'),
-    );
-    expect(functions).toContain('assertPermission(db, context.userId, "customers.edit")');
+    expect(
+      functions.lastIndexOf('assertPermission(db, context.userId, "settings.administer")'),
+    ).toBeLessThan(functions.indexOf('import("@/integrations/supabase/client.server")'));
+    expect(functions).toContain('assertPermission(db, context.userId, "settings.administer")');
     expect(occurrences.length).toBeLessThanOrEqual(4);
   });
 

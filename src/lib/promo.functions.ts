@@ -4,6 +4,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { parseOrThrow } from "@/lib/admin-schemas";
+import { assertPermission } from "@/lib/rbac-server";
+import type { Permission } from "@/lib/rbac-core";
 import { publicDb } from "@/lib/catalog.functions";
 import { checkCheckoutRateLimit, requestIpMaterial } from "@/lib/checkout.functions";
 import {
@@ -63,8 +65,10 @@ import {
  * pública (RLS) só enxerga promoção automática ativa; a linha do cupom
  * é lida aqui no servidor (service role) e só o resultado volta.
  *
- * Admin: requireSupabaseAuth + has_role(admin) no servidor, RLS
- * reforça, sem service role no painel.
+ * Admin: requireSupabaseAuth + permissão granular `campaigns.*` no
+ * servidor (admin legado/proprietário têm todas). Depois da autorização,
+ * o CRUD usa service role para `customer_id` nunca precisar de grant
+ * público/autenticado; a leitura pública não seleciona essa coluna.
  */
 
 type Db = SupabaseClient<Database>;
@@ -113,7 +117,7 @@ export interface PromotionRow {
   type: Promotion["type"];
   status: "draft" | "active" | "paused" | "ended";
   coupon_code: string | null;
-  customer_id: string | null;
+  customer_id?: string | null;
   percent_bps: number | null;
   amount_cents: number | null;
   promo_price_cents: number | null;
@@ -178,7 +182,7 @@ export interface PromotionRedemptionRow {
   id: string;
   promotion_id: string;
   order_id: string;
-  customer_id: string | null;
+  customer_id?: string | null;
   customer_phone: string | null;
   coupon_code: string | null;
   discount_cents: number;
@@ -191,9 +195,14 @@ export interface PromotionRedemptionRow {
 // Helpers
 // ---------------------------------------------------------------------------
 
-async function assertAdmin(db: Db, userId: string) {
-  const { data, error } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (error || !data) throw new Error("Acesso restrito a administradores.");
+async function assertPromoPermission(db: Db, userId: string, permission: Permission) {
+  await assertPermission(db, userId, permission);
+}
+
+/** Service role só depois da permissão granular acima. */
+async function adminDb(): Promise<Db> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin as unknown as Db;
 }
 
 function dbFail(where: string, error: DbError, userMessage: string): never {
@@ -212,11 +221,16 @@ function dbFail(where: string, error: DbError, userMessage: string): never {
 }
 
 const PUBLIC_PROMOTION_COLUMNS =
-  "id, store_id, name, description, type, status, coupon_code, customer_id, " +
+  "id, store_id, name, description, type, status, coupon_code, " +
   "percent_bps, amount_cents, promo_price_cents, combo_price_cents, buy_qty, " +
   "pay_qty, min_qty, min_subtotal_cents, max_qty, starts_at, ends_at, timezone, " +
   "active_weekdays, start_time, end_time, priority, stackable, exclusive_group, " +
   "audience, usage_limit_total, usage_limit_per_customer, rule, created_at, updated_at";
+/** Admin/servidor: inclui o cliente exclusivo, fora da leitura pública. */
+const ADMIN_PROMOTION_COLUMNS = PUBLIC_PROMOTION_COLUMNS.replace(
+  "coupon_code, ",
+  "coupon_code, customer_id, ",
+);
 
 /**
  * Linha do banco -> Promotion do promo-core. starts_at/ends_at NULL viram
@@ -396,18 +410,33 @@ interface ProductPriceRow {
 export type ValidateCouponResult =
   | {
       ok: true;
-      couponCode: string;
-      promotionId: string;
-      promotionName: string;
+      /** Nulo na estimativa só de promoções automáticas. */
+      couponCode: string | null;
+      promotionId: string | null;
+      promotionName: string | null;
       subtotalCents: number;
-      /** Desconto do cupom (mercadoria ou frete, conforme o tipo). */
+      /** Compatibilidade: desconto total de MERCADORIA (automáticas + cupom). */
       discountCents: number;
+      merchandiseDiscountCents: number;
+      automaticDiscountCents: number;
+      automaticMerchandiseDiscountCents: number;
+      couponDiscountCents: number;
+      couponMerchandiseDiscountCents: number;
       shippingDiscountCents: number;
+      totalDiscountCents: number;
       deliveryFeeCents: number | null;
       totalCents: number;
-      applied: { promotionId: string; name: string; type: string; discountCents: number }[];
+      applied: {
+        promotionId: string;
+        name: string;
+        type: string;
+        discountCents: number;
+        coupon: boolean;
+      }[];
     }
   | { ok: false; error: string; message: string };
+
+export type EstimatePromotionsResult = ValidateCouponResult;
 
 const REJECT_TO_COUPON_ERROR: Record<string, string> = {
   inactive: "inactive",
@@ -434,13 +463,15 @@ export const validateCoupon = createServerFn({ method: "POST" })
   .inputValidator((d: ValidateCouponInput) => parseOrThrow(validateCouponSchema, d))
   .handler(async ({ data }): Promise<ValidateCouponResult> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const couponCode = normalizeCouponCode(data.couponCode) ?? "";
+    const couponCode = normalizeCouponCode(data.couponCode);
     // Fase 38: anti-enumeração de cupom (20/10min por IP confiável).
+    // Estimativa automática sem cupom é leitura comum do carrinho e usa
+    // balde/limite próprios, sem afrouxar a enumeração de códigos.
     const rl = await checkCheckoutRateLimit(
       supabaseAdmin,
       "quote",
-      `coupon:${requestIpMaterial()}`,
-      20,
+      couponCode ? `coupon:${requestIpMaterial()}` : `promo-estimate:${requestIpMaterial()}`,
+      couponCode ? 20 : 180,
       600,
     );
     if (!rl.allowed)
@@ -529,15 +560,21 @@ export const validateCoupon = createServerFn({ method: "POST" })
     // para o motivo da recusa ser o certo). Leitura server-side apenas.
     let promotionsQuery = loose(supabaseAdmin)
       .from<PromotionRow[]>("promotions")
-      .select(PUBLIC_PROMOTION_COLUMNS)
+      .select(ADMIN_PROMOTION_COLUMNS)
       .limit(500);
-    promotionsQuery = orderStoreId
-      ? promotionsQuery.or(
-          `and(coupon_code.is.null,status.eq.active,or(store_id.eq.${orderStoreId},store_id.is.null)),coupon_code.eq.${couponCode}`,
-        )
-      : promotionsQuery.or(
-          `and(coupon_code.is.null,status.eq.active,store_id.is.null),coupon_code.eq.${couponCode}`,
-        );
+    promotionsQuery = couponCode
+      ? orderStoreId
+        ? promotionsQuery.or(
+            `and(coupon_code.is.null,status.eq.active,or(store_id.eq.${orderStoreId},store_id.is.null)),coupon_code.eq.${couponCode}`,
+          )
+        : promotionsQuery.or(
+            `and(coupon_code.is.null,status.eq.active,store_id.is.null),coupon_code.eq.${couponCode}`,
+          )
+      : orderStoreId
+        ? promotionsQuery.or(
+            `and(coupon_code.is.null,status.eq.active,or(store_id.eq.${orderStoreId},store_id.is.null))`,
+          )
+        : promotionsQuery.or(`and(coupon_code.is.null,status.eq.active,store_id.is.null)`);
     const promotions = await promotionsQuery;
     if (promotions.error) {
       if (isMissingPromoMigrationError(promotions.error)) {
@@ -557,10 +594,12 @@ export const validateCoupon = createServerFn({ method: "POST" })
         orderStoreId == null ||
         row.store_id === orderStoreId,
     );
-    const couponRow = rows
-      .filter((row) => row.coupon_code === couponCode)
-      .sort((a, b) => Number(b.status !== "ended") - Number(a.status !== "ended"))[0];
-    if (!couponRow) return fail("not_found");
+    const couponRow = couponCode
+      ? rows
+          .filter((row) => row.coupon_code === couponCode)
+          .sort((a, b) => Number(b.status !== "ended") - Number(a.status !== "ended"))[0]
+      : undefined;
+    if (couponCode && !couponRow) return fail("not_found");
 
     const targets = await loadTargets(
       supabaseAdmin,
@@ -654,26 +693,48 @@ export const validateCoupon = createServerFn({ method: "POST" })
     const result = evaluatePromotions({
       lines,
       promotions: rows.map((row) => promotionRowToCore(row, targets.get(row.id) ?? [])),
-      couponCode,
+      ...(couponCode ? { couponCode } : {}),
       ...(userId ? { customerId: userId } : {}),
       isFirstPurchase,
       deliveryFeeCents: deliveryFeeCents ?? 0,
       usage,
     });
 
-    const appliedCoupon = result.applied.find((a) => a.promotionId === couponRow.id);
-    if (!appliedCoupon) {
+    const appliedCoupon = couponRow
+      ? result.applied.find((a) => a.promotionId === couponRow.id)
+      : undefined;
+    if (couponRow && !appliedCoupon) {
       const rejectedCoupon = result.rejected.find((r) => r.promotionId === couponRow.id);
       return fail(REJECT_TO_COUPON_ERROR[rejectedCoupon?.reason ?? ""] ?? "not_applicable");
     }
+    const couponDiscountCents = appliedCoupon?.discountCents ?? 0;
+    const couponMerchandiseDiscountCents =
+      appliedCoupon && appliedCoupon.type !== "free_shipping" ? couponDiscountCents : 0;
+    const couponShippingDiscountCents =
+      appliedCoupon?.type === "free_shipping" ? couponDiscountCents : 0;
+    const merchandiseDiscountCents = result.discountCents;
+    const automaticMerchandiseDiscountCents = Math.max(
+      0,
+      merchandiseDiscountCents - couponMerchandiseDiscountCents,
+    );
+    const automaticShippingDiscountCents = Math.max(
+      0,
+      result.shippingDiscountCents - couponShippingDiscountCents,
+    );
     return {
       ok: true,
       couponCode,
-      promotionId: couponRow.id,
-      promotionName: couponRow.name,
+      promotionId: couponRow?.id ?? null,
+      promotionName: couponRow?.name ?? null,
       subtotalCents: result.subtotalCents,
-      discountCents: appliedCoupon.discountCents,
+      discountCents: merchandiseDiscountCents,
+      merchandiseDiscountCents,
+      automaticDiscountCents: automaticMerchandiseDiscountCents + automaticShippingDiscountCents,
+      automaticMerchandiseDiscountCents,
+      couponDiscountCents,
+      couponMerchandiseDiscountCents,
       shippingDiscountCents: result.shippingDiscountCents,
+      totalDiscountCents: merchandiseDiscountCents + result.shippingDiscountCents,
       deliveryFeeCents,
       totalCents: result.totalCents,
       applied: result.applied.map((a) => ({
@@ -681,6 +742,7 @@ export const validateCoupon = createServerFn({ method: "POST" })
         name: a.name,
         type: a.type,
         discountCents: a.discountCents,
+        coupon: couponRow != null && a.promotionId === couponRow.id,
       })),
     };
   });
@@ -752,11 +814,11 @@ export const listPromotions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: ListPromotionsInput) => parseOrThrow(listPromotionsSchema, d ?? {}))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.view");
+    const db = await adminDb();
     let q = loose(db)
       .from<PromotionRow[]>("promotions")
-      .select(PUBLIC_PROMOTION_COLUMNS, { count: "exact" })
+      .select(ADMIN_PROMOTION_COLUMNS, { count: "exact" })
       .order("priority", { ascending: false })
       .order("created_at", { ascending: false })
       .range(data.offset, data.offset + data.limit - 1);
@@ -779,11 +841,11 @@ export const getPromotion = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: PromotionIdInput) => parseOrThrow(promotionIdSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.view");
+    const db = await adminDb();
     const { data: row, error } = await loose(db)
       .from<PromotionRow>("promotions")
-      .select(PUBLIC_PROMOTION_COLUMNS)
+      .select(ADMIN_PROMOTION_COLUMNS)
       .eq("id", data.id)
       .maybeSingle();
     if (error) dbFail("getPromotion", error, "Não foi possível carregar a promoção.");
@@ -796,19 +858,23 @@ export const savePromotion = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: SavePromotionInput) => parseOrThrow(savePromotionSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(
+      context.supabase,
+      context.userId,
+      data.id ? "campaigns.edit" : "campaigns.create",
+    );
+    const db = await adminDb();
     const row = promotionWriteRow(data, context.userId);
     const q = data.id
       ? loose(db)
           .from<PromotionRow>("promotions")
           .update(row)
           .eq("id", data.id)
-          .select(PUBLIC_PROMOTION_COLUMNS)
+          .select(ADMIN_PROMOTION_COLUMNS)
       : loose(db)
           .from<PromotionRow>("promotions")
           .insert({ ...row, created_by: context.userId })
-          .select(PUBLIC_PROMOTION_COLUMNS);
+          .select(ADMIN_PROMOTION_COLUMNS);
     const { data: saved, error } = await q.single();
     if (error || !saved) {
       dbFail(
@@ -826,8 +892,8 @@ export const deletePromotion = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: PromotionIdInput) => parseOrThrow(promotionIdSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.delete");
+    const db = await adminDb();
     // Com resgate, excluir apagaria a trilha: encerra em vez de apagar.
     const { data: redemptions, error: redemptionsError } = await loose(db)
       .from<{ id: string }[]>("promotion_redemptions")
@@ -849,11 +915,11 @@ export const duplicatePromotion = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: PromotionIdInput) => parseOrThrow(promotionIdSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.create");
+    const db = await adminDb();
     const { data: original, error } = await loose(db)
       .from<PromotionRow>("promotions")
-      .select(PUBLIC_PROMOTION_COLUMNS)
+      .select(ADMIN_PROMOTION_COLUMNS)
       .eq("id", data.id)
       .maybeSingle();
     if (error) dbFail("duplicatePromotionRead", error, "Não foi possível duplicar a promoção.");
@@ -869,7 +935,7 @@ export const duplicatePromotion = createServerFn({ method: "POST" })
       type: original.type,
       status: "draft",
       coupon_code: original.coupon_code ? `${original.coupon_code}-COPIA`.slice(0, 40) : null,
-      customer_id: original.customer_id,
+      customer_id: original.customer_id ?? null,
       percent_bps: original.percent_bps,
       amount_cents: original.amount_cents,
       promo_price_cents: original.promo_price_cents,
@@ -898,7 +964,7 @@ export const duplicatePromotion = createServerFn({ method: "POST" })
     const { data: saved, error: insertError } = await loose(db)
       .from<PromotionRow>("promotions")
       .insert(copy)
-      .select(PUBLIC_PROMOTION_COLUMNS)
+      .select(ADMIN_PROMOTION_COLUMNS)
       .single();
     if (insertError || !saved) {
       dbFail(
@@ -942,13 +1008,13 @@ export const setPromotionStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: SetPromotionStatusInput) => parseOrThrow(setPromotionStatusSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.edit");
+    const db = await adminDb();
     const { data: saved, error } = await loose(db)
       .from<PromotionRow>("promotions")
       .update({ status: data.status, updated_by: context.userId })
       .eq("id", data.id)
-      .select(PUBLIC_PROMOTION_COLUMNS)
+      .select(ADMIN_PROMOTION_COLUMNS)
       .single();
     if (error || !saved) {
       dbFail(
@@ -965,13 +1031,13 @@ export const activatePromotion = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: PromotionIdInput) => parseOrThrow(promotionIdSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.edit");
+    const db = await adminDb();
     const { data: saved, error } = await loose(db)
       .from<PromotionRow>("promotions")
       .update({ status: "active", updated_by: context.userId })
       .eq("id", data.id)
-      .select(PUBLIC_PROMOTION_COLUMNS)
+      .select(ADMIN_PROMOTION_COLUMNS)
       .single();
     if (error || !saved) {
       dbFail(
@@ -988,13 +1054,13 @@ export const endPromotion = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: PromotionIdInput) => parseOrThrow(promotionIdSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.edit");
+    const db = await adminDb();
     const { data: saved, error } = await loose(db)
       .from<PromotionRow>("promotions")
       .update({ status: "ended", updated_by: context.userId })
       .eq("id", data.id)
-      .select(PUBLIC_PROMOTION_COLUMNS)
+      .select(ADMIN_PROMOTION_COLUMNS)
       .single();
     if (error || !saved) {
       dbFail(
@@ -1015,8 +1081,8 @@ export const getPromotionPerformance = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: PromotionIdInput) => parseOrThrow(promotionIdSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.view");
+    const db = await adminDb();
     const { data: rows, error } = await loose(db)
       .from<PromotionRedemptionRow[]>("promotion_redemptions")
       .select(
@@ -1086,8 +1152,8 @@ export const listPromotionBanners = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: ListPromotionMediaInput) => parseOrThrow(listPromotionMediaSchema, d ?? {}))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.view");
+    const db = await adminDb();
     let q = loose(db)
       .from<PromotionBannerRow[]>("promotion_banners")
       .select("*")
@@ -1104,8 +1170,12 @@ export const savePromotionBanner = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: SavePromotionBannerInput) => parseOrThrow(savePromotionBannerSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(
+      context.supabase,
+      context.userId,
+      data.id ? "campaigns.edit" : "campaigns.create",
+    );
+    const db = await adminDb();
     const row = mediaWriteRow(data, context.userId);
     const q = data.id
       ? loose(db)
@@ -1132,8 +1202,8 @@ export const deletePromotionBanner = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: PromotionIdInput) => parseOrThrow(promotionIdSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.delete");
+    const db = await adminDb();
     const { error } = await loose(db).from("promotion_banners").delete().eq("id", data.id);
     if (error) dbFail("deletePromotionBanner", error, "Não foi possível excluir o banner.");
     return { ok: true };
@@ -1143,8 +1213,8 @@ export const listPromotionShowcases = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: ListPromotionMediaInput) => parseOrThrow(listPromotionMediaSchema, d ?? {}))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.view");
+    const db = await adminDb();
     let q = loose(db)
       .from<PromotionShowcaseRow[]>("promotion_showcases")
       .select("*")
@@ -1161,8 +1231,12 @@ export const savePromotionShowcase = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: SavePromotionShowcaseInput) => parseOrThrow(savePromotionShowcaseSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(
+      context.supabase,
+      context.userId,
+      data.id ? "campaigns.edit" : "campaigns.create",
+    );
+    const db = await adminDb();
     const row = { ...mediaWriteRow(data, context.userId), layout: data.layout };
     const q = data.id
       ? loose(db)
@@ -1189,8 +1263,8 @@ export const deletePromotionShowcase = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: PromotionIdInput) => parseOrThrow(promotionIdSchema, d))
   .handler(async ({ data, context }) => {
-    const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPromoPermission(context.supabase, context.userId, "campaigns.delete");
+    const db = await adminDb();
     const { error } = await loose(db).from("promotion_showcases").delete().eq("id", data.id);
     if (error) dbFail("deletePromotionShowcase", error, "Não foi possível excluir a vitrine.");
     return { ok: true };
@@ -1199,3 +1273,6 @@ export const deletePromotionShowcase = createServerFn({ method: "POST" })
 /** Aliases do contrato original do painel (mesmas funções, sem duplicar regra). */
 export const listPromotionsAdmin = listPromotions;
 export const promotionPerformance = getPromotionPerformance;
+
+/** Estimativa de automáticas + cupom opcional (mesmo motor do validateCoupon). */
+export const estimatePromotions = validateCoupon;

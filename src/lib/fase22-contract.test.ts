@@ -236,7 +236,7 @@ describe("Fase 22 — servidor: promo.functions e orders.functions", () => {
     expect(schemas).not.toContain("unitPriceCents: z.");
   });
 
-  it("admin CRUD/duplicar/ativar/encerrar/desempenho com requireSupabaseAuth+has_role", () => {
+  it("admin CRUD/duplicar/ativar/encerrar/desempenho com requireSupabaseAuth+campaigns.*", () => {
     for (const fn of [
       "listPromotions",
       "getPromotion",
@@ -257,7 +257,12 @@ describe("Fase 22 — servidor: promo.functions e orders.functions", () => {
       expect(functions).toContain(`export const ${fn}`);
     }
     expect(functions).toContain("requireSupabaseAuth");
-    expect(functions).toContain('db.rpc("has_role", { _user_id: userId, _role: "admin" })');
+    expect(functions).toContain("await assertPermission(db, userId, permission)");
+    expect(functions).toContain('"campaigns.view"');
+    expect(functions).toContain('"campaigns.create"');
+    expect(functions).toContain('"campaigns.edit"');
+    expect(functions).toContain('"campaigns.delete"');
+    expect(functions).not.toContain("await assertAdmin(");
     expect(functions).toContain("promotion_redemptions");
   });
 

@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
@@ -256,11 +257,6 @@ export interface StockLotItem extends StockLotRow {
 // ---------------------------------------------------------------------------
 
 /** Toda função administrativa valida o papel no servidor; o banco reforça via RLS. */
-async function assertAdmin(db: Db, userId: string) {
-  const { data, error } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (error || !data) throw new Error("Acesso restrito a administradores.");
-}
-
 /** Erros levantados de propósito pelas RPCs da 0011, traduzidos. */
 const RPC_ERROR_LABELS: Record<string, string> = {
   forbidden: "Sem permissão para esta operação de estoque.",
@@ -494,7 +490,7 @@ export const getStockOverview = createServerFn({ method: "GET" })
   .inputValidator((d: GetStockOverviewInput) => parseOrThrow(getStockOverviewSchema, d ?? {}))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "stock.view");
 
     const balanceQuery = storeFilter(
       loose(db).from<StockBalanceRow[]>("inventory_balances").select("*"),
@@ -651,7 +647,7 @@ export const listStockMovements = createServerFn({ method: "GET" })
   .inputValidator((d: ListStockMovementsInput) => parseOrThrow(listStockMovementsSchema, d ?? {}))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "stock.view");
     let query = storeFilter(
       loose(db).from<StockMovementRow[]>("stock_movements").select("*", { count: "exact" }),
       data.store_id,
@@ -717,7 +713,7 @@ export const adjustStock = createServerFn({ method: "POST" })
   .inputValidator((d: AdjustStockInput) => parseOrThrow(adjustStockSchema, d))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "stock.edit");
     const type = data.movement_type ?? data.type ?? data.kind ?? "adjustment";
     const quantity = (data.quantity ?? data.delta) as number;
     const idempotencyKey = data.idempotency_key ?? newIdempotencyKey("adjust");
@@ -776,7 +772,7 @@ export const listStockLots = createServerFn({ method: "GET" })
   .inputValidator((d: ListStockLotsInput) => parseOrThrow(listStockLotsSchema, d ?? {}))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "stock.view");
     let query = storeFilter(
       loose(db).from<StockLotRow[]>("stock_lots").select("*", { count: "exact" }),
       data.store_id,
@@ -833,7 +829,7 @@ export const saveStockLot = createServerFn({ method: "POST" })
   .inputValidator((d: SaveStockLotInput) => parseOrThrow(saveStockLotSchema, d))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "stock.edit");
     const row: Record<string, unknown> = {
       product_id: data.product_id,
       variant_id: data.variant_id ?? null,
@@ -882,7 +878,7 @@ export const updateStockSettings = createServerFn({ method: "POST" })
   .inputValidator((d: UpdateStockSettingsInput) => parseOrThrow(updateStockSettingsSchema, d))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "stock.approve");
     const rawPolicy = data.unknown_stock_policy ?? data.unknownStockPolicy;
     const rawErp = data.erp_source_of_truth ?? data.stock_source_of_truth ?? data.source_of_truth;
     const patch: Record<string, unknown> = { updated_by: context.userId };
@@ -929,7 +925,7 @@ export const startInventoryCount = createServerFn({ method: "POST" })
   .inputValidator((d: StartInventoryCountInput) => parseOrThrow(startInventoryCountSchema, d ?? {}))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "stock.edit");
 
     let productIds: string[] | null = null;
     if (data.scope === "products") productIds = data.product_ids ?? [];
@@ -1020,7 +1016,7 @@ export const submitInventoryCount = createServerFn({ method: "POST" })
   .inputValidator((d: SubmitInventoryCountInput) => parseOrThrow(submitInventoryCountSchema, d))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "stock.approve");
     const idempotencyKey = data.idempotency_key ?? newIdempotencyKey("count");
 
     let count: InventoryCountRow | null = null;
@@ -1176,7 +1172,7 @@ export const importStockAdjustments = createServerFn({ method: "POST" })
   .inputValidator((d: ImportStockAdjustmentsInput) => parseOrThrow(importStockAdjustmentsSchema, d))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "stock.edit");
     const idempotencyKey = data.idempotency_key ?? newIdempotencyKey("import");
 
     let rows: StockCsvRow[];
@@ -1319,7 +1315,7 @@ export const authorizeStockReturn = createServerFn({ method: "POST" })
   .inputValidator((d: AuthorizeStockReturnInput) => parseOrThrow(authorizeStockReturnSchema, d))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "stock.approve");
     const restock =
       (data.restock ?? data.return_to_stock ?? data.condition === undefined)
         ? (data.restock ?? data.return_to_stock ?? true)

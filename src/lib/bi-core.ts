@@ -188,6 +188,8 @@ export interface BiFormula {
 }
 
 export interface BiReport {
+  /** False = reports.view sem costs.view: custo/margem redigidos no servidor. */
+  costsVisible: boolean;
   period: BiPeriod;
   summary: BiSummary;
   previous: BiSummary | null;
@@ -799,7 +801,11 @@ export function normalizeBiReport(raw: unknown, fallbackPeriod?: BiReportFallbac
     normalizeBreakdown(pick(logisticsRaw, "byRegion", "by_region"), totalNet),
   );
 
-  return {
+  const costsVisible =
+    bool(pick(r, "costsVisible", "costs_visible"), true) &&
+    bool(pick(metaRaw, "costsVisible", "costs_visible"), true);
+  const report: BiReport = {
+    costsVisible,
     period,
     summary,
     previous,
@@ -965,6 +971,56 @@ export function normalizeBiReport(raw: unknown, fallbackPeriod?: BiReportFallbac
     generatedAt:
       strOrNull(pick(r, "generatedAt", "generated_at")) ??
       strOrNull(pick(metaRaw, "generated_at", "generatedAt")),
+  };
+  return costsVisible ? report : redactBiReportCosts(report);
+}
+
+/**
+ * Remove custo/margem de um relatório já normalizado. Defesa no servidor
+ * além do wrapper da RPC (0033): reports.view sozinho não vê margem.
+ */
+export function redactBiReportCosts(report: BiReport): BiReport {
+  const redactSummary = (summary: BiSummary): BiSummary => ({
+    ...summary,
+    costCents: null,
+    grossProfitCents: null,
+    marginPercent: null,
+  });
+  const redactRows = <T extends BiBreakdownRow>(rows: T[]): T[] =>
+    rows.map((row) => ({
+      ...row,
+      costCents: null,
+      grossProfitCents: null,
+      marginPercent: null,
+    }));
+  return {
+    ...report,
+    costsVisible: false,
+    summary: redactSummary(report.summary),
+    previous: report.previous ? redactSummary(report.previous) : null,
+    comparison: { ...report.comparison, marginPercentPoints: null },
+    byProduct: redactRows(report.byProduct),
+    byCategory: redactRows(report.byCategory),
+    byDepartment: redactRows(report.byDepartment),
+    byHour: redactRows(report.byHour),
+    byWeekday: redactRows(report.byWeekday),
+    byStatus: redactRows(report.byStatus),
+    byChannel: redactRows(report.byChannel),
+    byRegion: redactRows(report.byRegion),
+    stock: {
+      ...report.stock,
+      costValueCents: null,
+      lowStockItems: report.stock.lowStockItems.map((item) => ({
+        ...item,
+        costValueCents: null,
+      })),
+      deadStockItems: report.stock.deadStockItems.map((item) => ({
+        ...item,
+        costValueCents: null,
+      })),
+    },
+    logistics: { ...report.logistics, byRegion: redactRows(report.logistics.byRegion) },
+    formulas: report.formulas.filter((formula) => formula.key !== "margin"),
   };
 }
 

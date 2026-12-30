@@ -8,6 +8,7 @@ import {
   generateOpaqueToken,
   hashOpaqueToken,
   isMissingCheckoutMigrationError,
+  loadPaymentMethodConfig,
   normalizeCep,
   PICKUP_UNAVAILABLE_MESSAGE,
   PRICE_CHANGED_MESSAGE,
@@ -36,6 +37,12 @@ import {
   isMissingPromoMigrationError,
   normalizeCouponCode,
 } from "@/lib/promo-schemas";
+import {
+  enabledPresencialPaymentMethods,
+  validatePresencialPaymentMethod,
+  type CheckoutPaymentMethod,
+} from "@/lib/payment-checkout";
+import { unknownStockProblemMessage } from "@/lib/checkout-stock";
 
 /**
  * Pedido (checkout). Fase 23: fulfillment delivery/pickup, instruções,
@@ -140,8 +147,20 @@ export type PlaceOrderResult =
       deliveryFee: number;
       discount: number;
       total: number;
-      /** Itens exatamente como gravados no servidor (nome e preço do pedido). */
-      items: { name: string; qty: number; unitPrice: number }[];
+      /** Itens exatamente como gravados no servidor, com variação/peso. */
+      items: {
+        name: string;
+        qty: number;
+        unitPrice: number;
+        subtotal: number;
+        variantId: string | null;
+        variantName: string | null;
+        saleMode: string;
+        estimatedGrams: number | null;
+        productUnit: string | null;
+      }[];
+      /** Rótulo gravado/configurado do método presencial, quando escolhido. */
+      paymentMethodLabel?: string | null;
       /** Fase 22: promoções aplicadas (snapshot do servidor), quando houver. */
       promotions?:
         | {
@@ -194,7 +213,8 @@ export type PlaceOrderResult =
         | "loyalty_unavailable"
         | "loyalty_insufficient"
         | "loyalty_reward_unavailable"
-        | "loyalty_invalid";
+        | "loyalty_invalid"
+        | "payment_method_unavailable";
       /** Fase 22: motivo/mensagem do cupom recusado, quando error é de cupom. */
       couponError?: string;
       message?: string;
@@ -208,6 +228,35 @@ const SUBSTITUTION_LABELS: Record<SubstitutionPreference, string> = {
 };
 
 /** Registra o pedido: o servidor recalcula preços, estoque, frete e capacidade da faixa. */
+
+export interface CheckoutPaymentMethodsResult {
+  ok: boolean;
+  methods: CheckoutPaymentMethod[];
+  message?: string;
+}
+
+/**
+ * Métodos presenciais habilitados em payment_methods_config. Fica neste
+ * módulo (já importado pelo checkout) para não puxar checkout.functions,
+ * que usa headers de servidor, para o bundle do cliente. Erro de leitura
+ * devolve ok=false, sem fallback estático.
+ */
+export const getCheckoutPaymentMethods = createServerFn({ method: "GET" }).handler(
+  async (): Promise<CheckoutPaymentMethodsResult> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { rows, error } = await loadPaymentMethodConfig(supabaseAdmin);
+    if (error) {
+      console.error("[checkout] payment methods", error.code, error.message);
+      return {
+        ok: false,
+        methods: [],
+        message: "Não foi possível carregar as formas de pagamento agora. Tente de novo.",
+      };
+    }
+    return { ok: true, methods: enabledPresencialPaymentMethods(rows) };
+  },
+);
+
 export const placeOrder = createServerFn({ method: "POST" })
   .inputValidator((data: PlaceOrderInput) => placeOrderSchema.parse(data))
   .handler(async ({ data }): Promise<PlaceOrderResult> => {
@@ -255,7 +304,42 @@ export const placeOrder = createServerFn({ method: "POST" })
       .eq("idempotency_key", data.idempotencyKey)
       .maybeSingle();
 
+    let paymentMethodLabel: string | null = null;
     if (!existingOrder) {
+      // Pagamento presencial é configuração do banco, não lista estática:
+      // método desativado no painel é recusado aqui, antes de criar pedido.
+      // `null` segue válido como "combinar com a loja na confirmação".
+      if (data.paymentMethod != null) {
+        const paymentConfig = await loadPaymentMethodConfig(supabaseAdmin);
+        if (paymentConfig.error) {
+          console.error(
+            "[checkout] payment config",
+            paymentConfig.error.code,
+            paymentConfig.error.message,
+          );
+          return {
+            ok: false,
+            error: "payment_method_unavailable",
+            message:
+              "Não foi possível confirmar as formas de pagamento agora. Tente de novo em instantes.",
+          } as PlaceOrderResult;
+        }
+        const paymentValidation = validatePresencialPaymentMethod(
+          data.paymentMethod,
+          paymentConfig.rows,
+        );
+        if (!paymentValidation.ok) {
+          return {
+            ok: false,
+            error: paymentValidation.error,
+            message: paymentValidation.message,
+          } as PlaceOrderResult;
+        }
+        paymentMethodLabel =
+          enabledPresencialPaymentMethods(paymentConfig.rows).find(
+            (method) => method.id === data.paymentMethod,
+          )?.label ?? null;
+      }
       // Fase 27: entrega/retirada desligadas no painel não vendem.
       // Colunas ausentes (sem a 0018) = ativo, como antes.
       const { data: fulfillmentSettings } = await supabaseAdmin
@@ -327,6 +411,7 @@ export const placeOrder = createServerFn({ method: "POST" })
         quantity: i.quantity,
         ...(i.variantId ? { variant_id: i.variantId } : {}),
         ...(i.estimatedGrams != null ? { estimated_grams: i.estimatedGrams } : {}),
+        ...(i.unknownStockConfirmed ? { unknown_stock_confirmed: true } : {}),
       })),
     };
 
@@ -348,6 +433,7 @@ export const placeOrder = createServerFn({ method: "POST" })
         deliveryDate: data.deliveryDate,
         deliverySlot: data.deliverySlot,
         couponCode,
+        paymentMethod: data.paymentMethod,
         items: data.items,
       }),
       _abandoned_session_key_hash: data.abandonedSessionId
@@ -467,12 +553,17 @@ export const placeOrder = createServerFn({ method: "POST" })
         error: (loyaltyCode ?? rpcError) as never,
         ...(rpcError === "pickup_unavailable" ? { message: PICKUP_UNAVAILABLE_MESSAGE } : {}),
         ...(loyaltyCode ? { message: loyaltyErrorMessage(loyaltyCode) } : {}),
+        ...(unknownStockProblemMessage(r["problems"] as never)
+          ? { message: unknownStockProblemMessage(r["problems"] as never) as string }
+          : {}),
         problems: r["problems"] as never,
       } as PlaceOrderResult;
     }
     const { data: rows } = await supabaseAdmin
       .from("order_items")
-      .select("product_name, quantity, unit_price")
+      .select(
+        "product_name, product_unit, quantity, unit_price, subtotal, variant_id, variant_name, sale_mode, estimated_grams",
+      )
       .eq("order_id", String(r["id"]));
     const duplicate = Boolean(r["duplicate"]);
     return {
@@ -481,6 +572,12 @@ export const placeOrder = createServerFn({ method: "POST" })
         name: x.product_name,
         qty: x.quantity,
         unitPrice: Number(x.unit_price),
+        subtotal: Number(x.subtotal),
+        variantId: x.variant_id ?? null,
+        variantName: x.variant_name ?? null,
+        saleMode: x.sale_mode ?? "unit",
+        estimatedGrams: x.estimated_grams ?? null,
+        productUnit: x.product_unit ?? null,
       })),
       duplicate,
       id: String(r["id"]),
@@ -490,6 +587,7 @@ export const placeOrder = createServerFn({ method: "POST" })
       discount: Number(r["discount"]),
       total: Number(r["total"]),
       couponCode: (r["coupon_code"] as string | null) ?? couponCode,
+      paymentMethodLabel,
       ...(r["loyalty_points"] != null || r["loyaltyPoints"] != null
         ? { loyaltyPoints: Number(r["loyalty_points"] ?? r["loyaltyPoints"]) }
         : loyaltyRequested

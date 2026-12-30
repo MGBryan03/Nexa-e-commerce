@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json, Tables, TablesInsert } from "@/integrations/supabase/types";
@@ -48,11 +49,6 @@ type MediaRow = Tables<"media_assets">;
 type LinkRow = Tables<"media_links">;
 
 /** Toda função valida o papel no servidor; o banco reforça via RLS. */
-async function assertAdmin(db: Db, userId: string) {
-  const { data, error } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (error || !data) throw new Error("Acesso restrito a administradores.");
-}
-
 /** Registra só código e mensagem do banco e devolve um texto seguro. */
 function dbFail(
   where: string,
@@ -246,7 +242,7 @@ export const listMedia = createServerFn({ method: "GET" })
   )
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "media.view");
     let q = db.from("media_assets").select("*", { count: "exact" });
     if (data.store_id !== undefined)
       q = data.store_id === null ? q.is("store_id", null) : q.eq("store_id", data.store_id);
@@ -306,7 +302,7 @@ export const registerMedia = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "media.create");
     // Idempotente por bucket+path: registrar de novo devolve o existente.
     const { data: existing, error: existingError } = await db
       .from("media_assets")
@@ -372,7 +368,7 @@ export const updateMediaAlt = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "media.edit");
     const { data: saved, error } = await db
       .from("media_assets")
       .update({ alt_text: data.alt_text })
@@ -397,7 +393,7 @@ export const linkMedia = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "media.edit");
     const media = await getMedia(db, data.media_id);
     return applyLink(db, context.userId, {
       media,
@@ -413,7 +409,7 @@ export const unlinkMedia = createServerFn({ method: "POST" })
   .inputValidator((d: { id: string }) => parseOrThrow(unlinkMediaSchema, d))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "media.edit");
     const { data: link, error } = await db
       .from("media_links")
       .select("*")
@@ -440,7 +436,7 @@ export const reorderLinks = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "media.edit");
     const { data: links, error } = await db
       .from("media_links")
       .select("*")
@@ -501,7 +497,7 @@ export const deleteMedia = createServerFn({ method: "POST" })
   .inputValidator((d: { id: string }) => parseOrThrow(deleteMediaSchema, d))
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "media.delete");
     const media = await getMedia(db, data.id);
     const { data: usageJson, error: usageError } = await db.rpc("media_usage", {
       _media_id: media.id,
@@ -563,7 +559,7 @@ export const productsWithoutPhoto = createServerFn({ method: "GET" })
   )
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "media.view");
     let q = db
       .from("products")
       .select(
@@ -597,7 +593,7 @@ export const bulkAssociate = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     const db = context.supabase;
-    await assertAdmin(db, context.userId);
+    await assertPermission(db, context.userId, "media.edit");
     let mediaQuery = db.from("media_assets").select("*").order("created_at").limit(1000);
     let productQuery = db
       .from("products")

@@ -118,6 +118,25 @@ function AdminPage() {
         </Link>
       </p>
     );
+  else if (access.isError)
+    body = (
+      <div
+        role="alert"
+        className="mx-auto max-w-xl rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-center text-sm"
+      >
+        <p className="font-semibold">Não foi possível verificar seu acesso agora.</p>
+        <p className="mt-1 text-muted-foreground">
+          Isso não significa que sua conta não seja da equipe; tente novamente.
+        </p>
+        <button
+          type="button"
+          onClick={() => void access.refetch()}
+          className="mt-3 min-h-11 rounded-md bg-primary px-4 font-semibold text-primary-foreground"
+        >
+          Tentar de novo
+        </button>
+      </div>
+    );
   else if (!access.data?.isStaff)
     body = (
       <div className="space-y-6 py-10">

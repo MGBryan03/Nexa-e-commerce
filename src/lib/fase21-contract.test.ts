@@ -255,7 +255,9 @@ describe("Fase 21 — server functions e admin", () => {
     }
     expect(functions).toContain('live_probe: "not_performed"');
     expect(functions).toContain("requireSupabaseAuth");
-    expect(functions).toContain('has_role", { _user_id: userId, _role: "admin" }');
+    expect(functions).toContain('assertPermission(db, context.userId, "integrations.view")');
+    expect(functions).toContain('assertPermission(db, context.userId, "integrations.edit")');
+    expect(functions).not.toContain("await assertAdmin(");
     // Painel não usa service role.
     expect(functions).not.toContain("supabaseAdmin");
     expect(functions).not.toContain("SERVICE_ROLE");

@@ -7,20 +7,20 @@ aprovação do estabelecimento.
 
 ## Riscos encontrados e correções
 
-| Gravidade | Achado | Correção |
-|---|---|---|
-| Alta | Revogar funcionário mantinha admin legado total e permitia auto-reativação | Trigger `0030`: inactive/revoked apaga `user_roles.admin` e desativa platform/store |
-| Alta | Cliente comum reservava estoque até 7 dias via endpoint sem uso | `reserveStock` só equipe; TTL máx. 30 min |
-| Alta | Sem MFA nas contas totais; senhas transitórias | Enrollment TOTP + revogar outras sessões em Minha conta → Segurança e dados; **trocar senhas e ativar MFA nas duas contas antes de publicar**; enforcement AAL2 no servidor fica pendente até ambos enrolarem (evitar lockout) |
-| Média-alta | XSS armazenado via JSON-LD (`</script>` em nome de produto importado) | Escape `<>&` em `jsonLdScript` |
-| Média-alta | Rate limit com IP forjável e fail-open | Só `cf-connecting-ip`; erro do antiabuso = fail-closed |
-| Média | `validateCoupon` sem limite (enumeração) | 20/10min por IP confiável |
-| Média | `getCatalog` completo como endpoint público | Virou função interna do servidor (assistente) |
-| Média | RPCs anon de escrita (quota assistente, termo de busca) | EXECUTE só `service_role` (`0030`) |
-| Média | Sem headers de segurança; sessão em localStorage | CSP/nosniff/frame DENY/referrer/permissions/COOP/HSTS(https) em toda resposta; cookie httpOnly fica como evolução |
-| Média | Senha mínima 6, sem aceite de termos | Mín. 10 letras+números (cadastro/reset); aceite versionado 2026-12-29 no cadastro; política/termos expandidos em `/sobre` |
-| Baixa | Banner `link_url` sem esquema, CSV conciliação sem anti-fórmula, SW push aceitava `//evil` | Validação https/interno, escape de fórmula, caminho interno validado |
-| Baixa | `.env` versionado (só publishable) | `.gitignore` cobre `.env*` + `.env.example`; arquivo tracked só com chave pública — remover do índice no próximo push com deleção suportada |
+| Gravidade  | Achado                                                                                     | Correção                                                                                                                                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Alta       | Revogar funcionário mantinha admin legado total e permitia auto-reativação                 | Trigger `0030`: inactive/revoked apaga `user_roles.admin` e desativa platform/store                                                                                                                                            |
+| Alta       | Cliente comum reservava estoque até 7 dias via endpoint sem uso                            | `reserveStock` só equipe; TTL máx. 30 min                                                                                                                                                                                      |
+| Alta       | Sem MFA nas contas totais; senhas transitórias                                             | Enrollment TOTP + revogar outras sessões em Minha conta → Segurança e dados; **trocar senhas e ativar MFA nas duas contas antes de publicar**; enforcement AAL2 no servidor fica pendente até ambos enrolarem (evitar lockout) |
+| Média-alta | XSS armazenado via JSON-LD (`</script>` em nome de produto importado)                      | Escape `<>&` em `jsonLdScript`                                                                                                                                                                                                 |
+| Média-alta | Rate limit com IP forjável e fail-open                                                     | Só `cf-connecting-ip`; erro do antiabuso = fail-closed                                                                                                                                                                         |
+| Média      | `validateCoupon` sem limite (enumeração)                                                   | 20/10min por IP confiável                                                                                                                                                                                                      |
+| Média      | `getCatalog` completo como endpoint público                                                | Virou função interna do servidor (assistente)                                                                                                                                                                                  |
+| Média      | RPCs anon de escrita (quota assistente, termo de busca)                                    | EXECUTE só `service_role` (`0030`)                                                                                                                                                                                             |
+| Média      | Sem headers de segurança; sessão em localStorage                                           | CSP/nosniff/frame DENY/referrer/permissions/COOP/HSTS(https) em toda resposta; cookie httpOnly fica como evolução                                                                                                              |
+| Média      | Senha mínima 6, sem aceite de termos                                                       | Mín. 10 letras+números (cadastro/reset); aceite versionado 2026-12-29 no cadastro; política/termos expandidos em `/sobre`                                                                                                      |
+| Baixa      | Banner `link_url` sem esquema, CSV conciliação sem anti-fórmula, SW push aceitava `//evil` | Validação https/interno, escape de fórmula, caminho interno validado                                                                                                                                                           |
+| Baixa      | `.env` versionado (só publishable)                                                         | `.gitignore` cobre `.env*` + `.env.example`; arquivo tracked só com chave pública — remover do índice no próximo push com deleção suportada                                                                                    |
 
 Verificado correto: 97 tabelas com RLS, nenhuma escrita anon, preço/cupom/
 estoque recalculados no servidor, CSRF middleware + Bearer, tokens só hash,

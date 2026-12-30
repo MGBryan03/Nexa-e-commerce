@@ -132,7 +132,9 @@ export const ADMIN_MODULES: readonly AdminModuleDef[] = [
     label: "Entregas",
     available: true,
     panel: "logistics",
-    requiredPermission: "deliveries.view",
+    // deliveries.view/edit é do entregador nas próprias entregas; o painel
+    // administrativo (fila/config/entregadores) exige approve (gerente+).
+    requiredPermission: "deliveries.approve",
   },
   {
     key: "financeiro",

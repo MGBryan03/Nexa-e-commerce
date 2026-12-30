@@ -83,7 +83,7 @@ export function AccountPanel({ user }: { user: User }) {
 
 function ProfileCard({ userId }: { userId: string }) {
   const qc = useQueryClient();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["profile", userId],
     queryFn: () => fetchProfile(userId),
   });
@@ -107,6 +107,19 @@ function ProfileCard({ userId }: { userId: string }) {
       <h2 className="font-bold text-foreground">Meus dados</h2>
       {isLoading ? (
         <Loading className="mt-3" />
+      ) : isError ? (
+        <div
+          role="alert"
+          className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm"
+        >
+          <p className="font-semibold">Não foi possível carregar seus dados.</p>
+          <p className="mt-1 text-muted-foreground">
+            Para não salvar por cima do cadastro, o formulário fica bloqueado até carregar.
+          </p>
+          <button type="button" className={`${btn} mt-3`} onClick={() => void refetch()}>
+            Tentar de novo
+          </button>
+        </div>
       ) : (
         <form
           className="mt-4 grid gap-3 sm:grid-cols-2"
@@ -168,7 +181,12 @@ const emptyAddress: AddressInput = {
 
 function AddressBook({ userId }: { userId: string }) {
   const qc = useQueryClient();
-  const { data: list = [], isLoading } = useQuery({
+  const {
+    data: list = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["addresses", userId],
     queryFn: fetchAddresses,
   });
@@ -195,7 +213,7 @@ function AddressBook({ userId }: { userId: string }) {
         <h2 className="flex items-center gap-2 font-bold text-foreground">
           <MapPin className="size-5 text-primary" /> Endereços de entrega
         </h2>
-        {editing === null && (
+        {editing === null && !isError && (
           <button
             onClick={() => setEditing("new")}
             className="inline-flex items-center gap-1 text-sm font-semibold text-primary"
@@ -205,7 +223,20 @@ function AddressBook({ userId }: { userId: string }) {
         )}
       </div>
 
-      {editing !== null && (
+      {isError ? (
+        <div
+          role="alert"
+          className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm"
+        >
+          <p className="font-semibold">Não foi possível carregar seus endereços.</p>
+          <p className="mt-1 text-muted-foreground">
+            Para não duplicar cadastro, criar/editar fica bloqueado até carregar.
+          </p>
+          <button type="button" className={`${btn} mt-3`} onClick={() => void refetch()}>
+            Tentar de novo
+          </button>
+        </div>
+      ) : editing !== null ? (
         <AddressForm
           userId={userId}
           initial={editing === "new" ? null : editing}
@@ -216,11 +247,11 @@ function AddressBook({ userId }: { userId: string }) {
           }}
           onCancel={() => setEditing(null)}
         />
-      )}
+      ) : null}
 
       {isLoading ? (
         <Loading className="mt-3" />
-      ) : list.length === 0 && editing === null ? (
+      ) : isError ? null : list.length === 0 && editing === null ? (
         <p className="mt-3 text-sm text-muted-foreground">
           Nenhum endereço salvo. Cadastre um para agilizar seus próximos pedidos.
         </p>

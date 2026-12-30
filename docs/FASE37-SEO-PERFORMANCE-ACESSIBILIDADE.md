@@ -30,6 +30,7 @@ ou métrica.
 ## O que mudou
 
 ### SEO (`src/lib/seo.ts`, puro e testado)
+
 - `seoHead` único: título/descrição dinâmicos, OG/Twitter, canonical.
   Canonical absoluto só com `VITE_SITE_URL` configurada (validada em
   `src/config/store.ts`); sem ela, relativo — nenhum domínio inventado.
@@ -63,11 +64,12 @@ ou métrica.
   título, canonical, breadcrumb e grade na resposta do servidor).
 
 ### Catálogo sob demanda (escalabilidade)
+
 - Root leve `getCatalogLight`: categorias + **destaques** (ofertas reais
-  + mais vendidos reais, teto 48) + entrega + marca + contagens por
-  categoria. Variantes só dos produtos pedidos (antes: até 10.000).
-  JSON dos destaques no banco real: **59.354 bytes** (−78% vs catálogo
-  completo atual; o teto não cresce com o catálogo).
+  - mais vendidos reais, teto 48) + entrega + marca + contagens por
+    categoria. Variantes só dos produtos pedidos (antes: até 10.000).
+    JSON dos destaques no banco real: **59.354 bytes** (−78% vs catálogo
+    completo atual; o teto não cresce com o catálogo).
 - Cache único de produtos (`src/lib/catalog.ts`): busca/categoria/produto
   registram o que paginaram; `useCatalog`/`byId` leem destaques + cache
   (fonte única de preço/estoque). `getProductsByIds` (teto 200, ordem
@@ -86,6 +88,7 @@ ou métrica.
   (contrato Fase 34); nunca mais no root/navegador.
 
 ### Performance
+
 - Code-split: painéis do admin lazy por módulo (chunk inicial do admin
   825.381 B → **25.370 B**; BI/recharts só ao abrir Relatórios), gaveta
   do carrinho/PWA/toasts lazy no root (Header 342.620 B → **20.950 B**;
@@ -103,6 +106,7 @@ ou métrica.
   `products_category_page_idx`, execução **0,131 ms** (23 linhas).
 
 ### Acessibilidade WCAG 2.2 AA
+
 - Skip link "Pular para o conteúdo" + `main#conteudo` focável em todas
   as rotas; landmarks (`header/nav` rotulados/`main`/`footer`), breadcrumb
   com `aria-current`, hierarquia de títulos do rodapé corrigida.
@@ -119,6 +123,7 @@ ou métrica.
   real nas fotos e "Imagem indisponível" no fallback.
 
 ## Migration 0029
+
 Índices de leitura (slug/updated_at/categoria/ofertas/marca/subcategoria,
 parciais em ativos) + RPCs agregadas `catalog_category_counts()` e
 `catalog_facets()` (só catálogo público, sem custo). Provada em Postgres
@@ -130,6 +135,7 @@ contagens somam 210) e **aplicada em gslydyfzyzukxkpjzhxx**: antes
 honestamente (contagens ausentes, facetas por fallback).
 
 ## Verificação
+
 - Testes novos: `seo.test.ts` (URL/sitemap/robots/structured/redirects),
   `fase37-contract.test.ts`, `fase37-ui.test.tsx` (breadcrumb/srcset).
 - Smoke SSR local (`vite dev`): `/` 200 com título/canonical/ofertas no
