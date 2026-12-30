@@ -134,7 +134,12 @@ export function getSaasPlan(slug: unknown): SaasPlan | null {
 export function formatPlanPrice(priceCents: number | null | undefined): string {
   if (priceCents == null || !Number.isFinite(priceCents) || priceCents < 0)
     return "Preço não definido";
-  return (priceCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  // Centavos são inteiros por contrato; fração vinda de fora arredonda
+  // para o centavo, nunca vira fração de centavo na tela.
+  return (Math.round(priceCents) / 100).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
 }
 
 /**
@@ -148,6 +153,27 @@ export function normalizeSaasLimits(plan: SaasPlan, raw: unknown): SaasLimits {
   const record = raw as Record<string, unknown>;
   for (const key of SAAS_LIMIT_KEYS) {
     const value = record[key];
+    if (value === null) out[key] = null;
+    else if (typeof value === "number" && Number.isInteger(value) && value >= 0) out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Aplica um patch parcial de limites sobre os limites ATUAIS do plano
+ * no banco (não sobre o catálogo do código): chave ausente no patch
+ * preserva o valor gravado. Sem isto, salvar só `products` resetava
+ * os demais limites customizados para o padrão do código.
+ */
+export function mergeSaasLimits(
+  plan: SaasPlan,
+  currentRaw: unknown,
+  patch: Partial<Record<SaasLimitKey, number | null>> | null | undefined,
+): SaasLimits {
+  const out = normalizeSaasLimits(plan, currentRaw);
+  if (!patch) return out;
+  for (const key of SAAS_LIMIT_KEYS) {
+    const value = patch[key];
     if (value === null) out[key] = null;
     else if (typeof value === "number" && Number.isInteger(value) && value >= 0) out[key] = value;
   }
@@ -172,18 +198,26 @@ export function checkSaasLimit(
   usage: number,
   increment = 1,
 ): SaasLimitCheck {
-  const limit = limits[key];
+  const rawLimit = limits[key];
   const safeUsage = Number.isFinite(usage) && usage > 0 ? Math.floor(usage) : 0;
-  const safeIncrement = Number.isFinite(increment) && increment > 0 ? Math.floor(increment) : 0;
-  if (limit === null)
+  // Incremento fracionário conta como 1 recurso inteiro (ceil), nunca 0:
+  // com uso no teto, 0,5 recurso novo não pode passar como "cabe".
+  const safeIncrement = Number.isFinite(increment) && increment > 0 ? Math.ceil(increment) : 0;
+  if (rawLimit === null)
     return {
       allowed: true,
-      limit,
+      limit: null,
       usage: safeUsage,
       remaining: null,
       percent: null,
       status: "unlimited",
     };
+  // Limite inválido (NaN/negativo/fração) falha fechado como teto 0,
+  // nunca libera por comparação com NaN nem devolve percent NaN.
+  const limit =
+    typeof rawLimit === "number" && Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.floor(rawLimit)
+      : 0;
   const remaining = Math.max(0, limit - safeUsage - safeIncrement);
   const percent = limit === 0 ? (safeUsage > 0 ? 100 : 0) : Math.round((safeUsage / limit) * 100);
   const allowed = safeUsage + safeIncrement <= limit;
@@ -231,6 +265,37 @@ export const SAAS_SUBSCRIPTION_STATUSES = [
 ] as const;
 export type SaasSubscriptionStatus = (typeof SAAS_SUBSCRIPTION_STATUSES)[number];
 
+/**
+ * Status que contam como assinatura vigente — mesmo conjunto do índice
+ * único `tenant_subscriptions_one_current` (0031): no máximo uma por
+ * tenant. `cancelled`/`closed` são histórico, nunca "a vigente".
+ */
+export const SAAS_CURRENT_SUBSCRIPTION_STATUSES = [
+  "trialing",
+  "active",
+  "past_due",
+  "suspended",
+] as const;
+
+export function isCurrentSubscriptionStatus(value: unknown): boolean {
+  return (SAAS_CURRENT_SUBSCRIPTION_STATUSES as readonly unknown[]).includes(value);
+}
+
+/**
+ * Como salvar uma assinatura sem ressuscitar histórico: com vigente,
+ * atualiza no lugar; sem vigente, cria linha nova — exceto cancelar/
+ * encerrar sem vigente, que é recusado (não se fabrica uma assinatura
+ * já cancelada nem se reabre a encerrada).
+ */
+export function subscriptionSaveAction(
+  hasCurrent: boolean,
+  targetStatus: SaasSubscriptionStatus | null | undefined,
+): "update" | "insert" | "reject" {
+  if (hasCurrent) return "update";
+  if (targetStatus === "cancelled" || targetStatus === "closed") return "reject";
+  return "insert";
+}
+
 export const SAAS_SUBSCRIPTION_LABELS: Record<string, string> = {
   trialing: "Teste",
   active: "Ativa",
@@ -258,7 +323,13 @@ export function effectiveSubscriptionStatus(
   subscription: SaasSubscription | null | undefined,
   now: Date = new Date(),
 ): SaasSubscriptionStatus | "trial_expired" | "none" {
-  if (!subscription?.status) return "none";
+  // Status fora do conjunto conhecido (dado corrompido/cast errado)
+  // nunca é presumido operante: vale como sem assinatura.
+  if (
+    !subscription?.status ||
+    !(SAAS_SUBSCRIPTION_STATUSES as readonly string[]).includes(subscription.status)
+  )
+    return "none";
   const t = now.getTime();
   if (subscription.status === "trialing" && subscription.trialEndsAt) {
     const end = Date.parse(subscription.trialEndsAt);
@@ -308,6 +379,23 @@ export interface SaasOnboardingProgress {
   /** Próxima etapa pendente na ordem combinada; `null` quando completo. */
   nextStep: SaasOnboardingStepKey | null;
   completed: SaasOnboardingStepKey[];
+}
+
+/**
+ * Progresso a partir do checklist gravado + status do onboarding.
+ * Tenant migrado/backfill (Mercado Matos, 0031) tem status
+ * `completed` mas checklist só com `loja_operando`: sem isto a UI
+ * mostrava 13% para uma loja já operando. Status concluído = 100%.
+ */
+export function resolveOnboardingProgress(
+  checklist: Record<string, unknown> | null | undefined,
+  status: unknown,
+): SaasOnboardingProgress {
+  if (status === "completed")
+    return onboardingProgress(SAAS_ONBOARDING_STEPS.map((step) => step.key));
+  return onboardingProgress(
+    SAAS_ONBOARDING_STEPS.filter((step) => checklist?.[step.key] === true).map((s) => s.key),
+  );
 }
 
 /** Progresso a partir das etapas concluídas (desconhecidas/duplicadas ignoradas). */
@@ -399,6 +487,40 @@ export function normalizeHostname(raw: unknown): string | null {
   return host;
 }
 
+/**
+ * Domínio registrável para um tenant: hostname normalizado com pelo
+ * menos dois rótulos e TLD alfabético (ou punycode) — recusa
+ * `localhost`, IP (`127.0.0.1`) e rótulo único, que a constraint de
+ * `tenant_domains` (0031) também recusa. É mais estrito que
+ * `normalizeHostname`, que serve para ler host de requisição.
+ */
+export function isValidTenantDomain(value: unknown): value is string {
+  const host = normalizeHostname(value);
+  // Só caixa/espaço nas pontas são tolerados: esquema, porta, caminho
+  // ou userinfo mudariam o host em silêncio e são recusados aqui.
+  if (!host || typeof value !== "string" || host !== value.trim().toLowerCase()) return false;
+  const labels = host.split(".");
+  if (labels.length < 2) return false;
+  const tld = labels[labels.length - 1] ?? "";
+  return /^[a-z]{2,}$/.test(tld) || /^xn--[a-z0-9-]+$/.test(tld);
+}
+
+/**
+ * Início do mês corrente em America/Sao_Paulo (fuso da loja, mesmo
+ * do RPC `tenant_usage_counts`), como instante UTC. Sem horário de
+ * verão desde 2019, o deslocamento é fixo em UTC-3.
+ */
+export function startOfMonthSaoPaulo(now: Date = new Date()): Date {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(now);
+  const year = Number(parts.find((p) => p.type === "year")?.value);
+  const month = Number(parts.find((p) => p.type === "month")?.value);
+  return new Date(Date.UTC(year, month - 1, 1, 3, 0, 0, 0));
+}
+
 export interface SaasTenantRef {
   slug: string;
   /** Hostnames próprios do tenant (domínio customizado), já normalizados ou não. */
@@ -433,25 +555,38 @@ export function resolveTenant(input: {
 
   let hostSlug: string | null = null;
   let hostSource: "custom-domain" | "subdomain" | null = null;
+  let ambiguous = false;
   if (host) {
-    const byDomain = active.find((t) =>
+    const byDomain = active.filter((t) =>
       (t.domains ?? []).some((domain) => normalizeHostname(domain) === host),
     );
-    if (byDomain) {
-      hostSlug = byDomain.slug;
+    if (byDomain.length > 1) {
+      // Mesmo domínio em dois tenants ativos é dado conflitante:
+      // falha fechado, nunca "o primeiro da lista vence".
+      ambiguous = true;
+    } else if (byDomain.length === 1) {
+      hostSlug = byDomain[0]!.slug;
       hostSource = "custom-domain";
     } else if (platformDomain && host.endsWith(`.${platformDomain}`)) {
       const label = host.slice(0, -(platformDomain.length + 1));
-      // Só um rótulo vira slug (a.b.plataforma não é tenant "a.b").
-      if (!label.includes(".") && active.some((t) => t.slug === label)) {
-        hostSlug = label;
-        hostSource = "subdomain";
+      // Só um rótulo vira slug (a.b.plataforma não é tenant "a.b") e
+      // slug reservado não resolve nem se existir tenant legado com ele.
+      if (!label.includes(".") && isValidTenantSlug(label)) {
+        const matches = active.filter((t) => t.slug === label);
+        if (matches.length > 1) ambiguous = true;
+        else if (matches.length === 1) {
+          hostSlug = label;
+          hostSource = "subdomain";
+        }
       }
     }
   }
+  if (ambiguous) return { kind: "unknown" };
 
   const pathSlug = parseTenantSlugFromPath(input.path);
-  const pathTenant = pathSlug && active.some((t) => t.slug === pathSlug) ? pathSlug : null;
+  const pathMatches = pathSlug ? active.filter((t) => t.slug === pathSlug) : [];
+  if (pathMatches.length > 1) return { kind: "unknown" };
+  const pathTenant = pathMatches.length === 1 ? pathSlug : null;
 
   if (hostSlug && pathTenant && hostSlug !== pathTenant)
     return { kind: "conflict", hostSlug, pathSlug: pathTenant };
@@ -522,6 +657,8 @@ export function validateSupportGrant(
     problems.push("Escopo de suporte inválido (read_only ou support).");
   if (typeof input.reason !== "string" || input.reason.trim().length < 10)
     problems.push("Informe o motivo do acesso de suporte (mínimo 10 caracteres).");
+  else if (input.reason.trim().length > 500)
+    problems.push("Motivo do acesso de suporte com no máximo 500 caracteres.");
   const start = typeof input.startsAt === "string" ? Date.parse(input.startsAt) : NaN;
   const end = typeof input.expiresAt === "string" ? Date.parse(input.expiresAt) : NaN;
   if (!Number.isFinite(start) || !Number.isFinite(end)) {

@@ -439,6 +439,13 @@ export const placeOrder = createServerFn({ method: "POST" })
           message: loyaltyErrorMessage(loyaltyCode),
         } as PlaceOrderResult;
       }
+      if (error?.message?.includes("tenant_limit_exceeded")) {
+        return {
+          ok: false,
+          error: "unavailable",
+          message: "A loja atingiu o limite de pedidos do plano neste mês. Fale com a loja.",
+        } as PlaceOrderResult;
+      }
       const reason = couponErrorReason(error);
       if (reason) {
         return {

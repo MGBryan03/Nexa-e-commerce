@@ -27,9 +27,7 @@ describe("Fase 39 — migration 0031 SaaS", () => {
       expect(sql).toContain(`CREATE TABLE IF NOT EXISTS public.${table}`);
     }
     expect(sql).toContain("ENABLE ROW LEVEL SECURITY");
-    expect(sql).toContain(
-      '"tenant_subscriptions: membro lê a própria"',
-    );
+    expect(sql).toContain('"tenant_subscriptions: membro lê a própria"');
     expect(sql).toContain('"tenant_domains: membro lê os próprios"');
     expect(sql).toContain("public.is_tenant_member(store_id)");
     expect(sql).toContain(

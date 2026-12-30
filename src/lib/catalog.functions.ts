@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import type { Category, Product, ProductVariant, StoreBranding } from "@/data/products";
 import type { DeliveryConfig } from "@/lib/delivery";
+import { STORE_SLUG } from "@/config/store";
 import {
   mapCatalogProduct,
   mapStoreBranding,
@@ -24,8 +25,13 @@ export type Catalog = {
   categoryCounts?: Record<string, number>;
 };
 
-/** Loja padrão desta vitrine enquanto não há resolução por domínio/slug. */
-export const DEFAULT_STORE_SLUG = "nexxa-ecommerce";
+/**
+ * Loja padrão desta vitrine enquanto não há resolução por domínio/slug.
+ * É o slug vigente (Mercado Matos desde a 0028, via `STORE_SLUG`): o
+ * antigo `nexxa-ecommerce` não encontrava o registro em `stores` e a
+ * personalização do banco nunca chegava à vitrine/admin.
+ */
+export const DEFAULT_STORE_SLUG = STORE_SLUG;
 
 export const PRODUCT_SELECT_LEGACY =
   "id, name, brand, category_slug, price, old_price, unit, emoji, image_url, gluten_free, lactose_free, vegan, organic, high_protein, stock, slug, images, manufacturer, subcategory, short_description, description, net_content, pack_qty, ingredients, nutrition, allergens, origin, storage_info, notes, related_ids, updated_at";

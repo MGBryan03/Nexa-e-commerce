@@ -16,6 +16,7 @@ import {
   type DashboardPaymentRow,
 } from "@/lib/admin-dashboard-core";
 import { assertPermission } from "@/lib/rbac-server";
+import { STORE_SLUG } from "@/config/store";
 import {
   adminDashboardSchema,
   bulkEditProductsSchema,
@@ -935,7 +936,7 @@ export const listStores = createServerFn({ method: "GET" })
     return data ?? [];
   });
 
-/** Configuração/marca de uma loja (padrão: slug 'nexxa-ecommerce'). */
+/** Configuração/marca de uma loja (padrão: slug vigente, Mercado Matos). */
 export const getStoreSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { slug?: string }) => parseOrThrow(getStoreSettingsSchema, d ?? {}))
@@ -944,7 +945,7 @@ export const getStoreSettings = createServerFn({ method: "GET" })
     const { data: store, error } = await context.supabase
       .from("stores")
       .select("*")
-      .eq("slug", data.slug ?? "nexxa-ecommerce")
+      .eq("slug", data.slug ?? STORE_SLUG)
       .maybeSingle();
     if (error) dbFail("getStoreSettings", error, "Não foi possível carregar a loja.");
     return store;

@@ -29,6 +29,7 @@ import {
   setSaasTenantActive,
   updateSaasPlanLimits,
   updateSaasSubscription,
+  updateSaasTenantBranding,
   updateSaasTenantPlan,
   type SaasTenantView,
 } from "@/lib/saas.functions";
@@ -63,17 +64,25 @@ export function SaasPanel() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["saas", "overview"] });
-  const run = async (action: () => Promise<unknown>, ok: string) => {
+  /** Executa uma escrita; retorna sucesso para limpar/selecionar no form. */
+  const run = async (action: () => Promise<unknown>, ok: string): Promise<boolean> => {
+    if (busy) return false;
+    setBusy(true);
     setError(null);
     setMessage(null);
     try {
       await action();
       setMessage(ok);
       await invalidate();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível concluir a ação.");
+      return false;
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -117,6 +126,7 @@ export function SaasPanel() {
           <button
             type="button"
             className={btn2}
+            disabled={busy}
             onClick={() =>
               void run(async () => {
                 const { rows } = await exportFn();
@@ -146,7 +156,13 @@ export function SaasPanel() {
 
         <div className="grid gap-3 md:grid-cols-3">
           {data.plans.map((plan) => (
-            <PlanCard key={plan.slug} plan={plan} run={run} />
+            <PlanCard
+              key={`${plan.slug}-${JSON.stringify(plan.limits)}`}
+              plan={plan}
+              run={run}
+              busy={busy}
+              migrationApplied={data.migrationApplied}
+            />
           ))}
         </div>
       </AdminCard>
@@ -159,18 +175,26 @@ export function SaasPanel() {
           className="grid gap-3 md:grid-cols-5"
           onSubmit={(event) => {
             event.preventDefault();
-            void run(
-              () =>
-                createFn({
+            void (async () => {
+              let createdId: string | null = null;
+              const ok = await run(async () => {
+                const created = await createFn({
                   data: {
                     name: newName,
                     slug: newSlug || slugifyTenantName(newName),
                     planSlug: newPlan,
                     ...(newDomain.trim() ? { domain: newDomain.trim() } : {}),
                   },
-                }),
-              "Tenant criado (inativo, em teste). Complete o onboarding para publicar.",
-            );
+                });
+                createdId = created.storeId;
+              }, "Tenant criado (inativo, em teste). Complete o onboarding para publicar.");
+              if (ok) {
+                setNewName("");
+                setNewSlug("");
+                setNewDomain("");
+                if (createdId) setSelectedId(createdId);
+              }
+            })();
           }}
         >
           <div>
@@ -227,7 +251,7 @@ export function SaasPanel() {
             />
           </div>
           <div className="flex items-end">
-            <button type="submit" className={btn}>
+            <button type="submit" className={btn} disabled={busy || !data.migrationApplied}>
               Criar tenant
             </button>
           </div>
@@ -304,7 +328,14 @@ export function SaasPanel() {
       </AdminCard>
 
       {selected && (
-        <TenantDetail key={selected.storeId} tenant={selected} plans={data.plans} run={run} />
+        <TenantDetail
+          key={selected.storeId}
+          tenant={selected}
+          plans={data.plans}
+          run={run}
+          busy={busy}
+          migrationApplied={data.migrationApplied}
+        />
       )}
     </div>
   );
@@ -314,10 +345,14 @@ function TenantDetail({
   tenant,
   plans,
   run,
+  busy,
+  migrationApplied,
 }: {
   tenant: SaasTenantView;
   plans: readonly SaasPlan[];
-  run: (action: () => Promise<unknown>, ok: string) => Promise<void>;
+  run: (action: () => Promise<unknown>, ok: string) => Promise<boolean>;
+  busy: boolean;
+  migrationApplied: boolean;
 }) {
   const planFn = useServerFn(updateSaasTenantPlan);
   const flagFn = useServerFn(setSaasFeatureFlag);
@@ -327,6 +362,7 @@ function TenantDetail({
   const grantFn = useServerFn(createSaasSupportGrant);
   const revokeFn = useServerFn(revokeSaasSupportGrant);
   const activeFn = useServerFn(setSaasTenantActive);
+  const brandingFn = useServerFn(updateSaasTenantBranding);
 
   const [planSlug, setPlanSlug] = useState<SaasPlanSlug>(tenant.planSlug ?? "essencial");
   const [status, setStatus] = useState<string>(
@@ -341,6 +377,12 @@ function TenantDetail({
   const [grantReason, setGrantReason] = useState("");
   const [grantHours, setGrantHours] = useState(4);
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
+  const [brandName, setBrandName] = useState(tenant.name);
+  const [brandLogo, setBrandLogo] = useState(tenant.branding.logoUrl ?? "");
+  const [brandColor, setBrandColor] = useState(tenant.branding.primaryColor ?? "");
+  const [brandWhatsapp, setBrandWhatsapp] = useState(tenant.branding.contactWhatsapp ?? "");
+  const [brandEmail, setBrandEmail] = useState(tenant.branding.contactEmail ?? "");
+  const [brandAddress, setBrandAddress] = useState(tenant.branding.address ?? "");
 
   return (
     <AdminCard
@@ -348,13 +390,24 @@ function TenantDetail({
       description={`Assinatura: ${SAAS_SUBSCRIPTION_LABELS[tenant.subscriptionStatus] ?? tenant.subscriptionStatus} · ${formatPlanPrice(tenant.priceCents)} · teste até ${fmtDate(tenant.trialEndsAt)} · período até ${fmtDate(tenant.currentPeriodEnd)}`}
       actions={
         tenant.active ? (
-          <button type="button" className={btn2} onClick={() => setConfirmDeactivate(true)}>
+          <button
+            type="button"
+            className={btn2}
+            disabled={busy}
+            onClick={() => setConfirmDeactivate(true)}
+          >
             Desativar tenant
           </button>
         ) : (
           <button
             type="button"
             className={btn2}
+            disabled={busy || !tenant.onboarding.complete}
+            title={
+              tenant.onboarding.complete
+                ? undefined
+                : "Complete o onboarding (go-live) antes de publicar o tenant."
+            }
             onClick={() =>
               void run(
                 () => activeFn({ data: { storeId: tenant.storeId, active: true } }),
@@ -383,6 +436,109 @@ function TenantDetail({
       />
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <section aria-label="Marca e contato do tenant">
+          <h3 className="mb-2 font-semibold">Marca e contato (personalização)</h3>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Gravado no registro do tenant (stores). A vitrine atual é a do Mercado Matos: marca de
+            outro tenant só aparece quando a operação multi-empresa for ativada.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className={label} htmlFor="saas-brand-name">
+                Nome
+              </label>
+              <input
+                id="saas-brand-name"
+                className={input}
+                value={brandName}
+                onChange={(e) => setBrandName(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label className={label} htmlFor="saas-brand-color">
+                Cor principal (#RRGGBB)
+              </label>
+              <input
+                id="saas-brand-color"
+                className={input}
+                value={brandColor}
+                placeholder="#e00202"
+                onChange={(e) => setBrandColor(e.target.value)}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className={label} htmlFor="saas-brand-logo">
+                Logo (URL https)
+              </label>
+              <input
+                id="saas-brand-logo"
+                className={input}
+                value={brandLogo}
+                placeholder="https://…"
+                onChange={(e) => setBrandLogo(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className={label} htmlFor="saas-brand-whatsapp">
+                WhatsApp (só dígitos)
+              </label>
+              <input
+                id="saas-brand-whatsapp"
+                className={input}
+                value={brandWhatsapp}
+                onChange={(e) => setBrandWhatsapp(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className={label} htmlFor="saas-brand-email">
+                E-mail de contato
+              </label>
+              <input
+                id="saas-brand-email"
+                className={input}
+                value={brandEmail}
+                onChange={(e) => setBrandEmail(e.target.value)}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className={label} htmlFor="saas-brand-address">
+                Endereço
+              </label>
+              <input
+                id="saas-brand-address"
+                className={input}
+                value={brandAddress}
+                onChange={(e) => setBrandAddress(e.target.value)}
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            className={`${btn} mt-3`}
+            disabled={busy}
+            onClick={() =>
+              void run(
+                () =>
+                  brandingFn({
+                    data: {
+                      storeId: tenant.storeId,
+                      name: brandName,
+                      logoUrl: brandLogo.trim(),
+                      primaryColor: brandColor.trim(),
+                      contactWhatsapp: brandWhatsapp.replace(/\D/g, ""),
+                      contactEmail: brandEmail.trim(),
+                      address: brandAddress.trim(),
+                    },
+                  }),
+                "Marca do tenant salva.",
+              )
+            }
+          >
+            Salvar marca
+          </button>
+        </section>
+
         <section aria-label="Uso e limites">
           <h3 className="mb-2 font-semibold">Uso × limites do plano</h3>
           <ul className="space-y-2 text-sm">
@@ -451,6 +607,7 @@ function TenantDetail({
           <button
             type="button"
             className={`${btn} mt-3`}
+            disabled={busy || !migrationApplied}
             onClick={() =>
               void run(
                 () => planFn({ data: { storeId: tenant.storeId, planSlug } }),
@@ -464,6 +621,11 @@ function TenantDetail({
 
         <section aria-label="Feature flags">
           <h3 className="mb-2 font-semibold">Feature flags (override do plano)</h3>
+          {!tenant.planSlug && (
+            <p className="mb-2 text-sm text-muted-foreground">
+              Sem plano atribuído, flag não tem efeito: atribua um plano antes de ligar/desligar.
+            </p>
+          )}
           <ul className="space-y-2 text-sm">
             {SAAS_FEATURE_KEYS.map((key) => {
               const enabled = tenant.features?.[key] ?? false;
@@ -479,6 +641,7 @@ function TenantDetail({
                   <button
                     type="button"
                     className={btn2}
+                    disabled={busy || !migrationApplied || !tenant.planSlug}
                     aria-pressed={enabled}
                     onClick={() =>
                       void run(
@@ -543,16 +706,23 @@ function TenantDetail({
               />
             </div>
           </div>
+          {tenant.planSlug && planSlug !== tenant.planSlug && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              Plano selecionado acima ainda não foi salvo; salvar a assinatura mantém o plano atual
+              do tenant.
+            </p>
+          )}
           <button
             type="button"
             className={`${btn} mt-3`}
+            disabled={busy || !migrationApplied}
             onClick={() =>
               void run(
                 () =>
                   subscriptionFn({
                     data: {
                       storeId: tenant.storeId,
-                      planSlug,
+                      planSlug: tenant.planSlug ?? planSlug,
                       status: status as (typeof SAAS_SUBSCRIPTION_STATUSES)[number],
                       trialEndsAt: trialEndsAt ? `${trialEndsAt}T23:59:59-03:00` : null,
                       currentPeriodEnd: periodEnd ? `${periodEnd}T23:59:59-03:00` : null,
@@ -577,6 +747,7 @@ function TenantDetail({
                     <input
                       type="checkbox"
                       checked={done}
+                      disabled={busy || !migrationApplied}
                       onChange={(e) =>
                         void run(
                           () =>
@@ -622,7 +793,9 @@ function TenantDetail({
                     data: { storeId: tenant.storeId, hostname: domain, kind: "custom" },
                   }),
                 "Domínio registrado (verificação DNS é etapa separada).",
-              );
+              ).then((ok) => {
+                if (ok) setDomain("");
+              });
             }}
           >
             <input
@@ -633,7 +806,7 @@ function TenantDetail({
               onChange={(e) => setDomain(e.target.value)}
               required
             />
-            <button type="submit" className={btn2}>
+            <button type="submit" className={btn2} disabled={busy || !migrationApplied}>
               Adicionar
             </button>
           </form>
@@ -690,19 +863,24 @@ function TenantDetail({
           <button
             type="button"
             className={`${btn} mt-3`}
+            disabled={busy || !migrationApplied}
             onClick={() =>
-              void run(
-                () =>
-                  grantFn({
-                    data: {
-                      storeId: tenant.storeId,
-                      scope: grantScope,
-                      reason: grantReason,
-                      validHours: grantHours,
-                    },
-                  }),
-                "Concessão de suporte criada com validade registrada.",
-              )
+              void run(async () => {
+                if (grantReason.trim().length < 10)
+                  throw new Error("Informe o motivo do acesso de suporte (mínimo 10 caracteres).");
+                if (!Number.isInteger(grantHours) || grantHours < 1 || grantHours > 168)
+                  throw new Error("Validade do suporte: inteiro de 1 a 168 horas.");
+                await grantFn({
+                  data: {
+                    storeId: tenant.storeId,
+                    scope: grantScope,
+                    reason: grantReason.trim(),
+                    validHours: grantHours,
+                  },
+                });
+              }, "Concessão de suporte criada com validade registrada.").then((ok) => {
+                if (ok) setGrantReason("");
+              })
             }
           >
             Conceder acesso de suporte
@@ -719,6 +897,7 @@ function TenantDetail({
                     <button
                       type="button"
                       className={btn2}
+                      disabled={busy || !migrationApplied}
                       onClick={() =>
                         void run(
                           () => revokeFn({ data: { grantId: grant.id } }),
@@ -742,9 +921,13 @@ function TenantDetail({
 function PlanCard({
   plan,
   run,
+  busy,
+  migrationApplied,
 }: {
   plan: SaasPlan;
-  run: (action: () => Promise<unknown>, ok: string) => Promise<void>;
+  run: (action: () => Promise<unknown>, ok: string) => Promise<boolean>;
+  busy: boolean;
+  migrationApplied: boolean;
 }) {
   const limitsFn = useServerFn(updateSaasPlanLimits);
   const [draft, setDraft] = useState<Record<string, string>>(() =>
@@ -784,22 +967,24 @@ function PlanCard({
       <button
         type="button"
         className={`${btn2} mt-3`}
+        disabled={busy || !migrationApplied}
         onClick={() =>
-          void run(
-            () =>
-              limitsFn({
-                data: {
-                  planSlug: plan.slug,
-                  limits: Object.fromEntries(
-                    SAAS_LIMIT_KEYS.map((key) => [
-                      key,
-                      draft[key]?.trim() ? Number(draft[key]) : null,
-                    ]),
-                  ),
-                },
+          void run(async () => {
+            // Vazio = ilimitado (explícito); texto inválido NUNCA vira
+            // ilimitado em silêncio (Number("abc") é NaN -> null no JSON).
+            const limits = Object.fromEntries(
+              SAAS_LIMIT_KEYS.map((key) => {
+                const raw = draft[key]?.trim() ?? "";
+                if (!raw) return [key, null];
+                if (!/^\d+$/.test(raw))
+                  throw new Error(
+                    `Limite "${SAAS_LIMIT_LABELS[key]}" inválido: inteiro ≥ 0 ou vazio (ilimitado).`,
+                  );
+                return [key, Number(raw)];
               }),
-            `Limites do plano ${plan.name} salvos (valem para todos os tenants do plano).`,
-          )
+            );
+            await limitsFn({ data: { planSlug: plan.slug, limits } });
+          }, `Limites do plano ${plan.name} salvos (valem para todos os tenants do plano).`)
         }
       >
         Salvar limites do plano

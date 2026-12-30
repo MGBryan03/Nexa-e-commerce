@@ -12,8 +12,8 @@ import {
   SAAS_SUBSCRIPTION_STATUSES,
   SAAS_SUPPORT_GRANT_MAX_HOURS,
   SAAS_SUPPORT_SCOPES,
+  isValidTenantDomain,
   isValidTenantSlug,
-  normalizeHostname,
 } from "./saas-core";
 
 export const SAAS_MIGRATION_MESSAGE =
@@ -22,9 +22,36 @@ export const SAAS_MIGRATION_MESSAGE =
   "e concessões de suporte só gravam depois da migration homologada.";
 
 const uuid = z.string().uuid("Identificador inválido.");
-const isoDateTime = z
-  .string()
-  .refine((value) => Number.isFinite(Date.parse(value)), "Data/hora inválida.");
+
+/**
+ * Data/hora completa com fuso explícito. `Date.parse` sozinho aceita
+ * "31/12/2026", data sem hora (meia-noite UTC) e rola 31/02 para
+ * março — vencimento de trial/período não pode mudar em silêncio.
+ */
+const ISO_DATE_TIME_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})$/;
+const isoDateTime = z.string().refine((value) => {
+  const match = ISO_DATE_TIME_RE.exec(value);
+  if (!match || !Number.isFinite(Date.parse(value))) return false;
+  const [, year, month, day, hour, minute, second] = match;
+  const probe = new Date(
+    Date.UTC(
+      Number(year),
+      Number(month) - 1,
+      Number(day),
+      Number(hour),
+      Number(minute),
+      Number(second ?? 0),
+    ),
+  );
+  return (
+    probe.getUTCFullYear() === Number(year) &&
+    probe.getUTCMonth() === Number(month) - 1 &&
+    probe.getUTCDate() === Number(day) &&
+    probe.getUTCHours() === Number(hour) &&
+    probe.getUTCMinutes() === Number(minute)
+  );
+}, "Data/hora inválida (use ISO 8601 com fuso, ex.: 2027-01-31T23:59:59-03:00).");
 
 export const tenantSlugSchema = z
   .string()
@@ -32,17 +59,16 @@ export const tenantSlugSchema = z
   .toLowerCase()
   .refine(isValidTenantSlug, "Slug inválido ou reservado (3–63 caracteres, letras/números/hífen).");
 
+/**
+ * Domínio do tenant como digitado (só caixa/espaço normalizam):
+ * esquema, porta, caminho e userinfo são recusados em vez de
+ * removidos em silêncio, e `localhost`/IP/rótulo único não registram.
+ */
 export const hostnameSchema = z
   .string()
   .trim()
-  .transform((value, ctx) => {
-    const host = normalizeHostname(value);
-    if (!host) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Domínio inválido." });
-      return z.NEVER;
-    }
-    return host;
-  });
+  .toLowerCase()
+  .refine(isValidTenantDomain, "Domínio inválido (ex.: loja.exemplo.com.br).");
 
 export const createTenantSchema = z
   .object({
@@ -134,6 +160,46 @@ export type CreateSupportGrantInput = z.infer<typeof createSupportGrantSchema>;
 export const revokeSupportGrantSchema = z.object({ grantId: uuid }).strict();
 export type RevokeSupportGrantInput = z.infer<typeof revokeSupportGrantSchema>;
 
+/**
+ * Personalização (marca/contato) do tenant em `stores` — mesmas
+ * regras das colunas da 0008. Campo vazio vira `null` (limpa o
+ * valor), nunca string vazia gravada. Slug não muda aqui: trocar
+ * slug quebra domínio/links e é operação separada.
+ */
+const emptyToNull = <T extends z.ZodTypeAny>(schema: T) =>
+  schema
+    .nullable()
+    .optional()
+    .or(z.literal("").transform(() => null));
+export const updateTenantBrandingSchema = z
+  .object({
+    storeId: uuid,
+    name: z.string().trim().min(2, "Informe o nome do tenant.").max(120),
+    logoUrl: emptyToNull(
+      z
+        .string()
+        .trim()
+        .max(1000)
+        .regex(/^https:\/\//, "A logo precisa ser um link https."),
+    ),
+    primaryColor: emptyToNull(
+      z
+        .string()
+        .trim()
+        .regex(/^#[0-9a-fA-F]{6}$/, "Cor principal no formato #RRGGBB."),
+    ),
+    contactWhatsapp: emptyToNull(
+      z
+        .string()
+        .trim()
+        .regex(/^[0-9]{10,15}$/, "WhatsApp: só dígitos, com DDI+DDD."),
+    ),
+    contactEmail: emptyToNull(z.string().trim().email("E-mail inválido.").max(160)),
+    address: emptyToNull(z.string().trim().min(1).max(400)),
+  })
+  .strict();
+export type UpdateTenantBrandingInput = z.infer<typeof updateTenantBrandingSchema>;
+
 export const setTenantActiveSchema = z.object({ storeId: uuid, active: z.boolean() }).strict();
 export type SetTenantActiveInput = z.infer<typeof setTenantActiveSchema>;
 
@@ -148,7 +214,13 @@ export function isMissingSaasMigrationError(
     | undefined,
 ): boolean {
   if (!error) return false;
-  if (error.code === "42P01" || error.code === "PGRST205" || error.code === "PGRST202") return true;
+  if (
+    error.code === "42P01" ||
+    error.code === "42883" ||
+    error.code === "PGRST205" ||
+    error.code === "PGRST202"
+  )
+    return true;
   const message = (error.message ?? "").toLowerCase();
   return (
     (message.includes("saas_") ||
