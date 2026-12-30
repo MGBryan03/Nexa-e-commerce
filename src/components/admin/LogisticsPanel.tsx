@@ -56,7 +56,7 @@ const errText = (e: unknown): string =>
   e instanceof Error ? e.message : typeof e === "string" ? e : "Erro inesperado.";
 const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
-export function LogisticsPanel() {
+export function LogisticsPanel({ initialFocus: _initialFocus }: { initialFocus?: string } = {}) {
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));

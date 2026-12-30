@@ -29,6 +29,7 @@ import { getCatalogLight } from "@/lib/catalog.functions";
 import { jsonLdScript, seoHead, storeJsonLd } from "@/lib/seo";
 import { THEME_INIT_SCRIPT, useTheme } from "@/lib/theme";
 import { CatalogNotice } from "@/components/CatalogNotice";
+import { usePublishedStorefront } from "@/lib/storefront-config";
 import { SectionBoundary } from "@/components/SectionBoundary";
 
 function NotFoundComponent() {
@@ -165,7 +166,16 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  return (
+    <QueryClientProvider client={queryClient}>
+      <RootInner />
+    </QueryClientProvider>
+  );
+}
+
+function RootInner() {
   const { theme } = useTheme();
+  const { config: storefront } = usePublishedStorefront();
 
   // Cores oficiais do Mercado Matos (vermelho): sobrescrevem os tokens da
   // folha. No escuro usa o vermelho claro acessível (Fase 37, AA) — o
@@ -173,44 +183,49 @@ function RootComponent() {
   useEffect(() => {
     const dark = theme ? theme === "dark" : document.documentElement.classList.contains("dark");
     const root = document.documentElement.style;
-    root.setProperty("--primary", dark ? "#ff5252" : STORE_COLORS.primary);
-    root.setProperty("--primary-dark", dark ? "#ff7a7a" : STORE_COLORS.primaryDark);
-    root.setProperty("--primary-foreground", dark ? "#171717" : "#ffffff");
-    root.setProperty("--ink", STORE_COLORS.ink);
-    root.setProperty("--ring", dark ? "#ff7a7a" : STORE_COLORS.primary);
-    root.setProperty("--sidebar-primary", dark ? "#ff5252" : STORE_COLORS.primary);
+    const isDefaultRed = storefront.colors.primary === STORE_COLORS.primary;
+    root.setProperty("--primary", dark && isDefaultRed ? "#ff5252" : storefront.colors.primary);
+    root.setProperty(
+      "--primary-dark",
+      dark && isDefaultRed ? "#ff7a7a" : storefront.colors.primaryDark,
+    );
+    root.setProperty("--primary-foreground", dark && isDefaultRed ? "#171717" : "#ffffff");
+    root.setProperty("--ink", storefront.colors.ink);
+    root.setProperty("--ring", dark && isDefaultRed ? "#ff7a7a" : storefront.colors.primary);
+    root.setProperty(
+      "--sidebar-primary",
+      dark && isDefaultRed ? "#ff5252" : storefront.colors.primary,
+    );
     root.setProperty("--sidebar-primary-foreground", dark ? "#171717" : "#ffffff");
-  }, [theme]);
+  }, [theme, storefront.colors]);
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <CartProvider>
-          <a
-            href="#conteudo"
-            className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground"
-          >
-            Pular para o conteúdo
-          </a>
-          <SectionBoundary area="aviso_catalogo" label="o aviso do catálogo" compact>
-            <CatalogNotice />
-          </SectionBoundary>
-          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-          <Outlet />
-          <MobileNav />
+    <AuthProvider>
+      <CartProvider>
+        <a
+          href="#conteudo"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground"
+        >
+          Pular para o conteúdo
+        </a>
+        <SectionBoundary area="aviso_catalogo" label="o aviso do catálogo" compact>
+          <CatalogNotice />
+        </SectionBoundary>
+        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+        <Outlet />
+        <MobileNav />
+        <Suspense fallback={null}>
+          <PwaManager />
+        </Suspense>
+        <SectionBoundary area="carrinho_gaveta" label="o carrinho lateral" compact>
           <Suspense fallback={null}>
-            <PwaManager />
+            <CartDrawer />
           </Suspense>
-          <SectionBoundary area="carrinho_gaveta" label="o carrinho lateral" compact>
-            <Suspense fallback={null}>
-              <CartDrawer />
-            </Suspense>
-          </SectionBoundary>
-          <Suspense fallback={null}>
-            <Toaster position="top-center" theme={theme ?? "light"} />
-          </Suspense>
-        </CartProvider>
-      </AuthProvider>
-    </QueryClientProvider>
+        </SectionBoundary>
+        <Suspense fallback={null}>
+          <Toaster position="top-center" theme={theme ?? "light"} />
+        </Suspense>
+      </CartProvider>
+    </AuthProvider>
   );
 }

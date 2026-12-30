@@ -35,8 +35,19 @@ export type Product = {
   vegan?: boolean;
   organic?: boolean;
   highProtein?: boolean;
-  /** Estoque: null/ausente = não controlado; 0 = esgotado. */
+  /**
+   * Estoque comercial exibível: floor do disponível (físico −
+   * reservado − bloqueado) calculado no servidor (0037);
+   * null/ausente = desconhecido (não controlado), 0 = esgotado.
+   * Nunca é o físico puro quando há reserva/bloqueio.
+   */
   stock?: number | null;
+  /** Disponível comercial exato (fracionado p/ peso); null = desconhecido. */
+  availableQty?: number | null | undefined;
+  /** Estado comercial: desconhecido ≠ indisponível. */
+  stockState?: "available" | "out_of_stock" | "unknown" | undefined;
+  /** Carimbo da disponibilidade (invalidação de cache). */
+  availabilityUpdatedAt?: string | undefined;
   /** Última atualização real no banco (lastmod/SEO); ausente = desconhecida. */
   updatedAt?: string | undefined;
   /**
@@ -87,6 +98,9 @@ export type ProductVariant = {
   oldPrice?: number | undefined;
   pricePerKg?: number | undefined;
   stock?: number | null | undefined;
+  availableQty?: number | null | undefined;
+  stockState?: "available" | "out_of_stock" | "unknown" | undefined;
+  availabilityUpdatedAt?: string | undefined;
   minStock?: number | undefined;
   sku?: string | undefined;
   ean?: string | undefined;
@@ -110,15 +124,43 @@ export type StoreBranding = {
   contactWhatsapp?: string | undefined;
   contactEmail?: string | undefined;
   address?: string | undefined;
-  /** 0036: pausa de pedidos novos + mensagem ao cliente. */
+  /** 0036/0037: pausa de pedidos novos + mensagem ao cliente. */
   ordersPaused?: boolean | undefined;
   ordersPausedMessage?: string | undefined;
+  /** 0037: estado efetivo da loja (reabertura vencida já conta aberta). */
+  operationState?: "open" | "restricted" | "temporarily_closed" | "maintenance" | undefined;
+  pauseExpectedReturnAt?: string | undefined;
+  pauseAutoReopenAt?: string | undefined;
+  pauseResponsibleName?: string | undefined;
 };
 
 export type Category = { slug: string; name: string; emoji: string; storeId?: string };
 
-/** Produto pode ser adicionado ao carrinho? */
-export const isAvailable = (p: Product) => p.stock == null || p.stock > 0;
+/** Estado comercial do produto (desconhecido ≠ indisponível). */
+export const stockStateOf = (p: {
+  stock?: number | null | undefined;
+  availableQty?: number | null | undefined;
+  stockState?: Product["stockState"];
+}): "available" | "out_of_stock" | "unknown" =>
+  p.stockState ??
+  (p.availableQty !== undefined
+    ? p.availableQty == null
+      ? "unknown"
+      : p.availableQty > 0
+        ? "available"
+        : "out_of_stock"
+    : p.stock == null
+      ? "unknown"
+      : p.stock > 0
+        ? "available"
+        : "out_of_stock");
+
+/**
+ * Produto pode ser adicionado ao carrinho? Esgotado comercial
+ * (disponível 0) não; desconhecido pode, com confirmação no
+ * checkout (política do banco) — nunca tratado como esgotado.
+ */
+export const isAvailable = (p: Product) => stockStateOf(p) !== "out_of_stock";
 
 export type DietKey = "glutenFree" | "lactoseFree" | "vegan" | "organic" | "highProtein";
 

@@ -16,6 +16,8 @@ export const SEARCH_SORTS = [
   "name",
   "popularity",
   "discount",
+  "savings",
+  "unit-price",
 ] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
 

@@ -110,11 +110,23 @@ export function previewCSV(text: string, existing: ProductInput[]) {
       warnings,
       products,
       actions,
+      ignoredColumns: [] as string[],
     };
   }
   const header = rows.shift()?.map((v) => v.trim()) ?? [];
+  // Colunas fora do contrato são ignoradas COM aviso (nunca em
+  // silêncio): o lote transacional persiste a lista no histórico.
+  const ignoredColumns = header.filter((h) => h && !(CSV_FIELDS as readonly string[]).includes(h));
+  if (ignoredColumns.length)
+    warnings.push(`Colunas ignoradas na importação: ${ignoredColumns.join(", ")}.`);
   if (!header.includes("id") && !header.includes("sku"))
-    return { errors: ["Inclua a coluna id ou sku."], warnings, products, actions };
+    return {
+      errors: ["Inclua a coluna id ou sku."],
+      warnings,
+      products,
+      actions,
+      ignoredColumns,
+    };
   if (new Set(header).size !== header.length) errors.push("Colunas duplicadas.");
   if (rows.length > 500) errors.push("Importe no máximo 500 produtos por arquivo.");
   const seen = new Set<string>();
@@ -198,7 +210,7 @@ export function previewCSV(text: string, existing: ProductInput[]) {
       actions.push(old ? "Atualizar" : "Criar");
     }
   });
-  return { errors, warnings, products, actions };
+  return { errors, warnings, products, actions, ignoredColumns };
 }
 
 /**

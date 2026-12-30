@@ -2,7 +2,13 @@ import { createServerFn } from "@tanstack/react-start";
 import { redactForLog } from "@/lib/security-core";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, Tables, TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
+import type {
+  Database,
+  Json,
+  Tables,
+  TablesInsert,
+  TablesUpdate,
+} from "@/integrations/supabase/types";
 import {
   authorityBlock,
   isMissingIntegrationMigrationError,
@@ -20,6 +26,12 @@ import { assertPermission } from "@/lib/rbac-server";
 import { STORE_SLUG } from "@/config/store";
 import {
   adminDashboardSchema,
+  adminOrdersPageSchema,
+  adminProductsPageSchema,
+  adminVariantsPageSchema,
+  importHistorySchema,
+  storeOperationHistorySchema,
+  storeOperationStateSchema,
   bulkEditProductsSchema,
   deleteVariantSchema,
   duplicateProductSchema,
@@ -48,6 +60,21 @@ function dbFail(
   console.error(`[admin] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   throw new Error(userMessage);
 }
+
+type LooseRpcResult = {
+  data: unknown;
+  error: { code?: string; message?: string } | null;
+};
+/** RPCs da 0037 ainda fora dos tipos gerados. */
+const looseRpc = (db: Db) =>
+  db as unknown as {
+    rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<LooseRpcResult>;
+  };
+const isMissingRpcError = (e: { code?: string; message?: string } | null) =>
+  !!e &&
+  (e.code === "PGRST202" ||
+    e.code === "42883" ||
+    /could not find the function|function .* does not exist/i.test(e.message ?? ""));
 
 /**
  * Fase 21: preço/promoção com fonte oficial no ERP/PDV (authority='erp'
@@ -769,13 +796,21 @@ export const updateAdminOrder = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Uma única escrita de lote, validada e atômica: não deixa importação pela metade. */
+/**
+ * Importação CSV transacional (0037, modo integral): um lote único
+ * validado por inteiro no PostgreSQL — falha em qualquer linha
+ * reverte tudo e o lote falho fica no histórico. Sem a migration,
+ * recusa honestamente em vez de voltar ao insert+upsert parcial.
+ */
 export const importAdminProducts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { text: string }) => {
+  .inputValidator((d: { text: string; fileName?: string }) => {
     if (typeof d?.text !== "string" || d.text.length > 2_000_000)
       throw new Error("CSV excede o limite de 2 MB.");
-    return { text: d.text };
+    return {
+      text: d.text,
+      fileName: typeof d.fileName === "string" ? d.fileName.slice(0, 200) : undefined,
+    };
   })
   .handler(async ({ context, data }) => {
     await assertPermission(context.supabase, context.userId, "products.edit");
@@ -809,42 +844,102 @@ export const importAdminProducts = createServerFn({ method: "POST" })
     for (const [storeId, domains] of importDomains) {
       await assertErpAuthorityAllowsPriceEdit(context.supabase, storeId, [...domains]);
     }
-    // CSV de cadastro: existente atualiza SEM stock (saldo único; a
-    // prévia já preserva e avisa), novo insere com estoque inicial.
-    // Separados porque upsert misto preencheria a coluna ausente.
-    const toRow = (p: (typeof preview.products)[number], keepStock: boolean) => {
-      const { stock: _csvStock, ...withoutStock } = p;
-      return Object.fromEntries(
-        Object.entries(keepStock ? p : withoutStock).filter(([, v]) => v !== undefined),
-      ) as TablesInsert<"products">;
+    // Lote único transacional no banco: existente sem stock (a RPC
+    // descarta e avisa), novo com estoque inicial, histórico do lote
+    // (sucesso ou falha) e rollback integral em qualquer erro.
+    const { data: result, error } = await looseRpc(context.supabase).rpc("import_products_csv", {
+      _rows: preview.products,
+      _ignored_columns: preview.ignoredColumns,
+      _warnings: preview.warnings,
+      _file_name: data.fileName ?? null,
+      _checksum: null,
+    });
+    if (error) {
+      if (isMissingRpcError(error))
+        throw new Error(
+          "Importação transacional requer a migration 0037, ainda não aplicada neste ambiente. Nenhum produto foi gravado.",
+        );
+      dbFail(
+        "import_write",
+        error,
+        "Importação não realizada: verifique códigos únicos e departamentos.",
+      );
+    }
+    const batch = result as {
+      ok?: boolean;
+      batch_id?: string;
+      created?: number;
+      updated?: number;
+      warnings?: string[];
+      ignored_columns?: string[];
+      errors?: string[];
+    } | null;
+    if (!batch?.ok)
+      throw new Error(
+        (batch?.errors?.slice(0, 10).join("\n") ||
+          "Importação não realizada: nenhum produto do lote foi gravado.") +
+          (batch?.batch_id ? ` (lote ${batch.batch_id})` : ""),
+      );
+    return {
+      count: preview.products.length,
+      created: batch.created ?? 0,
+      updated: batch.updated ?? 0,
+      batchId: batch.batch_id ?? null,
+      mode: "integral" as const,
+      ignoredColumns: batch.ignored_columns ?? preview.ignoredColumns,
+      warnings: batch.warnings ?? preview.warnings,
     };
-    const newRows = preview.products
-      .filter((p) => !existingById.has(p.id))
-      .map((p) => toRow(p, true));
-    const updateRows = preview.products
-      .filter((p) => existingById.has(p.id))
-      .map((p) => toRow(p, false));
-    if (newRows.length) {
-      const { error } = await context.supabase.from("products").insert(newRows);
-      if (error)
-        dbFail(
-          "import_write",
-          error,
-          "Importação não realizada: verifique códigos únicos e departamentos.",
-        );
-    }
-    if (updateRows.length) {
-      const { error } = await context.supabase
-        .from("products")
-        .upsert(updateRows, { onConflict: "id", defaultToNull: false });
-      if (error)
-        dbFail(
-          "import_write",
-          error,
-          "Importação não realizada: verifique códigos únicos e departamentos.",
-        );
-    }
-    return { count: preview.products.length, warnings: preview.warnings };
+  });
+
+/** Histórico de lotes de importação CSV (sucesso e falha). */
+export const listProductImportBatches = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d?: { page?: number; pageSize?: number }) =>
+    parseOrThrow(importHistorySchema, d ?? {}),
+  )
+  .handler(async ({ context, data }) => {
+    await assertPermission(context.supabase, context.userId, "products.view");
+    const from = (data.page - 1) * data.pageSize;
+    const {
+      data: rows,
+      error,
+      count,
+    } = await (
+      context.supabase as unknown as {
+        from: (t: string) => {
+          select: (
+            c: string,
+            o: { count: string },
+          ) => {
+            order: (
+              c: string,
+              o: { ascending: boolean },
+            ) => {
+              range: (
+                a: number,
+                b: number,
+              ) => PromiseLike<{
+                data: { [key: string]: Json }[] | null;
+                error: { code?: string; message?: string } | null;
+                count: number | null;
+              }>;
+            };
+          };
+        };
+      }
+    )
+      .from("product_import_batches")
+      .select("*", { count: "exact" })
+      .order("created_at", { ascending: false })
+      .range(from, from + data.pageSize - 1);
+    if (error)
+      dbFail("importHistory", error, "Histórico de importações requer a migration 0037 aplicada.");
+    return {
+      rows: rows ?? [],
+      total: count ?? 0,
+      page: data.page,
+      pageSize: data.pageSize,
+    };
   });
 
 export const bulkProductStatus = createServerFn({ method: "POST" })
@@ -1146,8 +1241,9 @@ export const saveStoreSettings = createServerFn({ method: "POST" })
   .inputValidator((d: StoreSettingsInput) => parseOrThrow(storeSettingsSchema, d))
   .handler(async ({ context, data }) => {
     await assertPermission(context.supabase, context.userId, "settings.edit");
+    const { orders_paused, orders_paused_message, ...branding } = data;
     const row = Object.fromEntries(
-      Object.entries(data).filter(([, value]) => value !== undefined),
+      Object.entries(branding).filter(([, value]) => value !== undefined),
     ) as TablesInsert<"stores">;
     const { data: saved, error } = await context.supabase
       .from("stores")
@@ -1162,6 +1258,51 @@ export const saveStoreSettings = createServerFn({ method: "POST" })
           ? "Já existe uma loja com esse slug."
           : "Não foi possível salvar a loja.",
       );
+    // Pausa pelo caminho antigo também gera histórico (0037): estado
+    // fechado/aberto via RPC. Pré-0037, grava o booleano da 0036.
+    if (orders_paused !== undefined && saved?.id) {
+      const { error: rpcError } = await looseRpc(context.supabase).rpc(
+        "set_store_operation_state",
+        {
+          _store_id: saved.id,
+          _state: orders_paused ? "temporarily_closed" : "open",
+          _reason: orders_paused ? "Pausa pelo painel da loja" : "Reabertura pelo painel da loja",
+          _public_message: orders_paused
+            ? (orders_paused_message ?? "A loja está temporariamente sem aceitar pedidos novos.")
+            : null,
+          _expected_return_at: null,
+          _auto_reopen_at: null,
+          _responsible_id: context.userId,
+          _responsible_name: null,
+        },
+      );
+      if (rpcError) {
+        if (!isMissingRpcError(rpcError))
+          dbFail("saveStorePause", rpcError, "Não foi possível pausar/reabrir a loja.");
+        const { error: legacyError } = await (
+          context.supabase as unknown as {
+            from: (t: string) => {
+              update: (v: Record<string, unknown>) => {
+                eq: (
+                  c: string,
+                  v: string,
+                ) => PromiseLike<{
+                  error: { code?: string; message?: string } | null;
+                }>;
+              };
+            };
+          }
+        )
+          .from("stores")
+          .update({
+            orders_paused,
+            orders_paused_message: orders_paused_message ?? null,
+          })
+          .eq("id", saved.id);
+        if (legacyError)
+          dbFail("saveStorePauseLegacy", legacyError, "Não foi possível pausar/reabrir a loja.");
+      }
+    }
     return saved;
   });
 
@@ -1206,4 +1347,256 @@ export const registerActualWeight = createServerFn({ method: "POST" })
       dbFail("actualWeight", error, "Não foi possível registrar o peso real.");
     }
     return result;
+  });
+
+// ---------------------------------------------------------------------------
+// Fase 24 (0037) — paginação administrativa no servidor.
+// Busca/filtros/total/ordenação no banco; exportAll devolve o
+// conjunto filtrado inteiro até o teto de exportação, com
+// `truncated` honesto se passar dele. Sem a migration, erro claro
+// (nunca lista truncada disfarçada de completa).
+// ---------------------------------------------------------------------------
+export type AdminPageRow = { [key: string]: Json };
+export type AdminPageResult<Row = AdminPageRow> = {
+  rows: Row[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  truncated: boolean;
+};
+const ADMIN_EXPORT_LIMIT = 20000;
+
+async function adminPageRpc(
+  db: Db,
+  fn: string,
+  args: Record<string, unknown>,
+  page: number,
+  pageSize: number,
+  exportAll: boolean,
+): Promise<AdminPageResult> {
+  const { data, error } = await looseRpc(db).rpc(fn, {
+    ...args,
+    _limit: exportAll ? ADMIN_EXPORT_LIMIT : pageSize,
+    _offset: exportAll ? 0 : (page - 1) * pageSize,
+  });
+  if (error) {
+    if (isMissingRpcError(error))
+      throw new Error(
+        "Paginação administrativa requer a migration 0037, ainda não aplicada neste ambiente.",
+      );
+    dbFail(fn, error, "Não foi possível carregar a listagem.");
+  }
+  const result = (data ?? {}) as {
+    rows?: AdminPageRow[];
+    total?: number;
+    truncated?: boolean;
+  };
+  const total = Number(result.total ?? 0);
+  return {
+    rows: result.rows ?? [],
+    total,
+    page: exportAll ? 1 : page,
+    pageSize: exportAll ? ADMIN_EXPORT_LIMIT : pageSize,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    truncated: result.truncated === true,
+  };
+}
+
+export const listAdminProductsPage = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d?: Record<string, unknown>) => parseOrThrow(adminProductsPageSchema, d ?? {}))
+  .handler(async ({ context, data }): Promise<AdminPageResult> => {
+    await assertPermission(context.supabase, context.userId, "products.view");
+    return adminPageRpc(
+      context.supabase,
+      "admin_products_page",
+      {
+        _q: data.q,
+        _category_slug: data.categorySlug ?? null,
+        _status: data.status ?? null,
+        _stock_state: data.stockState ?? null,
+        _sort: data.sort,
+      },
+      data.page,
+      data.pageSize,
+      data.exportAll,
+    );
+  });
+
+export const listAdminVariantsPage = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d?: Record<string, unknown>) => parseOrThrow(adminVariantsPageSchema, d ?? {}))
+  .handler(async ({ context, data }): Promise<AdminPageResult> => {
+    await assertPermission(context.supabase, context.userId, "products.view");
+    return adminPageRpc(
+      context.supabase,
+      "admin_variants_page",
+      {
+        _q: data.q,
+        _product_id: data.productId ?? null,
+        _status: data.status ?? null,
+        _stock_state: data.stockState ?? null,
+        _sort: data.sort,
+      },
+      data.page,
+      data.pageSize,
+      data.exportAll,
+    );
+  });
+
+export const listAdminOrdersPage = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d?: Record<string, unknown>) => parseOrThrow(adminOrdersPageSchema, d ?? {}))
+  .handler(async ({ context, data }): Promise<AdminPageResult> => {
+    await assertPermission(context.supabase, context.userId, "orders.view");
+    return adminPageRpc(
+      context.supabase,
+      "admin_orders_page",
+      {
+        _q: data.q,
+        _status: data.status || null,
+        _from: data.from || null,
+        _to: data.to || null,
+        _sort: data.sort,
+      },
+      data.page,
+      data.pageSize,
+      data.exportAll,
+    );
+  });
+
+// ---------------------------------------------------------------------------
+// Fase 24 (0037) — pausa/estado operacional da loja + histórico.
+// ---------------------------------------------------------------------------
+export type StoreOperationStatus = {
+  store_id: string;
+  state: "open" | "restricted" | "temporarily_closed" | "maintenance";
+  stored_state: string;
+  accepts_orders: boolean;
+  public_message: string | null;
+  expected_return_at: string | null;
+  auto_reopen_at: string | null;
+  responsible_name: string | null;
+  paused_at: string | null;
+  changed?: boolean;
+  reason?: string | null;
+};
+
+export const getStoreOperation = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { storeId: string }) => {
+    if (!/^[0-9a-f-]{36}$/i.test(d?.storeId ?? "")) throw new Error("Loja inválida.");
+    return d;
+  })
+  .handler(async ({ context, data }): Promise<StoreOperationStatus> => {
+    await assertPermission(context.supabase, context.userId, "settings.view");
+    const { data: result, error } = await looseRpc(context.supabase).rpc("store_operation_status", {
+      _store_id: data.storeId,
+    });
+    if (error || !result)
+      dbFail("storeOperation", error ?? {}, "Estado da loja requer a migration 0037 aplicada.");
+    return result as StoreOperationStatus;
+  });
+
+export const setStoreOperation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: Record<string, unknown>) => parseOrThrow(storeOperationStateSchema, d))
+  .handler(async ({ context, data }): Promise<StoreOperationStatus> => {
+    await assertPermission(context.supabase, context.userId, "settings.edit");
+    const { data: result, error } = await looseRpc(context.supabase).rpc(
+      "set_store_operation_state",
+      {
+        _store_id: data.storeId,
+        _state: data.state,
+        _reason: data.reason ?? null,
+        _public_message: data.publicMessage ?? null,
+        _expected_return_at: data.expectedReturnAt ?? null,
+        _auto_reopen_at: data.autoReopenAt ?? null,
+        _responsible_id: data.responsibleId ?? null,
+        _responsible_name: data.responsibleName ?? null,
+      },
+    );
+    if (error) {
+      if (isMissingRpcError(error))
+        throw new Error(
+          "Pausa completa da loja requer a migration 0037, ainda não aplicada neste ambiente.",
+        );
+      const message = error.message ?? "";
+      if (message.includes("store_operation_invalid"))
+        throw new Error(
+          message.replace(/^.*store_operation_invalid:\s*/, "") || "Dados da pausa inválidos.",
+        );
+      dbFail("setStoreOperation", error, "Não foi possível alterar o estado da loja.");
+    }
+    return result as StoreOperationStatus;
+  });
+
+export const listStoreOperationHistory = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: Record<string, unknown>) => parseOrThrow(storeOperationHistorySchema, d))
+  .handler(async ({ context, data }) => {
+    await assertPermission(context.supabase, context.userId, "settings.view");
+    const from = (data.page - 1) * data.pageSize;
+    const {
+      data: rows,
+      error,
+      count,
+    } = await (
+      context.supabase as unknown as {
+        from: (t: string) => {
+          select: (
+            c: string,
+            o: { count: string },
+          ) => {
+            eq: (
+              c: string,
+              v: string,
+            ) => {
+              order: (
+                c: string,
+                o: { ascending: boolean },
+              ) => {
+                range: (
+                  a: number,
+                  b: number,
+                ) => PromiseLike<{
+                  data: { [key: string]: Json }[] | null;
+                  error: { code?: string; message?: string } | null;
+                  count: number | null;
+                }>;
+              };
+            };
+          };
+        };
+      }
+    )
+      .from("store_operation_history")
+      .select("*", { count: "exact" })
+      .eq("store_id", data.storeId)
+      .order("created_at", { ascending: false })
+      .range(from, from + data.pageSize - 1);
+    if (error)
+      dbFail("storeOperationHistory", error, "Histórico da loja requer a migration 0037 aplicada.");
+    return {
+      rows: rows ?? [],
+      total: count ?? 0,
+      page: data.page,
+      pageSize: data.pageSize,
+    };
+  });
+
+/** Materializa reaberturas automáticas vencidas (painel/cron). */
+export const reopenExpiredStorePauses = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertPermission(context.supabase, context.userId, "settings.edit");
+    const { data, error } = await looseRpc(context.supabase).rpc("reopen_expired_store_pauses");
+    if (error)
+      dbFail(
+        "reopenExpiredStorePauses",
+        error,
+        "Reabertura automática requer a migration 0037 aplicada.",
+      );
+    return { reopened: Number(data ?? 0) };
   });

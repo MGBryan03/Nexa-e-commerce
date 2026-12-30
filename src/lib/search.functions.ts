@@ -19,9 +19,14 @@
 import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
-import type { Product } from "@/data/products";
+import { stockStateOf, type Product } from "@/data/products";
 import { mapCatalogProduct, type CatalogProductRow } from "@/lib/catalog-map";
-import { PRODUCT_SELECT_FASE17, PRODUCT_SELECT_LEGACY, publicDb } from "@/lib/catalog.functions";
+import {
+  applyCommercialAvailability,
+  PRODUCT_SELECT_FASE17,
+  PRODUCT_SELECT_LEGACY,
+  publicDb,
+} from "@/lib/catalog.functions";
 import {
   DIET_COLUMNS,
   normalizeSearchTerm,
@@ -30,6 +35,7 @@ import {
   type SearchPageInput,
 } from "@/lib/search-input";
 import { clampPage, pageOffset } from "@/lib/pagination";
+import { compareBySavings, compareByUnitPrice } from "@/lib/fase24-25-ui-core";
 import { resolveSingleStoreId, storeScopeOr } from "@/lib/store-resolver";
 
 export type { SearchPageInput };
@@ -40,6 +46,8 @@ export type SearchPageResult = {
   page: number;
   pageSize: number;
   source: "rpc" | "fallback";
+  /** Ordenação economia/kg-L varreu até o teto; acima dele avisa em vez de fingir exatidão. */
+  truncated?: boolean;
 };
 
 export type PopularSearchesResult = {
@@ -53,7 +61,7 @@ type Db = ReturnType<typeof publicDb>;
 async function fallbackPage(
   db: Db,
   input: SearchPageInput,
-): Promise<{ products: Product[]; total: number; page: number }> {
+): Promise<{ products: Product[]; total: number; page: number; truncated?: boolean }> {
   const storeId = await resolveSingleStoreId(db).catch(() => null);
   if (!storeId) throw new Error("Busca indisponível no momento. Tente novamente.");
   const run = (select: string, offset: number, scoped = true) => {
@@ -126,8 +134,46 @@ async function fallbackPage(
       throw new Error("Busca indisponível no momento. Tente novamente.");
     }
   }
+  let rows = result.data as unknown as CatalogProductRow[];
+  let truncated = false;
+  if (input.sort === "savings" || input.sort === "unit-price") {
+    // Sem migration nova: varre o conjunto filtrado em blocos p/ ordenar
+    // economia/preço unitário de verdade (teto honesto de 6.000).
+    const cap = Math.min(total, 6000);
+    truncated = total > cap;
+    const all: CatalogProductRow[] = [];
+    for (let offset = 0; offset < cap; offset += 60) {
+      const chunkInput = { ...input, pageSize: Math.min(60, cap - offset) };
+      const saved = input.pageSize;
+      input.pageSize = chunkInput.pageSize;
+      const chunk = await runWithLegacyFallback(offset);
+      input.pageSize = saved;
+      if (chunk.error) break;
+      all.push(...(chunk.data as unknown as CatalogProductRow[]));
+      if (!chunk.data?.length) break;
+    }
+    rows = all;
+  }
+  const products = rows.map((r) => mapCatalogProduct(r));
+  await applyCommercialAvailability(db, products);
+  const filtered = input.available
+    ? products.filter((p) => stockStateOf(p) !== "out_of_stock")
+    : products;
+  if (input.sort === "savings" || input.sort === "unit-price") {
+    filtered.sort(input.sort === "savings" ? compareBySavings : compareByUnitPrice);
+    const start = pageOffset(page, input.pageSize);
+    return {
+      products: filtered.slice(start, start + input.pageSize),
+      total,
+      page,
+      truncated,
+    } as { products: Product[]; total: number; page: number; truncated?: boolean };
+  }
   return {
-    products: (result.data as unknown as CatalogProductRow[]).map((r) => mapCatalogProduct(r)),
+    // Filtro "disponíveis" no fallback: a página já veio paginada pelo
+    // cache físico; com a 0037 a RPC filtra exato no banco e este
+    // caminho só roda se ela falhar. Esgotado comercial nunca volta.
+    products: filtered,
     total,
     page,
   };
@@ -159,6 +205,48 @@ async function assertSearchRateLimit(): Promise<void> {
 }
 
 /**
+ * Demanda de busca p/ BI (0037): registra só busca executada na
+ * página 1 sem outros filtros (zero resultado = catálogo não tem,
+ * não filtro do cliente). Agregado diário sem PII; falha nunca
+ * derruba a busca. Pré-0037 a RPC não existe e nada é inventado.
+ */
+async function recordSearchDemand(
+  db: Db,
+  input: SearchPageInput,
+  total: number,
+  products: Product[],
+): Promise<void> {
+  const noOtherFilters =
+    !input.cats.length &&
+    !input.brands.length &&
+    !input.subcats.length &&
+    !input.units.length &&
+    !input.diets.length &&
+    !input.offers &&
+    !input.available &&
+    input.min == null &&
+    input.max == null;
+  if (!input.q.trim() || input.page !== 1 || !noOtherFilters) return;
+  const availableCount =
+    total <= products.length
+      ? products.filter((p) => stockStateOf(p) !== "out_of_stock").length
+      : null;
+  try {
+    await (
+      db as unknown as {
+        rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: unknown }>;
+      }
+    ).rpc("record_search_demand", {
+      _term: input.q,
+      _result_count: total,
+      _available_count: availableCount,
+    });
+  } catch {
+    /* demanda é best-effort */
+  }
+}
+
+/**
  * Busca paginada do catálogo (ver cabeçalho: RPC, com fallback pré-migration).
  * Residual conhecido: a RPC `search_products` (0010) não recebe loja e não
  * filtra store_id; com loja única não vaza, mas antes de uma segunda loja
@@ -186,22 +274,76 @@ export const searchCatalogPage = createServerFn({ method: "GET" })
         _limit: input.pageSize,
         _offset: pageOffset(page, input.pageSize),
       });
+    if (input.sort === "savings" || input.sort === "unit-price") {
+      try {
+        const all: Product[] = [];
+        let total = 0;
+        for (let offset = 0; offset < 6000; offset += 60) {
+          const { data: rows, error } = await db.rpc("search_products", {
+            _q: input.q,
+            _cats: input.cats,
+            _brands: input.brands,
+            _subcats: input.subcats,
+            _units: input.units,
+            _min: input.min ?? null,
+            _max: input.max ?? null,
+            _offers: input.offers,
+            _available: input.available,
+            _diets: input.diets,
+            _sort: "relevance",
+            _limit: 60,
+            _offset: offset,
+          });
+          if (error || !rows) throw error ?? new Error("search_products sem linhas");
+          if (!rows.length) break;
+          total = Number(rows[0]?.total_count ?? all.length + rows.length);
+          all.push(
+            ...rows.map((r) => ({
+              ...mapCatalogProduct(r as CatalogProductRow),
+              popularity: Number(r.popularity ?? 0),
+            })),
+          );
+          if (all.length >= Math.min(total, 6000)) break;
+        }
+        all.sort(input.sort === "savings" ? compareBySavings : compareByUnitPrice);
+        const page = clampPage(input.page, total, input.pageSize);
+        const start = pageOffset(page, input.pageSize);
+        const products = all.slice(start, start + input.pageSize);
+        await recordSearchDemand(db, input, total, products);
+        return {
+          page,
+          pageSize: input.pageSize,
+          products,
+          total,
+          source: "rpc",
+          truncated: total > 6000,
+        };
+      } catch (e) {
+        console.error("search_products unit/savings scan", redactForLog(e));
+        const fallback = await fallbackPage(db, input);
+        return { pageSize: input.pageSize, ...fallback, source: "fallback" };
+      }
+    }
     try {
       const { data: rows, error } = await rpcPage(input.page);
       if (!error && rows) {
         if (rows.length > 0) {
+          const products = rows.map((r) => ({
+            ...mapCatalogProduct(r as CatalogProductRow),
+            popularity: Number(r.popularity ?? 0),
+          }));
+          const total = Number(rows[0]?.total_count ?? 0);
+          await recordSearchDemand(db, input, total, products);
           return {
             page: input.page,
             pageSize: input.pageSize,
-            products: rows.map((r) => ({
-              ...mapCatalogProduct(r),
-              popularity: Number(r.popularity ?? 0),
-            })),
-            total: Number(rows[0]?.total_count ?? 0),
+            products,
+            total,
             source: "rpc",
           };
         }
         if (input.page === 1) {
+          await recordSearchDemand(db, input, 0, []);
           return {
             page: 1,
             pageSize: input.pageSize,
@@ -239,7 +381,7 @@ export const searchCatalogPage = createServerFn({ method: "GET" })
               page,
               pageSize: input.pageSize,
               products: last.data.map((r) => ({
-                ...mapCatalogProduct(r),
+                ...mapCatalogProduct(r as CatalogProductRow),
                 popularity: Number(r.popularity ?? 0),
               })),
               total,
@@ -258,6 +400,7 @@ export const searchCatalogPage = createServerFn({ method: "GET" })
       console.error("search_products", redactForLog(e));
     }
     const fallback = await fallbackPage(db, input);
+    await recordSearchDemand(db, input, fallback.total, fallback.products);
     return { pageSize: input.pageSize, ...fallback, source: "fallback" };
   });
 

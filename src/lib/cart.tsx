@@ -10,7 +10,7 @@ import {
 } from "react";
 import type React from "react";
 import { toast } from "sonner";
-import type { Product } from "@/data/products";
+import { isAvailable, type Product } from "@/data/products";
 import { ensureProductsByIds, isKnownMissing, registerProducts, useCatalog } from "@/lib/catalog";
 import { useAuth } from "@/lib/auth";
 import {
@@ -398,7 +398,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       // Adição rápida sem escolha (complementos/busca/despensa): 1ª variação disponível.
       const variant = opts?.variantId ? findVariant(p, opts.variantId) : defaultVariant(p);
       const variantId = variant?.id;
-      if (p.stock === 0 || (variant && !isVariantAvailable(variant))) {
+      if (!isAvailable(p) || (variant && !isVariantAvailable(variant))) {
         if (!opts?.silent)
           toast.error(`${p.name}${variant ? ` (${variant.name})` : ""} está esgotado.`);
         return 0;
@@ -667,7 +667,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           return;
         }
         const variant = findVariant(product, entry.variantId);
-        if (product.stock === 0 || (variant && !isVariantAvailable(variant))) {
+        if (!isAvailable(product) || (variant && !isVariantAvailable(variant))) {
           toast.error(`${product.name} está esgotado e continua salvo para depois.`);
           return;
         }

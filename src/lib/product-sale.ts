@@ -116,7 +116,13 @@ export function getVariants(p: Product): ProductVariant[] {
   return list.map(toVariant).filter((v): v is ProductVariant => v !== null);
 }
 
-export const isVariantAvailable = (v: ProductVariant) => v.active !== false && v.stock !== 0;
+export const isVariantAvailable = (v: ProductVariant) =>
+  v.active !== false &&
+  (v.stockState
+    ? v.stockState !== "out_of_stock"
+    : v.availableQty !== undefined
+      ? v.availableQty == null || v.availableQty > 0
+      : v.stock !== 0);
 
 export function findVariant(p: Product, variantId?: string | null): ProductVariant | undefined {
   if (!variantId) return undefined;

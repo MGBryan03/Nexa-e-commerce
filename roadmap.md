@@ -2,8 +2,8 @@
 
 > Este bloco é a fonte do estado atual. As seções por fase abaixo são
 > histórico: títulos antigos como "migration não aplicada" valiam na
-> época e estão superados — migrations `0000`–`0036` estão aplicadas no
-> projeto Supabase do mercado (`main` `e7c7132`). A `0035` e a `0036` (guia 23 etapas: estoque único, home curta, busca paginada, pausa da loja; `docs/GUIA-23-ETAPAS-0036.md`) estão aplicadas
+> época e estão superados — migrations `0000`–`0038` estão aplicadas no
+> projeto Supabase do mercado (fases 24–30 da auditoria aplicadas em 30/12/2026; smoke 210 produtos/0 pedidos/loja aberta). A `0035` e a `0036` (guia 23 etapas: estoque único, home curta, busca paginada, pausa da loja; `docs/GUIA-23-ETAPAS-0036.md`) estão aplicadas
 > (correções pré-lançamento, ver `docs/CORRECOES-PRE-LANCAMENTO-0035.md`) (rollout MFA/senha em `report`, checklist de
 > lançamento, SaaS Etapa 1a); endpoint cron de recorrência pronto sem
 > agendador externo; criação de tenant barrada por padrão. Documentação completa em
@@ -31,6 +31,36 @@
       presencial destravados; veredito REPROVADO PARA PRODUÇÃO hoje
       pelo checklist do proprietário em
       `docs/AUDITORIA-FINAL-HOMOLOGACAO.md`
+
+- [x] UI Fase 24 restante + Fase 25 consumidor no código local: estoque
+      somente leitura com movimentações, CSV com avisos/histórico, pausa da
+      loja com banner, histórico de paginação, admin paginado no servidor,
+      catálogo grade/lista/favoritos/recentes/economia/preço unitário,
+      quickview completa e ferramentas do carrinho — **0037 aplicada,
+      sem publicar ou ativar provedor** (ver
+      `docs/FASE24-AUDITORIA-BACKEND-0037.md`)
+- [x] Fases 26–29 no código local: painel do proprietário com
+      indicadores clicáveis/metas/abertura-fechamento, editor visual
+      versionado (rascunho/agendamento/restauração, padrão Matos),
+      cadastro rápido (câmera/USB, sequencial, preços/histórico) e BI
+      comercial (rentabilidade/demanda 0037/ABC/reposição/operação) —
+      **migration `0038` aplicada após prova em PGlite,
+      sem publicar ou ativar cobrança/integração** (ver
+      `docs/FASES26-29-PAINEL-EDITOR-CADASTRO-BI.md`)
+- [x] Fase 30 da auditoria (homologação) + fechamento Fase 24 no
+      código local: bateria descartável 5k/10k/50k, última unidade,
+      cancelamento repetido, CSV com falha, idempotência, pagamento
+      falho, backup sintético restaurável e matriz RBAC; card por peso
+      sem preço/kg duplicado; warnings ESLint reais corrigidos
+      (69→67, restantes documentados com ratchet no CI); workflow de
+      CI completo local + cópia em `docs/ci/`; bloqueio de escala
+      resolvido na própria 0037 (disponibilidade set-based, busca
+      materializada, paginação estreita-primeiro: admin 50 mil
+      ~0,6 s e busca ampla pág. 2 em 50 mil ~2,0 s no PGlite,
+      antes >8 min/>7 min sem concluir) — **0037/0038 aplicadas,
+      sem publicar ou ativar provedor; execução no GitHub
+      Actions, concorrência multi-conexão, backup de produção e
+      aparelhos reais pendentes** (ver `docs/FASE30-HOMOLOGACAO.md`)
 
 ## Parcial (código pronto, ativação pendente)
 

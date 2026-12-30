@@ -7,6 +7,7 @@ import type { DeliveryConfig } from "@/lib/delivery";
 import { STORE_SLUG } from "@/config/store";
 import { resolveSingleStoreId, storeScopeOr } from "@/lib/store-resolver";
 import {
+  commercialStock,
   mapCatalogProduct,
   mapStoreBranding,
   mapVariant,
@@ -66,6 +67,54 @@ export function publicDb() {
   });
 
   return db;
+}
+
+type AvailabilityRow = {
+  product_id: string;
+  variant_id: string | null;
+  available_qty: number | string | null;
+  stock_state: string;
+  availability_updated_at: string | null;
+};
+
+/**
+ * Disponibilidade comercial do servidor (0037): sobrescreve o cache
+ * físico (products.stock) pelo disponível real físico − reservado −
+ * bloqueado, em produto e variações. Sem a migration a RPC não
+ * existe: registra e mantém o legado (a correção vale após aplicar
+ * a 0037 — nunca fingir disponibilidade que o banco não calculou).
+ */
+export async function applyCommercialAvailability(
+  db: ReturnType<typeof publicDb>,
+  products: Product[],
+): Promise<void> {
+  const ids = [...new Set(products.map((p) => p.id))];
+  if (!ids.length) return;
+  const byKey = new Map<string, AvailabilityRow>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    const { data, error } = await (
+      db as unknown as {
+        rpc: (
+          fn: string,
+          args: Record<string, unknown>,
+        ) => Promise<{ data: AvailabilityRow[] | null; error: unknown }>;
+      }
+    ).rpc("catalog_availability", { _product_ids: chunk });
+    if (error || !data) {
+      console.error("catalog_availability", redactForLog(error));
+      return;
+    }
+    for (const row of data) byKey.set(`${row.product_id}|${row.variant_id ?? ""}`, row);
+  }
+  for (const product of products) {
+    const row = byKey.get(`${product.id}|`);
+    if (row) Object.assign(product, commercialStock(row));
+    for (const variant of product.variants ?? []) {
+      const vRow = byKey.get(`${product.id}|${variant.id}`);
+      if (vRow) Object.assign(variant, commercialStock(vRow));
+    }
+  }
 }
 
 // Fase 38: função interna do servidor (assistente), NÃO endpoint público.
@@ -147,12 +196,25 @@ export async function getCatalog(): Promise<Catalog> {
         .or(storeScopeOr(storeId))
         .order("name")
         .limit(10000),
-      db
-        .from("stores")
-        .select("id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address")
-        .eq("id", storeId)
-        .eq("active", true)
-        .maybeSingle(),
+      (async () => {
+        const full = await db
+          .from("stores")
+          .select(
+            "id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address, orders_paused, orders_paused_message, operation_state, pause_expected_return_at, pause_auto_reopen_at, pause_responsible_name" as never,
+          )
+          .eq("id", storeId)
+          .eq("active", true)
+          .maybeSingle();
+        if (!full.error) return full;
+        return db
+          .from("stores")
+          .select(
+            "id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address",
+          )
+          .eq("id", storeId)
+          .eq("active", true)
+          .maybeSingle();
+      })(),
     ]);
     if (vars.error) console.error("getCatalog variações", redactForLog(vars.error));
     for (const v of vars.data ?? []) {
@@ -161,12 +223,14 @@ export async function getCatalog(): Promise<Catalog> {
       variantsByProduct.set(v.product_id, list);
     }
     if (storeRow.error) console.error("getCatalog loja", redactForLog(storeRow.error));
-    if (storeRow.data) store = mapStoreBranding(storeRow.data);
+    if (storeRow.data)
+      store = mapStoreBranding(storeRow.data as Parameters<typeof mapStoreBranding>[0]);
   }
 
   const products: Product[] = (prods.data as CatalogProductRow[]).map((r) =>
     mapCatalogProduct(r, variantsByProduct.get(r.id) ?? []),
   );
+  await applyCommercialAvailability(db, products);
 
   // Popularidade real (Fase 19): unidades vendidas nos últimos 30 dias via
   // `best_sellers` (só agregados, sem dados de clientes; retorna vazio com
@@ -300,7 +364,9 @@ async function mapRowsWithVariants(db: Db, rows: CatalogProductRow[]): Promise<P
     db,
     rows.map((r) => r.id),
   );
-  return rows.map((r) => mapCatalogProduct(r, variants.get(r.id) ?? []));
+  const products = rows.map((r) => mapCatalogProduct(r, variants.get(r.id) ?? []));
+  await applyCommercialAvailability(db, products);
+  return products;
 }
 
 /** Produtos ativos por IDs (teto 200), na ordem pedida; ausentes não voltam. */
@@ -476,13 +542,26 @@ export const getCatalogLight = createServerFn({ method: "GET" }).handler(
         const withPause = await db
           .from("stores")
           .select(
-            "id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address, orders_paused, orders_paused_message" as never,
+            "id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address, orders_paused, orders_paused_message, operation_state, pause_expected_return_at, pause_auto_reopen_at, pause_responsible_name" as never,
           )
           .eq("id", storeId)
           .eq("active", true)
           .maybeSingle();
         if (!withPause.error)
           return withPause as {
+            data: Parameters<typeof mapStoreBranding>[0] | null;
+            error: unknown;
+          };
+        const pause0036 = await db
+          .from("stores")
+          .select(
+            "id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address, orders_paused, orders_paused_message" as never,
+          )
+          .eq("id", storeId)
+          .eq("active", true)
+          .maybeSingle();
+        if (!pause0036.error)
+          return pause0036 as {
             data: Parameters<typeof mapStoreBranding>[0] | null;
             error: unknown;
           };

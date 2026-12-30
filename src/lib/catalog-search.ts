@@ -6,6 +6,7 @@ import {
   type DietKey,
   type Product,
 } from "@/data/products";
+import { compareBySavings, compareByUnitPrice, hideOutOfStock } from "@/lib/fase24-25-ui-core";
 
 export const normalize = (s: string) =>
   s
@@ -439,6 +440,8 @@ export const SORTS = [
   { id: "price-desc", label: "Maior preço" },
   { id: "name", label: "Nome (A–Z)" },
   { id: "discount", label: "Maior desconto" },
+  { id: "savings", label: "Maior economia (R$)" },
+  { id: "unit-price", label: "Menor preço por kg/L" },
 ] as const;
 export type SortId = (typeof SORTS)[number]["id"];
 
@@ -457,6 +460,11 @@ export type CatalogFilters = {
   max?: number | undefined;
   offers: boolean;
   available: boolean;
+  /** Fase 25: ocultar esgotados (desconhecido continua visível). */
+  hideOutOfStock?: boolean | undefined;
+  favoritesOnly?: boolean | undefined;
+  recentOnly?: boolean | undefined;
+  view?: "grid" | "list" | undefined;
   diets: DietKey[];
   sort: SortId;
   /** Página ativa da busca (1-based); volta a 1 ao trocar filtro/ordenação. */
@@ -478,6 +486,9 @@ export function hasActiveFilters(f: CatalogFilters) {
     f.max != null ||
     f.offers ||
     f.available ||
+    f.hideOutOfStock ||
+    f.favoritesOnly ||
+    f.recentOnly ||
     f.diets?.length
   );
 }
@@ -509,6 +520,7 @@ export function applyFilters(
       (f.max == null || p.price <= f.max) &&
       (!f.offers || discountPct(p) > 0) &&
       (!f.available || isAvailable(p)) &&
+      (!f.hideOutOfStock || hideOutOfStock(p)) &&
       diets.every((d) => p[d] === true),
   );
   const byName = (a: Scored, b: Scored) => a.p.name.localeCompare(b.p.name, "pt-BR") || a.i - b.i;
@@ -530,6 +542,12 @@ export function applyFilters(
       break;
     case "discount":
       sorted.sort((a, b) => discountPct(b.p) - discountPct(a.p) || byName(a, b));
+      break;
+    case "savings":
+      sorted.sort((a, b) => compareBySavings(a.p, b.p) || byName(a, b));
+      break;
+    case "unit-price":
+      sorted.sort((a, b) => compareByUnitPrice(a.p, b.p) || byName(a, b));
       break;
     default:
       break; // relevância (ordem da busca) ou vitrine
@@ -561,6 +579,10 @@ export function filtersToSearch(f: CatalogFilters): Record<string, string> {
   if (f.max != null && Number.isFinite(f.max) && f.max >= 0) out["max"] = String(f.max);
   if (f.offers) out["offers"] = "1";
   if (f.available) out["available"] = "1";
+  if (f.hideOutOfStock) out["sem-esgotados"] = "1";
+  if (f.favoritesOnly) out["favoritos"] = "1";
+  if (f.recentOnly) out["recentes"] = "1";
+  if (f.view === "list") out["visao"] = "lista";
   if (f.diets?.length) out["diet"] = f.diets.join(",");
   if (f.sort && f.sort !== "relevance") out["sort"] = f.sort;
   if (Number.isFinite(f.page) && f.page > 1) out["pagina"] = String(Math.floor(f.page));
@@ -621,6 +643,10 @@ export function parseCatalogSearch(search: Record<string, unknown>): CatalogFilt
     max,
     offers: parseFlag(s["offers"]),
     available: parseFlag(s["available"]),
+    hideOutOfStock: parseFlag(s["sem-esgotados"] ?? s["hideOutOfStock"]),
+    favoritesOnly: parseFlag(s["favoritos"] ?? s["favoritesOnly"]),
+    recentOnly: parseFlag(s["recentes"] ?? s["recentOnly"]),
+    view: s["visao"] === "lista" || s["view"] === "list" ? "list" : "grid",
     diets: parseList(s["diet"]).filter((d): d is DietKey => DIET_KEYS.has(d)),
     sort:
       typeof s["sort"] === "string" && SORT_IDS.has(s["sort"])

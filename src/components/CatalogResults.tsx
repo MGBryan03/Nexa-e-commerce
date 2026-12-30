@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { SlidersHorizontal, X } from "lucide-react";
+import { LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
 import { ProductCard } from "@/components/ProductCard";
 import { ProductGridSkeleton } from "@/components/Skeletons";
 import { dietFilters } from "@/data/products";
 import { registerProducts, useCatalog } from "@/lib/catalog";
-import { getCatalogFacets } from "@/lib/catalog.functions";
+import { getCatalogFacets, getProductsByIds } from "@/lib/catalog.functions";
 import {
   SORTS,
+  applyFilters,
   didYouMean,
   filtersToSearch,
   hasActiveFilters,
@@ -17,6 +18,8 @@ import {
   type SortId,
 } from "@/lib/catalog-search";
 import { searchCatalogPage } from "@/lib/search.functions";
+import { useFavoritesLists } from "@/lib/lists";
+import { readRecentIds } from "@/lib/fase24-25-ui-core";
 import { totalPages } from "@/lib/pagination";
 import {
   Drawer,
@@ -38,6 +41,10 @@ export const EMPTY_FILTERS: CatalogFilters = {
   units: [],
   offers: false,
   available: false,
+  hideOutOfStock: false,
+  favoritesOnly: false,
+  recentOnly: false,
+  view: "grid",
   diets: [],
   sort: "relevance",
   page: 1,
@@ -77,13 +84,15 @@ function toSuggestions(raw: unknown): string[] {
   return out;
 }
 
+export type CatalogChangeMeta = { history?: "push" | "replace" };
+
 export function CatalogResults({
   filters,
   onChange,
   onExit,
 }: {
   filters: CatalogFilters;
-  onChange: (f: CatalogFilters) => void;
+  onChange: (f: CatalogFilters, meta?: CatalogChangeMeta) => void;
   onExit: () => void;
 }) {
   const { products, categories } = useCatalog();
@@ -96,8 +105,29 @@ export function CatalogResults({
   const focusTitleRef = useRef(false);
   // Trocar filtro/ordenação/tamanho volta à página 1; só a paginação
   // explícita (patch com page) mantém/avança a página.
-  const set = (patch: Partial<CatalogFilters>) =>
-    onChange({ ...filters, ...patch, page: patch.page ?? 1 });
+  const set = (patch: Partial<CatalogFilters>, meta?: CatalogChangeMeta) =>
+    onChange({ ...filters, ...patch, page: patch.page ?? 1 }, meta ?? { history: "push" });
+  const [goPage, setGoPage] = useState("");
+  const [recentIds, setRecentIds] = useState<string[]>(() => readRecentIds());
+  useEffect(() => {
+    const refresh = () => setRecentIds(readRecentIds());
+    window.addEventListener("mm-recent-products", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("mm-recent-products", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  const favoritesApi = useFavoritesLists();
+  const specialIds = useMemo(() => {
+    if (!filters.favoritesOnly && !filters.recentOnly) return null;
+    const fav = new Set((favoritesApi.favorites ?? []).map((f) => f.productId));
+    const recent = new Set(recentIds);
+    const base = filters.recentOnly ? recentIds : [...fav];
+    return base.filter(
+      (id) => (!filters.favoritesOnly || fav.has(id)) && (!filters.recentOnly || recent.has(id)),
+    );
+  }, [filters.favoritesOnly, filters.recentOnly, favoritesApi.favorites, recentIds]);
 
   // Uma página por vez (Etapa 06): página e tamanho vivem nos filtros
   // (URL) e na queryKey — nada de concatenar páginas anteriores.
@@ -105,12 +135,17 @@ export function CatalogResults({
   const filtersKey = useMemo(() => JSON.stringify(filtersToSearch(filters)), [filters]);
   const serverQuery = useQuery({
     queryKey: ["catalog-search", filtersKey, filters.page, filters.pageSize],
+    enabled: specialIds === null,
     queryFn: () => {
       // exactOptionalPropertyTypes: min/max ausentes, nunca undefined.
-      const { min, max, ...rest } = filters;
+      const { min, max, hideOutOfStock, favoritesOnly, recentOnly, view, ...rest } = filters;
+      void favoritesOnly;
+      void recentOnly;
+      void view;
       return searchPage({
         data: {
           ...rest,
+          available: filters.available || !!hideOutOfStock,
           ...(min != null ? { min } : {}),
           ...(max != null ? { max } : {}),
           page: filters.page,
@@ -123,32 +158,63 @@ export function CatalogResults({
     staleTime: 30_000,
   });
 
+  const byIdsFn = useServerFn(getProductsByIds);
+  const specialQuery = useQuery({
+    queryKey: ["catalog-special", specialIds?.join(","), filtersKey],
+    enabled: specialIds !== null,
+    queryFn: async () => {
+      const ids = specialIds ?? [];
+      const products = [];
+      for (let i = 0; i < ids.length; i += 200) {
+        const chunk = await byIdsFn({ data: { ids: ids.slice(i, i + 200) } });
+        products.push(...chunk.products);
+      }
+      const order = new Map(ids.map((id, i) => [id, i]));
+      products.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+      const filtered = applyFilters(products, filters, categories);
+      const pages = Math.max(1, Math.ceil(filtered.length / filters.pageSize));
+      const page = Math.min(filters.page, pages);
+      const start = (page - 1) * filters.pageSize;
+      return {
+        products: filtered.slice(start, start + filters.pageSize),
+        total: filtered.length,
+        page,
+        pageSize: filters.pageSize,
+        source: "fallback" as const,
+      };
+    },
+    placeholderData: keepPreviousData,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const activeQuery = specialIds !== null ? specialQuery : serverQuery;
+
   // Erro da busca (RPC e fallback) NÃO vira "0 resultados" nem grade local
   // disfarçada: a UI mostra a falha com botão de tentar de novo.
-  const searchFailed = serverQuery.isError && !serverQuery.data;
-  const serverProducts = useMemo(() => serverQuery.data?.products ?? [], [serverQuery.data]);
-  const total = serverQuery.data?.total ?? 0;
+  const searchFailed = activeQuery.isError && !activeQuery.data;
+  const serverProducts = useMemo(() => activeQuery.data?.products ?? [], [activeQuery.data]);
+  const total = activeQuery.data?.total ?? 0;
   const visible = serverProducts;
-  const loading = serverQuery.isPending;
+  const loading = activeQuery.isPending;
   const pages = totalPages(total, filters.pageSize);
   const currentPage = Math.min(filters.page, pages);
 
   // Página pedida além do total: o servidor devolve a última válida e a
   // URL é corrigida para ela (sem loop: só quando difere da pedida).
-  const effectivePage = serverQuery.data?.page;
+  const effectivePage = activeQuery.data?.page;
   useEffect(() => {
-    if (effectivePage != null && effectivePage !== filters.page && !serverQuery.isFetching)
-      onChange({ ...filters, page: effectivePage });
+    if (effectivePage != null && effectivePage !== filters.page && !activeQuery.isFetching)
+      onChange({ ...filters, page: effectivePage }, { history: "replace" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectivePage, serverQuery.isFetching]);
+  }, [effectivePage, activeQuery.isFetching]);
 
   // Ao trocar de página, o foco vai para o título da lista.
   useEffect(() => {
-    if (focusTitleRef.current && !serverQuery.isFetching && serverQuery.data) {
+    if (focusTitleRef.current && !activeQuery.isFetching && activeQuery.data) {
       focusTitleRef.current = false;
       titleRef.current?.focus();
     }
-  }, [serverQuery.isFetching, serverQuery.data]);
+  }, [activeQuery.isFetching, activeQuery.data]);
 
   const goToPage = (page: number) => {
     focusTitleRef.current = true;
@@ -183,7 +249,10 @@ export function CatalogResults({
   );
   const q = filters.q.trim();
   const clearAll = () =>
-    onChange({ ...EMPTY_FILTERS, sort: filters.sort, pageSize: filters.pageSize });
+    onChange(
+      { ...EMPTY_FILTERS, sort: filters.sort, pageSize: filters.pageSize, view: filters.view },
+      { history: "push" },
+    );
 
   // Chips dos filtros ativos, removíveis um a um.
   const activeChips: { key: string; label: string; remove: () => void }[] = [
@@ -235,6 +304,33 @@ export function CatalogResults({
             key: "available",
             label: "Só disponíveis",
             remove: () => set({ available: false }),
+          },
+        ]
+      : []),
+    ...(filters.hideOutOfStock
+      ? [
+          {
+            key: "hide-out",
+            label: "Ocultar esgotados",
+            remove: () => set({ hideOutOfStock: false }),
+          },
+        ]
+      : []),
+    ...(filters.favoritesOnly
+      ? [
+          {
+            key: "favorites",
+            label: "Favoritos",
+            remove: () => set({ favoritesOnly: false }),
+          },
+        ]
+      : []),
+    ...(filters.recentOnly
+      ? [
+          {
+            key: "recent",
+            label: "Vistos recentemente",
+            remove: () => set({ recentOnly: false }),
           },
         ]
       : []),
@@ -330,6 +426,30 @@ export function CatalogResults({
           >
             Só disponíveis
           </button>
+          <button
+            type="button"
+            aria-pressed={!!values.hideOutOfStock}
+            className={chip(!!values.hideOutOfStock)}
+            onClick={() => apply({ hideOutOfStock: !values.hideOutOfStock })}
+          >
+            Ocultar esgotados
+          </button>
+          <button
+            type="button"
+            aria-pressed={!!values.favoritesOnly}
+            className={chip(!!values.favoritesOnly)}
+            onClick={() => apply({ favoritesOnly: !values.favoritesOnly })}
+          >
+            Favoritos
+          </button>
+          <button
+            type="button"
+            aria-pressed={!!values.recentOnly}
+            className={chip(!!values.recentOnly)}
+            onClick={() => apply({ recentOnly: !values.recentOnly })}
+          >
+            Vistos recentemente
+          </button>
           {dietFilters.map((d) => (
             <button
               key={d.key}
@@ -384,7 +504,7 @@ export function CatalogResults({
   );
 
   return (
-    <section className="mx-auto max-w-7xl px-4 py-8" aria-busy={serverQuery.isFetching}>
+    <section className="mx-auto max-w-7xl px-4 py-8" aria-busy={activeQuery.isFetching}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1
@@ -420,6 +540,30 @@ export function CatalogResults({
           >
             <SlidersHorizontal className="size-4" /> Filtros
           </button>
+          <div
+            className="flex rounded-lg border border-input"
+            role="group"
+            aria-label="Visualização"
+          >
+            <button
+              type="button"
+              aria-pressed={filters.view !== "list"}
+              aria-label="Ver em grade"
+              onClick={() => set({ view: "grid", page: filters.page }, { history: "replace" })}
+              className={`grid size-11 place-items-center rounded-l-lg ${filters.view !== "list" ? "bg-primary text-primary-foreground" : "bg-background"}`}
+            >
+              <LayoutGrid className="size-4" />
+            </button>
+            <button
+              type="button"
+              aria-pressed={filters.view === "list"}
+              aria-label="Ver em lista"
+              onClick={() => set({ view: "list", page: filters.page }, { history: "replace" })}
+              className={`grid size-11 place-items-center rounded-r-lg ${filters.view === "list" ? "bg-primary text-primary-foreground" : "bg-background"}`}
+            >
+              <List className="size-4" />
+            </button>
+          </div>
           <label className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">Ordenar por</span>
             <select
@@ -493,11 +637,11 @@ export function CatalogResults({
               </p>
               <button
                 type="button"
-                disabled={serverQuery.isFetching}
-                onClick={() => void serverQuery.refetch()}
+                disabled={activeQuery.isFetching}
+                onClick={() => void activeQuery.refetch()}
                 className="mt-5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-dark disabled:opacity-60"
               >
-                {serverQuery.isFetching ? "Tentando…" : "Tentar de novo"}
+                {activeQuery.isFetching ? "Tentando…" : "Tentar de novo"}
               </button>
             </div>
           ) : total === 0 ? (
@@ -537,6 +681,7 @@ export function CatalogResults({
                           ...EMPTY_FILTERS,
                           sort: filters.sort,
                           pageSize: filters.pageSize,
+                          view: filters.view,
                           ...(t.kind === "category" ? { cats: [t.value] } : { brands: [t.value] }),
                         })
                       }
@@ -558,22 +703,29 @@ export function CatalogResults({
             </div>
           ) : (
             <>
+              {(activeQuery.data as { truncated?: boolean } | undefined)?.truncated && (
+                <p role="status" className="mb-3 text-xs text-muted-foreground">
+                  Ordenação calculada sobre os primeiros 6.000 resultados filtrados.
+                </p>
+              )}
               <div
-                className={`grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4 ${
-                  serverQuery.isFetching ? "opacity-60" : ""
-                }`}
+                className={`grid gap-4 ${
+                  filters.view === "list"
+                    ? "grid-cols-1"
+                    : "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4"
+                } ${activeQuery.isFetching ? "opacity-60" : ""}`}
               >
                 {visible.map((p) => (
-                  <ProductCard key={p.id} product={p} />
+                  <ProductCard key={p.id} product={p} layout={filters.view ?? "grid"} />
                 ))}
               </div>
-              {serverQuery.isError && (
+              {activeQuery.isError && (
                 <p role="alert" className="mt-4 text-center text-sm text-destructive">
                   Falha ao carregar esta página.{" "}
                   <button
                     type="button"
                     className="font-semibold underline"
-                    onClick={() => void serverQuery.refetch()}
+                    onClick={() => void activeQuery.refetch()}
                   >
                     Tentar de novo
                   </button>
@@ -585,7 +737,7 @@ export function CatalogResults({
               >
                 <button
                   type="button"
-                  disabled={currentPage <= 1 || serverQuery.isFetching}
+                  disabled={currentPage <= 1 || activeQuery.isFetching}
                   onClick={() => goToPage(currentPage - 1)}
                   className="min-h-11 rounded-lg border border-primary px-4 py-2 text-sm font-semibold text-primary hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -596,12 +748,40 @@ export function CatalogResults({
                 </span>
                 <button
                   type="button"
-                  disabled={currentPage >= pages || serverQuery.isFetching}
+                  disabled={currentPage >= pages || activeQuery.isFetching}
                   onClick={() => goToPage(currentPage + 1)}
                   className="min-h-11 rounded-lg border border-primary px-4 py-2 text-sm font-semibold text-primary hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Próxima
                 </button>
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const n = Number(goPage);
+                    if (Number.isFinite(n)) goToPage(n);
+                    setGoPage("");
+                  }}
+                >
+                  <label className="text-sm">
+                    Ir para a página{" "}
+                    <input
+                      inputMode="numeric"
+                      min={1}
+                      max={pages}
+                      value={goPage}
+                      onChange={(e) => setGoPage(e.target.value)}
+                      aria-label="Ir para a página"
+                      className="w-16 rounded-lg border border-input bg-background px-2 py-2"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="min-h-11 rounded-lg border border-primary px-3 text-sm font-semibold text-primary hover:bg-accent"
+                  >
+                    Ir
+                  </button>
+                </form>
                 <p role="status" className="w-full text-center text-xs text-muted-foreground">
                   Mostrando{" "}
                   {visible.length
@@ -639,7 +819,9 @@ export function CatalogResults({
               type="button"
               onClick={() =>
                 setDraft((d) =>
-                  d ? { ...EMPTY_FILTERS, q: d.q, sort: d.sort, pageSize: d.pageSize } : d,
+                  d
+                    ? { ...EMPTY_FILTERS, q: d.q, sort: d.sort, pageSize: d.pageSize, view: d.view }
+                    : d,
                 )
               }
               className="min-h-11 flex-1 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground hover:bg-accent"
@@ -649,7 +831,7 @@ export function CatalogResults({
             <button
               type="button"
               onClick={() => {
-                if (draft) onChange({ ...draft, page: 1 });
+                if (draft) onChange({ ...draft, page: 1 }, { history: "push" });
                 setPanelOpen(false);
                 setDraft(null);
               }}

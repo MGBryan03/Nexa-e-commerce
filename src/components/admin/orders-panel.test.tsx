@@ -58,6 +58,7 @@ vi.mock("@/lib/order-ops.functions", () => ({
 }));
 vi.mock("@/lib/admin.functions", () => ({
   registerActualWeight: (...args: unknown[]) => weightMock(...args),
+  listAdminOrdersPage: async () => ({ items: [], total: 0, page: 1, pageSize: 25 }),
 }));
 vi.mock("@/lib/payment.functions", () => ({
   manualConfirmPresencial: (...args: unknown[]) => confirmPresencialMock(...args),

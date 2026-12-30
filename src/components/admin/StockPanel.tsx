@@ -456,7 +456,7 @@ type Filter = "all" | "low" | "unknown" | "reserved" | "blocked";
 // Componente principal
 // ---------------------------------------------------------------------------
 
-export function StockPanel() {
+export function StockPanel({ initialFocus }: { initialFocus?: string } = {}) {
   const qc = useQueryClient();
   // Chamadas via useServerFn (mesmo padrão do /admin e da MediaCenter). O
   // cast desacopla a UI do formato exato do validador de cada função; os
@@ -480,7 +480,7 @@ export function StockPanel() {
   const idem = (form: string) => (idemRef.current[form] ??= `stock-${form}-${crypto.randomUUID()}`);
   const idemReset = (form: string) => delete idemRef.current[form];
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>(initialFocus === "reposicao" ? "low" : "all");
 
   const overview = useQuery({
     queryKey: ["admin", "stock", "overview"],

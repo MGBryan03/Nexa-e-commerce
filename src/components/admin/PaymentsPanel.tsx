@@ -123,7 +123,7 @@ type ReconciliationResult = {
 };
 type EventsResult = { items: PaymentEventRow[]; total: number };
 
-export function PaymentsPanel() {
+export function PaymentsPanel({ initialFocus }: { initialFocus?: string } = {}) {
   const qc = useQueryClient();
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
@@ -140,7 +140,7 @@ export function PaymentsPanel() {
   // Filtros da tabela de transações / conciliação (período compartilhado).
   const [status, setStatus] = useState("");
   const [method, setMethod] = useState("");
-  const [onlyPending, setOnlyPending] = useState(false);
+  const [onlyPending, setOnlyPending] = useState(initialFocus === "conciliacao");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const period = {

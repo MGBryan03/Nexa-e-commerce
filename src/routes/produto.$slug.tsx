@@ -29,6 +29,7 @@ import {
 } from "@/lib/product-sale";
 import { stockLabel, useProductSelection } from "@/components/ProductQuickView";
 import { validOldPrice } from "@/lib/home-sections";
+import { recordRecentProduct } from "@/lib/fase24-25-ui-core";
 
 export const Route = createFileRoute("/produto/$slug")({
   // Fase 37: busca só este produto (+ relacionados) no servidor — SSR com
@@ -107,6 +108,9 @@ export const Route = createFileRoute("/produto/$slug")({
 function ProductPage() {
   const { product: p, related: loaderRelated } = Route.useLoaderData();
   useEffect(() => registerProducts([p, ...loaderRelated]), [p, loaderRelated]);
+  useEffect(() => {
+    recordRecentProduct(p.id);
+  }, [p.id]);
   useEnsureProducts(p.relatedIds ?? []);
   const { products, categories } = useCatalog();
   const { add, setQty, setDrawerOpen } = useCart();
@@ -184,6 +188,13 @@ function ProductPage() {
     <>
       <Header />
       <main id="conteudo" tabIndex={-1} className="mx-auto max-w-7xl space-y-8 px-4 py-8">
+        <button
+          type="button"
+          onClick={() => window.history.back()}
+          className="mb-3 inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline"
+        >
+          ← Voltar aos resultados
+        </button>
         <Breadcrumbs
           crumbs={[
             { name: "Início", path: "/" },

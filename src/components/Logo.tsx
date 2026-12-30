@@ -6,7 +6,14 @@ import logoMercadoMatos from "@/assets/logo-mercado-matos.png";
  * Logo oficial do Mercado Matos (vermelha, com carrinho). Uma URL de
  * ambiente só substitui numa futura cópia do código para outro mercado.
  */
-export function Logo({ className = "h-9 sm:h-11" }: { className?: string }) {
+export function Logo({
+  className = "h-9 sm:h-11",
+  src,
+}: {
+  className?: string;
+  /** Logo publicada no editor visual; ausente = logo oficial Matos. */
+  src?: string | null;
+}) {
   const text = STORE_LOGO_TEXT || STORE_NAME;
   return (
     <Link
@@ -14,9 +21,9 @@ export function Logo({ className = "h-9 sm:h-11" }: { className?: string }) {
       aria-label={`${STORE_NAME} — página inicial`}
       className="inline-flex shrink-0 items-center"
     >
-      {STORE_LOGO_URL || !STORE_LOGO_TEXT ? (
+      {src || STORE_LOGO_URL || !STORE_LOGO_TEXT ? (
         <img
-          src={STORE_LOGO_URL || logoMercadoMatos}
+          src={src || STORE_LOGO_URL || logoMercadoMatos}
           alt={`Logo ${STORE_NAME}`}
           className={`${className} aspect-[3/1] w-auto max-w-44 rounded-md object-cover object-center`}
         />

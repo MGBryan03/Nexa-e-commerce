@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { format } from "date-fns";
@@ -28,7 +28,8 @@ import {
   type ServerPriceChange,
 } from "@/lib/checkout-core";
 import { isCompleteCep, readStoredCep, storeCep, subscribeStoredCep } from "@/lib/cep-storage";
-import { useDeliveryConfig } from "@/lib/catalog";
+import { useDeliveryConfig, useStoreBranding } from "@/lib/catalog";
+import { storeOperationView } from "@/lib/fase24-25-ui-core";
 import { getSlotAvailability } from "@/lib/catalog.functions";
 import {
   closureFor,
@@ -185,16 +186,18 @@ export function CheckoutScheduler({
   const loyaltyBase = loyaltyBaseBRL(subtotal, merchandiseDiscountCents);
   const offersSavings = legacySavings(items);
   const cfg = useDeliveryConfig();
+  const operation = storeOperationView(useStoreBranding());
+  const ordersBlocked = operation != null && !operation.acceptsOrders;
   const loadAvailability = useServerFn(getSlotAvailability);
   const [remaining, setRemaining] = useState<Record<string, number> | null>(null);
-  const refreshAvailability = () => {
+  const refreshAvailability = useCallback(() => {
     const from = new Date();
     const to = new Date(from.getTime() + cfg.maxDaysAhead * 86_400_000);
     loadAvailability({ data: { from: isoDay(from), to: isoDay(to) } })
       .then((r) => setRemaining(r.remaining))
       .catch(() => setRemaining(null));
-  };
-  useEffect(refreshAvailability, [cfg.maxDaysAhead]);
+  }, [cfg.maxDaysAhead, loadAvailability]);
+  useEffect(refreshAvailability, [refreshAvailability]);
   const left = (d: Date, slotIdArg: string) => remaining?.[`${isoDay(d)}|${slotIdArg}`];
   const open = (d: Date, s: (typeof cfg.slots)[number]) =>
     isSlotAvailable(d, s, new Date(), cfg) && left(d, s.id) !== 0;
@@ -205,8 +208,10 @@ export function CheckoutScheduler({
     queryFn: () => loadPaymentMethods(),
     staleTime: 30_000,
   });
-  const paymentMethods =
-    paymentMethodsQuery.data?.ok === true ? paymentMethodsQuery.data.methods : [];
+  const paymentMethods = useMemo(
+    () => (paymentMethodsQuery.data?.ok === true ? paymentMethodsQuery.data.methods : []),
+    [paymentMethodsQuery.data],
+  );
   const paymentConfigFailed = paymentMethodsQuery.isError || paymentMethodsQuery.data?.ok === false;
 
   // --- Estado das 6 etapas (nada se perde ao avançar/voltar) ---
@@ -1942,6 +1947,16 @@ export function CheckoutScheduler({
         </div>
       )}
 
+      {operation && (
+        <div
+          role={ordersBlocked ? "alert" : "status"}
+          className={`mt-4 rounded-lg border p-3 text-sm ${operation.className}`}
+        >
+          <strong>{operation.label}.</strong> {operation.message} Seu carrinho e seus pedidos
+          anteriores continuam preservados.
+        </div>
+      )}
+
       {/* Navegação entre etapas */}
       {step < 5 && (
         <div className="mt-4 flex gap-2">
@@ -1968,15 +1983,17 @@ export function CheckoutScheduler({
             <button
               type="button"
               onClick={finish}
-              disabled={busy}
+              disabled={busy || ordersBlocked}
               aria-busy={busy}
               className="min-h-11 flex-1 rounded-lg bg-primary px-4 py-3 text-center text-sm font-semibold text-primary-foreground hover:bg-primary-dark disabled:cursor-wait disabled:opacity-70"
             >
-              {busy
-                ? "Registrando pedido…"
-                : failure
-                  ? "Tentar novamente"
-                  : "Enviar pedido para confirmação da loja"}
+              {ordersBlocked
+                ? "Pedidos novos pausados no momento"
+                : busy
+                  ? "Registrando pedido…"
+                  : failure
+                    ? "Tentar novamente"
+                    : "Enviar pedido para confirmação da loja"}
             </button>
           )}
         </div>

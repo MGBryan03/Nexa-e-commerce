@@ -16,6 +16,37 @@ const exportBiReportMock = vi.fn((..._args: unknown[]) => "bi-relatorio.csv");
 
 vi.mock("@/lib/bi.functions", () => ({
   getBiReport: (...args: unknown[]) => getBiReportMock(...args),
+  getBiSearchDemand: async () => ({
+    from: "2026-12-23",
+    to: "2026-12-29",
+    data_since: null,
+    totals: {
+      searches: 0,
+      zero_result_searches: 0,
+      unavailable_searches: 0,
+      result_known_searches: 0,
+    },
+    top_terms: [],
+    zero_result_terms: [],
+    unavailable_terms: [],
+    unavailable_products: [],
+    legacy_popular_terms: [],
+    source_note: "teste",
+  }),
+}));
+
+vi.mock("@/lib/fase26-29.functions", () => ({
+  getBiCommercialExtras: async () => ({
+    topCustomers: [],
+    repeatRatePercent: null,
+    abandonment: null,
+    abandonedConsented: null,
+    pickingMinutes: { average: null, samples: 0 },
+    deliveryMinutes: { average: null, samples: 0 },
+    cancellations: [],
+    cancelledOrders: 0,
+    physicalChannel: { connected: false, note: "Sem integração (teste)." },
+  }),
 }));
 
 vi.mock("@/lib/bi-export", () => ({

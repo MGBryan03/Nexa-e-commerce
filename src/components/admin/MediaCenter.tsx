@@ -291,7 +291,7 @@ const TARGET_LABEL: Record<TargetType, string> = {
 type ServerCall = (arg?: { data: unknown }) => Promise<unknown>;
 type LinkDraft = Omit<MediaLink, "id" | "mediaId" | "label" | "sku" | "ean">;
 
-export function MediaCenter() {
+export function MediaCenter({ initialFocus }: { initialFocus?: string } = {}) {
   const qc = useQueryClient();
   // Chamadas via useServerFn (mesmo padrão do /admin). O cast desacopla a UI
   // do formato exato do validador de cada função; os payloads levam os campos
@@ -709,6 +709,12 @@ export function MediaCenter() {
           Produto sem foto cadastrada mostra o fallback neutro da loja — nenhuma foto automática
           externa é usada.
         </p>
+        {initialFocus === "sem-foto" && (
+          <p className="mt-2 rounded-lg border border-border bg-muted px-3 py-2 text-sm">
+            Foco do painel do proprietário: produtos sem foto estão na seção “Produtos sem foto”
+            abaixo — envie a foto e vincule ao produto para resolver.
+          </p>
+        )}
       </div>
 
       {listError && (

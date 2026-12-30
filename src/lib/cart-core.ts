@@ -8,7 +8,7 @@
  * `@/lib/product-sale`); o valor da linha é estimado pelo peso.
  * Linhas antigas, sem variantId/saleMode, continuam válidas (unidade).
  */
-import type { Product } from "@/data/products";
+import { isAvailable, type Product } from "@/data/products";
 import {
   estimatedGrams,
   findVariant,
@@ -273,7 +273,7 @@ export function reconcile(lines: CartLine[], byId: (id: string) => Product | und
     // Variação que existia e sumiu do catálogo: não cobrar pelo preço errado.
     // (Se o catálogo ainda não expõe variações, a linha segue pelo produto.)
     const variantGone = !!l.variantId && getVariants(p).length > 0 && !variant;
-    if (p.stock === 0 || variantGone || (variant && !isVariantAvailable(variant))) {
+    if (!isAvailable(p) || variantGone || (variant && !isVariantAvailable(variant))) {
       unavailable.push(toItem(p, l, l.qty));
       notices.push({
         kind: "unavailable",
@@ -498,7 +498,7 @@ const normText = (v: string | undefined | null) =>
     .toLowerCase();
 
 const isProductAvailable = (p: Product) =>
-  p.status !== "inactive" && p.status !== "archived" && p.stock !== 0;
+  p.status !== "inactive" && p.status !== "archived" && isAvailable(p);
 
 /**
  * Sugestões puras de substituição para um item (ex.: esgotado): outra

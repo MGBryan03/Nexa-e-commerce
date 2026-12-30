@@ -378,6 +378,126 @@ export const adminDashboardSchema = z
   .strict();
 export type AdminDashboardInput = z.output<typeof adminDashboardSchema>;
 
+// ---------------------------------------------------------------------------
+// Fase 24 (0037): paginação administrativa no servidor, pausa da loja
+// completa e histórico de importação CSV.
+// ---------------------------------------------------------------------------
+const pageFields = {
+  page: z.number().int().min(1).max(100000).default(1),
+  pageSize: z.number().int().min(1).max(100).default(50),
+  q: z.string().trim().max(120).default(""),
+  /** Exportação do conjunto filtrado inteiro (teto no servidor). */
+  exportAll: z.boolean().default(false),
+};
+const stockStateField = z.enum(["available", "out_of_stock", "unknown"]).nullable().optional();
+
+export const adminProductsPageSchema = z
+  .object({
+    ...pageFields,
+    categorySlug: z
+      .string()
+      .regex(/^[a-z0-9-]{1,40}$/)
+      .nullable()
+      .optional(),
+    status: z.enum(["active", "inactive", "archived"]).nullable().optional(),
+    stockState: stockStateField,
+    sort: z
+      .enum([
+        "name",
+        "name_desc",
+        "price_asc",
+        "price_desc",
+        "stock_asc",
+        "stock_desc",
+        "updated_desc",
+        "created_desc",
+      ])
+      .default("name"),
+  })
+  .strip();
+export type AdminProductsPageInput = z.output<typeof adminProductsPageSchema>;
+
+export const adminVariantsPageSchema = z
+  .object({
+    ...pageFields,
+    productId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,80}$/)
+      .nullable()
+      .optional(),
+    status: z.enum(["active", "inactive", "archived"]).nullable().optional(),
+    stockState: stockStateField,
+    sort: z
+      .enum(["name", "price_asc", "price_desc", "stock_asc", "stock_desc", "updated_desc"])
+      .default("name"),
+  })
+  .strip();
+export type AdminVariantsPageInput = z.output<typeof adminVariantsPageSchema>;
+
+export const adminOrdersPageSchema = z
+  .object({
+    ...pageFields,
+    status: z.enum(ORDER_STATUSES).or(z.literal("")).nullable().optional(),
+    from: date.or(z.literal("")).nullable().optional(),
+    to: date.or(z.literal("")).nullable().optional(),
+    sort: z
+      .enum(["created_desc", "created_asc", "total_asc", "total_desc", "delivery_asc"])
+      .default("created_desc"),
+  })
+  .strip();
+export type AdminOrdersPageInput = z.output<typeof adminOrdersPageSchema>;
+
+export const storeOperationStateSchema = z
+  .object({
+    storeId: z.string().uuid("Loja inválida."),
+    state: z.enum(["open", "restricted", "temporarily_closed", "maintenance"]),
+    reason: z.string().trim().max(300, "Motivo muito longo.").nullable().optional(),
+    publicMessage: z.string().trim().max(300, "Mensagem muito longa.").nullable().optional(),
+    expectedReturnAt: z
+      .string()
+      .datetime({ offset: true, message: "Previsão de retorno inválida." })
+      .nullable()
+      .optional(),
+    autoReopenAt: z
+      .string()
+      .datetime({ offset: true, message: "Reabertura automática inválida." })
+      .nullable()
+      .optional(),
+    responsibleId: z.string().uuid("Responsável inválido.").nullable().optional(),
+    responsibleName: z.string().trim().max(120, "Responsável muito longo.").nullable().optional(),
+  })
+  .strip()
+  .superRefine((v, ctx) => {
+    if (v.state !== "open" && !v.reason)
+      ctx.addIssue({ code: "custom", message: "Informe o motivo." });
+    if ((v.state === "temporarily_closed" || v.state === "maintenance") && !v.publicMessage)
+      ctx.addIssue({
+        code: "custom",
+        message: "Informe a mensagem ao cliente.",
+      });
+    if (v.autoReopenAt && Date.parse(v.autoReopenAt) <= Date.now())
+      ctx.addIssue({
+        code: "custom",
+        message: "Reabertura automática precisa ser no futuro.",
+      });
+  });
+export type StoreOperationStateInput = z.output<typeof storeOperationStateSchema>;
+
+export const storeOperationHistorySchema = z
+  .object({
+    storeId: z.string().uuid("Loja inválida."),
+    page: z.number().int().min(1).max(100000).default(1),
+    pageSize: z.number().int().min(1).max(100).default(20),
+  })
+  .strip();
+
+export const importHistorySchema = z
+  .object({
+    page: z.number().int().min(1).max(100000).default(1),
+    pageSize: z.number().int().min(1).max(100).default(20),
+  })
+  .strip();
+
 /** Mostra só a primeira mensagem de validação, em português, sem detalhes internos. */
 export function parseOrThrow<T extends z.ZodTypeAny>(schema: T, data: unknown): z.output<T> {
   const r = schema.safeParse(data);

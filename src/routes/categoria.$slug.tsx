@@ -12,22 +12,36 @@ export const CATEGORY_PAGE_SIZE = 24;
 export function parsePageSearch(search: Record<string, unknown>): {
   pagina: number;
   ordem: SortId;
+  tamanho: 12 | 24;
+  visao: "grid" | "list";
+  semEsgotados: boolean;
 } {
   const pagina = Math.max(1, Math.min(1000, Math.floor(Number(search["pagina"]) || 1)));
   const ordem = SORTS.some((s) => s.id === search["ordem"])
     ? (search["ordem"] as SortId)
     : "relevance";
-  return { pagina, ordem };
+  return {
+    pagina,
+    ordem,
+    tamanho: Number(search["tamanho"]) === 12 ? 12 : 24,
+    visao: search["visao"] === "lista" ? "list" : "grid",
+    semEsgotados: search["sem-esgotados"] === "1" || search["sem-esgotados"] === 1,
+  };
+}
+
+export function pageSearchParams(search: Record<string, unknown>) {
+  const d = parsePageSearch(search);
+  return {
+    ...(d.pagina > 1 ? { pagina: d.pagina } : {}),
+    ...(d.ordem !== "relevance" ? { ordem: d.ordem } : {}),
+    ...(d.tamanho === 12 ? { tamanho: 12 } : {}),
+    ...(d.visao === "list" ? { visao: "lista" } : {}),
+    ...(d.semEsgotados ? { "sem-esgotados": "1" } : {}),
+  };
 }
 
 export const Route = createFileRoute("/categoria/$slug")({
-  validateSearch: (search: Record<string, unknown>) => {
-    const { pagina, ordem } = parsePageSearch(search);
-    return {
-      ...(pagina > 1 ? { pagina } : {}),
-      ...(ordem !== "relevance" ? { ordem } : {}),
-    };
-  },
+  validateSearch: (search: Record<string, unknown>) => pageSearchParams(search),
   loaderDeps: ({ search }) => parsePageSearch(search as Record<string, unknown>),
   loader: async ({ params, deps, parentMatchPromise }) => {
     const parent = await parentMatchPromise;
@@ -42,11 +56,11 @@ export const Route = createFileRoute("/categoria/$slug")({
         brands: [],
         units: [],
         offers: false,
-        available: false,
+        available: deps.semEsgotados,
         diets: [],
         sort: deps.ordem,
         page: deps.pagina,
-        pageSize: CATEGORY_PAGE_SIZE,
+        pageSize: deps.tamanho,
       },
     });
     return {
@@ -56,8 +70,10 @@ export const Route = createFileRoute("/categoria/$slug")({
       products: page.products,
       total: page.total,
       page: page.page,
-      pageSize: CATEGORY_PAGE_SIZE,
+      pageSize: deps.tamanho,
       sort: deps.ordem,
+      view: deps.visao,
+      hideOutOfStock: deps.semEsgotados,
     };
   },
   head: ({ loaderData: d }) =>

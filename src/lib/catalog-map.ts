@@ -7,7 +7,8 @@
 import type { Product, ProductVariant, StoreBranding } from "@/data/products";
 import type { Tables } from "@/integrations/supabase/types";
 
-export type CatalogProductRow = Partial<Tables<"products">> &
+export type CatalogProductRow = CommercialAvailability &
+  Partial<Tables<"products">> &
   Pick<
     Tables<"products">,
     | "id"
@@ -22,25 +23,57 @@ export type CatalogProductRow = Partial<Tables<"products">> &
     | "stock"
   >;
 
-export type CatalogVariantRow = Pick<
-  Tables<"product_variants">,
-  | "id"
-  | "product_id"
-  | "name"
-  | "price"
-  | "old_price"
-  | "stock"
-  | "min_stock"
-  | "sku"
-  | "ean"
-  | "packaging"
-  | "size_label"
-  | "image_url"
-  | "status"
-  | "external_id"
->;
+/** Disponibilidade comercial do servidor (0037), quando presente. */
+export type CommercialAvailability = {
+  available_qty?: number | string | null;
+  stock_state?: string | null;
+  availability_updated_at?: string | null;
+};
+
+export type CatalogVariantRow = CommercialAvailability &
+  Pick<
+    Tables<"product_variants">,
+    | "id"
+    | "product_id"
+    | "name"
+    | "price"
+    | "old_price"
+    | "stock"
+    | "min_stock"
+    | "sku"
+    | "ean"
+    | "packaging"
+    | "size_label"
+    | "image_url"
+    | "status"
+    | "external_id"
+  >;
 
 const num = (v: number | null | undefined) => (v == null ? undefined : Number(v));
+
+/**
+ * Aplica a disponibilidade comercial (0037) sobre o cache físico:
+ * stock exibível vira floor(disponível), desconhecido vira null.
+ * Sem os campos (pré-0037) mantém o comportamento legado.
+ */
+export function commercialStock(r: CommercialAvailability & { stock?: number | null }): {
+  stock: number | null;
+  availableQty?: number | null;
+  stockState?: "available" | "out_of_stock" | "unknown";
+  availabilityUpdatedAt?: string;
+} {
+  if (r.stock_state == null && r.available_qty === undefined) return { stock: r.stock ?? null };
+  const availableQty =
+    r.stock_state === "unknown" || r.available_qty == null ? null : Number(r.available_qty);
+  return {
+    stock: availableQty == null ? null : Math.floor(availableQty),
+    availableQty,
+    stockState: (r.stock_state ??
+      (availableQty == null ? "unknown" : availableQty > 0 ? "available" : "out_of_stock")) as
+      "available" | "out_of_stock" | "unknown",
+    ...(r.availability_updated_at ? { availabilityUpdatedAt: r.availability_updated_at } : {}),
+  };
+}
 
 /** Peso da embalagem em gramas / volume em ml, a partir de valor+unidade. */
 export function weightGramsOf(value: number | null | undefined, unit: string | null | undefined) {
@@ -59,7 +92,7 @@ export function mapVariant(r: CatalogVariantRow): ProductVariant {
     name: r.name,
     price: Number(r.price),
     ...(r.old_price != null ? { oldPrice: Number(r.old_price) } : {}),
-    stock: r.stock,
+    ...commercialStock(r),
     ...(r.min_stock != null ? { minStock: r.min_stock } : {}),
     ...(r.sku ? { sku: r.sku } : {}),
     ...(r.ean ? { ean: r.ean } : {}),
@@ -117,7 +150,7 @@ export function mapCatalogProduct(r: CatalogProductRow, variants: ProductVariant
     ...(r.vegan ? { vegan: true } : {}),
     ...(r.organic ? { organic: true } : {}),
     ...(r.high_protein ? { highProtein: true } : {}),
-    stock: r.stock,
+    ...commercialStock(r),
     ...(r.updated_at ? { updatedAt: r.updated_at } : {}),
     // Fase 17 — nomes canônicos do backend + equivalentes que a UI consome.
     ...(r.store_id ? { storeId: r.store_id } : {}),
@@ -154,9 +187,13 @@ export function mapStoreBranding(
     | "contact_email"
     | "address"
   > & {
-    // 0036 (tipos gerados ainda sem as colunas).
+    // 0036/0037 (tipos gerados ainda sem as colunas).
     orders_paused?: boolean | null;
     orders_paused_message?: string | null;
+    operation_state?: string | null;
+    pause_expected_return_at?: string | null;
+    pause_auto_reopen_at?: string | null;
+    pause_responsible_name?: string | null;
   },
 ): StoreBranding {
   return {
@@ -168,7 +205,48 @@ export function mapStoreBranding(
     ...(r.contact_whatsapp ? { contactWhatsapp: r.contact_whatsapp } : {}),
     ...(r.contact_email ? { contactEmail: r.contact_email } : {}),
     ...(r.address ? { address: r.address } : {}),
-    ...(r.orders_paused ? { ordersPaused: true } : {}),
-    ...(r.orders_paused_message ? { ordersPausedMessage: r.orders_paused_message } : {}),
+    ...storeOperationOf(r),
+  };
+}
+
+/**
+ * Estado efetivo da loja (0037): reabertura automática vencida já
+ * conta como aberta, igual ao guard do banco. Sem as colunas novas
+ * (pré-0037) deriva do booleano da 0036.
+ */
+export function storeOperationOf(
+  r: {
+    orders_paused?: boolean | null;
+    orders_paused_message?: string | null;
+    operation_state?: string | null;
+    pause_expected_return_at?: string | null;
+    pause_auto_reopen_at?: string | null;
+    pause_responsible_name?: string | null;
+  },
+  now = Date.now(),
+): Partial<StoreBranding> {
+  const stored = r.operation_state ?? (r.orders_paused ? "temporarily_closed" : "open");
+  const reopened =
+    stored !== "open" &&
+    r.pause_auto_reopen_at != null &&
+    Date.parse(r.pause_auto_reopen_at) <= now;
+  const operationState = (reopened ? "open" : stored) as NonNullable<
+    StoreBranding["operationState"]
+  >;
+  const paused = operationState === "temporarily_closed" || operationState === "maintenance";
+  return {
+    // Sem coluna nova e sem pausa (pré-0037): omite, aberto é o padrão.
+    ...(r.operation_state != null || operationState !== "open" ? { operationState } : {}),
+    ...(paused ? { ordersPaused: true } : {}),
+    ...(!reopened && r.orders_paused_message
+      ? { ordersPausedMessage: r.orders_paused_message }
+      : {}),
+    ...(!reopened && r.pause_expected_return_at
+      ? { pauseExpectedReturnAt: r.pause_expected_return_at }
+      : {}),
+    ...(!reopened && r.pause_auto_reopen_at ? { pauseAutoReopenAt: r.pause_auto_reopen_at } : {}),
+    ...(!reopened && r.pause_responsible_name
+      ? { pauseResponsibleName: r.pause_responsible_name }
+      : {}),
   };
 }

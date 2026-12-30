@@ -4,16 +4,10 @@ import { CategoryPage } from "@/components/CategoryPage";
 import { routeError } from "@/components/RouteError";
 import { searchCatalogPage } from "@/lib/search.functions";
 import { breadcrumbJsonLd, itemListJsonLd, jsonLdScript, seoHead } from "@/lib/seo";
-import { CATEGORY_PAGE_SIZE, parsePageSearch } from "./categoria.$slug";
+import { pageSearchParams, parsePageSearch } from "./categoria.$slug";
 
 export const Route = createFileRoute("/ofertas")({
-  validateSearch: (search: Record<string, unknown>) => {
-    const { pagina, ordem } = parsePageSearch(search);
-    return {
-      ...(pagina > 1 ? { pagina } : {}),
-      ...(ordem !== "relevance" ? { ordem } : {}),
-    };
-  },
+  validateSearch: (search: Record<string, unknown>) => pageSearchParams(search),
   loaderDeps: ({ search }) => parsePageSearch(search as Record<string, unknown>),
   loader: async ({ deps }) => {
     const page = await searchCatalogPage({
@@ -24,11 +18,11 @@ export const Route = createFileRoute("/ofertas")({
         brands: [],
         units: [],
         offers: true,
-        available: false,
+        available: deps.semEsgotados,
         diets: [],
         sort: deps.ordem === "relevance" ? "discount" : deps.ordem,
         page: deps.pagina,
-        pageSize: CATEGORY_PAGE_SIZE,
+        pageSize: deps.tamanho,
       },
     });
     return {
@@ -37,8 +31,10 @@ export const Route = createFileRoute("/ofertas")({
       products: page.products,
       total: page.total,
       page: page.page,
-      pageSize: CATEGORY_PAGE_SIZE,
+      pageSize: deps.tamanho,
       sort: deps.ordem,
+      view: deps.visao,
+      hideOutOfStock: deps.semEsgotados,
       offersOnly: true,
     };
   },

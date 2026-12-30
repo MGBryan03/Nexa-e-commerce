@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Minus, Plus } from "lucide-react";
-import { formatBRL, isAvailable, type Product, type ProductVariant } from "@/data/products";
+import { Minus, Plus, Share2, ZoomIn, ZoomOut } from "lucide-react";
+import { toast } from "sonner";
+import {
+  formatBRL,
+  isAvailable,
+  stockStateOf,
+  type Product,
+  type ProductVariant,
+} from "@/data/products";
 import { useCart } from "@/lib/cart";
 import { validOldPrice } from "@/lib/home-sections";
 import {
@@ -19,6 +26,9 @@ import {
 } from "@/lib/product-sale";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ProductImage } from "./ProductImage";
+import { FavoriteButton } from "./lists-ui";
+import { useCatalog, useEnsureProducts } from "@/lib/catalog";
+import { productSavings, recordRecentProduct, unitPriceOf } from "@/lib/fase24-25-ui-core";
 import {
   Dialog,
   DialogContent,
@@ -39,9 +49,9 @@ import {
  * confirmar" — nunca "disponível" garantido nem "esgotado".
  */
 export function stockLabel(product: Product, variant?: ProductVariant): string {
-  const stock = variant ? variant.stock : product.stock;
-  if (stock === 0 || (variant && !isVariantAvailable(variant))) return "Esgotado";
-  if (stock == null) return "Estoque a confirmar";
+  const state = stockStateOf(variant ?? product);
+  if (state === "out_of_stock" || (variant && !isVariantAvailable(variant))) return "Esgotado";
+  if (state === "unknown") return "Estoque a confirmar";
   return "Disponível";
 }
 
@@ -124,12 +134,88 @@ export function ProductQuickView({
   const oldPrice = weightCfg
     ? null
     : validOldPrice(sel.unitPrice, variant?.oldPrice ?? product.oldPrice);
+  const [photo, setPhoto] = useState(0);
+  const [zoom, setZoom] = useState(false);
+  const gallery = product.images?.length
+    ? product.images
+    : product.imageUrl
+      ? [product.imageUrl]
+      : [];
+  const currentImage = gallery[Math.min(photo, Math.max(0, gallery.length - 1))];
+  const savings = oldPrice != null ? oldPrice - sel.unitPrice : productSavings(product);
+  const { products } = useCatalog();
+  useEnsureProducts(product.relatedIds ?? []);
+  const similar = (products ?? [])
+    .filter(
+      (p) =>
+        p.id !== product.id &&
+        isAvailable(p) &&
+        (product.relatedIds?.includes(p.id) ||
+          (product.subcategory && p.subcategory === product.subcategory) ||
+          p.category === product.category),
+    )
+    .slice(0, 4);
+  useEffect(() => {
+    if (open) recordRecentProduct(product.id);
+  }, [open, product.id]);
+  const share = async () => {
+    const url = product.slug
+      ? `${window.location.origin}/produto/${product.slug}`
+      : window.location.href;
+    try {
+      if (navigator.share) await navigator.share({ title: product.name, url });
+      else {
+        await navigator.clipboard.writeText(url);
+        toast.success("Link do produto copiado.");
+      }
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === "AbortError"))
+        toast.error("Não foi possível compartilhar.");
+    }
+  };
 
   const body = (
     <div className="space-y-4">
-      <div className="flex gap-3">
-        <div className="size-20 shrink-0 overflow-hidden rounded-lg" aria-hidden>
-          <ProductImage product={product} compact />
+      <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
+        <div>
+          <div
+            className={`overflow-hidden rounded-lg ${zoom ? "cursor-zoom-out" : "cursor-zoom-in"}`}
+            onClick={() => gallery.length > 0 && setZoom((v) => !v)}
+          >
+            <div className={zoom ? "scale-150 transition-transform" : "transition-transform"}>
+              <ProductImage
+                product={currentImage ? { ...product, imageUrl: currentImage } : product}
+              />
+            </div>
+          </div>
+          {gallery.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {gallery.map((url, i) => (
+                <button
+                  key={`${url}-${i}`}
+                  type="button"
+                  aria-label={`Ver foto ${i + 1}`}
+                  aria-pressed={i === photo}
+                  onClick={() => {
+                    setPhoto(i);
+                    setZoom(false);
+                  }}
+                  className={`w-12 rounded-md border p-0.5 ${i === photo ? "border-primary" : "border-border"}`}
+                >
+                  <ProductImage product={{ ...product, imageUrl: url }} compact />
+                </button>
+              ))}
+              <button
+                type="button"
+                aria-pressed={zoom}
+                onClick={() => setZoom((v) => !v)}
+                className="inline-flex min-h-11 items-center gap-1 rounded-md border border-border px-2 text-xs font-medium"
+              >
+                {zoom ? <ZoomOut className="size-4" /> : <ZoomIn className="size-4" />}
+                {zoom ? "Reduzir" : "Ampliar"}
+              </button>
+            </div>
+          )}
         </div>
         <div className="min-w-0">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -152,8 +238,39 @@ export function ProductQuickView({
                 : `${sel.inCart} no carrinho`}
             </p>
           )}
+          {savings > 0 && (
+            <p className="mt-1 text-sm font-semibold text-primary">
+              Você economiza {formatBRL(savings * sel.qty)} nesta seleção
+            </p>
+          )}
+          {unitPriceOf(product) && (
+            <p className="text-xs text-muted-foreground">
+              Comparação: {unitPriceOf(product)?.label}
+            </p>
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <FavoriteButton product={product} labeled />
+            <button
+              type="button"
+              onClick={() => void share()}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border px-4 text-sm font-medium hover:border-primary"
+            >
+              <Share2 className="size-4" /> Compartilhar
+            </button>
+          </div>
         </div>
       </div>
+
+      {product.details?.nutrition?.trim() && (
+        <details className="rounded-lg border border-border p-3">
+          <summary className="min-h-11 cursor-pointer font-medium">
+            Informação nutricional cadastrada
+          </summary>
+          <p className="whitespace-pre-line text-sm text-muted-foreground">
+            {product.details.nutrition}
+          </p>
+        </details>
+      )}
 
       {variants.length > 0 && (
         <fieldset>
@@ -194,7 +311,7 @@ export function ProductQuickView({
         </fieldset>
       )}
 
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-end gap-3 border-t border-border bg-background/95 py-3 backdrop-blur">
         <div>
           <span className="text-sm font-medium" id={`quick-qty-${product.id}`}>
             {weightCfg ? "Peso aproximado" : "Quantidade"}
@@ -252,6 +369,33 @@ export function ProductQuickView({
       </div>
 
       {weightCfg && <p className="text-xs text-muted-foreground">{weightNotice(weightCfg)}</p>}
+      {similar.length > 0 && (
+        <section aria-label="Produtos semelhantes">
+          <h3 className="mb-2 text-sm font-semibold">Semelhantes</h3>
+          <ul className="grid grid-cols-2 gap-2 text-sm">
+            {similar.map((p) => (
+              <li key={p.id} className="rounded-lg border border-border p-2">
+                {p.slug ? (
+                  <Link
+                    to="/produto/$slug"
+                    params={{ slug: p.slug }}
+                    onClick={() => onOpenChange(false)}
+                    className="font-medium hover:text-primary"
+                  >
+                    {p.name}
+                  </Link>
+                ) : (
+                  <span className="font-medium">{p.name}</span>
+                )}
+                <span className="block text-muted-foreground">
+                  {formatBRL(p.price)}/{p.unit}
+                  {unitPriceOf(p) ? ` · ${unitPriceOf(p)?.label}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {product.slug && (
         <Link
           to="/produto/$slug"

@@ -1,6 +1,8 @@
 import { Logo } from "@/components/Logo";
 import { STORE_BRANDING_FIELDS, STORE_COLORS, STORE_LOGO_URL } from "@/config/store";
 import { useStoreBranding } from "@/lib/catalog";
+import { StoreOperationPanel } from "@/components/admin/StoreOperationPanel";
+import { StoreEditorPanel } from "@/components/admin/StoreEditorPanel";
 
 /**
  * Configurações (Fase 28): marca/loja somente leitura (antiga aba Marca)
@@ -35,7 +37,11 @@ const SHORTCUTS: { module: string; label: string; description: string }[] = [
   },
 ];
 
-export function ConfigPanel({ onNavigate }: { onNavigate: (module: string) => void }) {
+export function ConfigPanel({
+  onNavigate,
+}: {
+  onNavigate: (module: string, focus?: string) => void;
+}) {
   return (
     <div className="space-y-4">
       <div className={card}>
@@ -58,6 +64,8 @@ export function ConfigPanel({ onNavigate }: { onNavigate: (module: string) => vo
           ))}
         </ul>
       </div>
+      <StoreEditorPanel />
+      <StoreOperationPanel />
       <Branding />
     </div>
   );

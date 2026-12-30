@@ -1,4 +1,7 @@
 import { ProductCSVPanel } from "@/components/ProductCSVPanel";
+import { AdminProductsPaged, AdminVariantsPaged } from "@/components/admin/AdminPagedLists";
+import { ProductStockEditor } from "@/components/admin/ProductStockEditor";
+import { QuickProductPanel } from "@/components/admin/QuickProductPanel";
 import { Loading } from "@/components/Loading";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -63,8 +66,10 @@ const EMPTY: ProductInput = {
 
 export function ProductsPanel({
   initialSection = "products",
+  initialFocus,
 }: {
   initialSection?: "products" | "categories";
+  initialFocus?: string;
 }) {
   const router = useRouter();
   const qc = useQueryClient();
@@ -91,13 +96,19 @@ export function ProductsPanel({
   const [csvOpen, setCsvOpen] = useState(false);
   const [department, setDepartment] = useState("");
   const [status, setStatus] = useState("");
-  const [qualityIssue, setQualityIssue] = useState<QualityIssue | "">("");
+  const [qualityIssue, setQualityIssue] = useState<QualityIssue | "">(
+    initialFocus === "preco-invalido" ? "preco_invalido" : "",
+  );
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const bulk = useServerFn(bulkProductStatus);
   const bulkMutation = useMutation({
-    mutationFn: (status: "active" | "inactive" | "archived") =>
-      bulk({ data: { ids: selected, status } }),
+    mutationFn: async (status: "active" | "inactive" | "archived") => {
+      // Backend aceita até 500 por chamada; seleção entre páginas pode passar disso.
+      for (let i = 0; i < selected.length; i += 500) {
+        await bulk({ data: { ids: selected.slice(i, i + 500), status } });
+      }
+    },
     onSuccess: () => {
       setSelected([]);
       void qc.invalidateQueries({ queryKey: ["admin"] });
@@ -164,7 +175,9 @@ export function ProductsPanel({
     setBulkMsg(null);
     let ok = 0;
     const failed: string[] = [];
-    for (const row of data.products.filter((r) => selected.includes(r.id))) {
+    const localRows = data.products.filter((r) => selected.includes(r.id));
+    const foraDoRecorte = selected.length - localRows.length;
+    for (const row of localRows) {
       const price =
         pct == null
           ? Number(row.price)
@@ -197,11 +210,18 @@ export function ProductsPanel({
     }
     setBulkBusy(false);
     setBulkMsg(
-      failed.length
-        ? `${ok} produto(s) atualizado(s); falhou em: ${failed.join(", ")}.`
-        : `${ok} produto(s) atualizado(s) em massa.`,
+      [
+        failed.length
+          ? `${ok} produto(s) atualizado(s); falhou em: ${failed.join(", ")}.`
+          : `${ok} produto(s) atualizado(s) em massa.`,
+        foraDoRecorte > 0
+          ? `${foraDoRecorte} selecionado(s) fora do recorte local não foram editados nesta ação (use status/exportação na lista do servidor ou abra o produto).`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
     );
-    if (!failed.length) setSelected([]);
+    if (!failed.length && foraDoRecorte === 0) setSelected([]);
     refresh();
   };
 
@@ -359,6 +379,15 @@ export function ProductsPanel({
           </p>
         )}
       </section>
+      <QuickProductPanel
+        products={data.products}
+        categories={data.categories}
+        onSaved={refresh}
+        onOpenAdvanced={(row) => {
+          const legacy = data.products.find((p) => p.id === row.id);
+          if (legacy) openEdit(legacy);
+        }}
+      />
       {csvOpen && <ProductCSVPanel products={data.products} onSaved={refresh} />}
       {selected.length > 0 && (
         <div className={`${card} space-y-3`}>
@@ -463,135 +492,164 @@ export function ProductsPanel({
           }}
         />
       )}
-      <p className="text-sm text-muted-foreground">{rows.length} produtos</p>
-      <div className="overflow-x-auto rounded-xl border border-border">
-        <table className="w-full text-sm">
-          <thead className="bg-muted text-left">
-            <tr>
-              <th scope="col" className="p-2">
-                Produto
-              </th>
-              <th scope="col" className="p-2">
-                Preço
-              </th>
-              <th scope="col" className="p-2">
-                Estoque
-              </th>
-              <th scope="col" className="p-2">
-                Situação
-              </th>
-              <th scope="col" className="p-2" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows
-              .slice(pageOffset(effectivePage + 1, 25), pageOffset(effectivePage + 1, 25) + 25)
-              .map((p) => (
-                <tr key={p.id} className="border-t border-border">
-                  <td className="p-2">
-                    <label className="inline-flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={selected.includes(p.id)}
-                        onChange={(e) =>
-                          setSelected((prev) =>
-                            e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id),
-                          )
-                        }
-                        aria-label={`Selecionar ${p.name}`}
-                      />
-                      {p.name}
-                    </label>
-                    <div className="text-xs text-muted-foreground">
-                      {p.brand} · {p.id}
-                      {p.subcategory ? ` · ${p.subcategory}` : ""}
-                      {p.sale_mode === "weight" ? " · venda por peso" : ""}
-                      {variantsOf(p.id).length ? ` · ${variantsOf(p.id).length} variações` : ""}
-                    </div>
-                  </td>
-                  <td className="p-2">
-                    {brl(Number(p.price))}
-                    {p.old_price && (
-                      <div className="text-xs text-muted-foreground line-through">
-                        {brl(Number(p.old_price))}
+      <AdminProductsPaged
+        categories={data.categories}
+        selected={selected}
+        onSelectedChange={setSelected}
+        onEdit={(row) => {
+          const legacy = data.products.find((p) => p.id === row["id"]);
+          if (legacy) openEdit(legacy);
+          else
+            setEdit({
+              p: {
+                ...(row as unknown as ProductInput),
+                price: Number(row["price"] ?? 0),
+                old_price: row["old_price"] == null ? null : Number(row["old_price"]),
+              },
+              isNew: false,
+              variantsText: variantsTextOf(String(row["id"])),
+            });
+        }}
+      />
+      <AdminVariantsPaged />
+      <details className="rounded-xl border border-border bg-card p-4">
+        <summary className="cursor-pointer font-semibold">
+          Lista de compatibilidade e duplicação ({rows.length} produtos no recorte local)
+        </summary>
+        <p className="mt-2 text-sm text-muted-foreground">
+          A consulta oficial acima pagina no servidor. Esta lista local permanece para duplicar e
+          para ambientes ainda sem a migration 0037.
+        </p>
+        <p className="mt-3 text-sm text-muted-foreground">{rows.length} produtos</p>
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted text-left">
+              <tr>
+                <th scope="col" className="p-2">
+                  Produto
+                </th>
+                <th scope="col" className="p-2">
+                  Preço
+                </th>
+                <th scope="col" className="p-2">
+                  Estoque
+                </th>
+                <th scope="col" className="p-2">
+                  Situação
+                </th>
+                <th scope="col" className="p-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows
+                .slice(pageOffset(effectivePage + 1, 25), pageOffset(effectivePage + 1, 25) + 25)
+                .map((p) => (
+                  <tr key={p.id} className="border-t border-border">
+                    <td className="p-2">
+                      <label className="inline-flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(p.id)}
+                          onChange={(e) =>
+                            setSelected((prev) =>
+                              e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id),
+                            )
+                          }
+                          aria-label={`Selecionar ${p.name}`}
+                        />
+                        {p.name}
+                      </label>
+                      <div className="text-xs text-muted-foreground">
+                        {p.brand} · {p.id}
+                        {p.subcategory ? ` · ${p.subcategory}` : ""}
+                        {p.sale_mode === "weight" ? " · venda por peso" : ""}
+                        {variantsOf(p.id).length ? ` · ${variantsOf(p.id).length} variações` : ""}
                       </div>
-                    )}
-                  </td>
-                  <td className="p-2">{p.stock ?? "—"}</td>
-                  <td className="p-2">
-                    {p.status === "archived" ? "Arquivado" : p.active ? "Ativo" : "Inativo"}
-                    {p.featured && " · Destaque"}
-                  </td>
-                  <td className="p-2">
-                    <button
-                      className={btn2}
-                      onClick={() =>
-                        setEdit({
-                          p: {
-                            ...p,
-                            price: Number(p.price),
-                            old_price: p.old_price == null ? null : Number(p.old_price),
-                          },
-                          isNew: false,
-                          variantsText: variantsTextOf(p.id),
-                        })
-                      }
-                    >
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      className={`${btn2} ml-2`}
-                      onClick={() =>
-                        setEdit({
-                          p: {
-                            ...p,
-                            id: "",
-                            name: `${p.name} (cópia)`,
-                            slug: null,
-                            sku: null,
-                            ean: null,
-                            external_id: null,
-                            stock: null,
-                            active: false,
-                            featured: false,
-                            status: "inactive",
-                            price: Number(p.price),
-                            old_price: p.old_price == null ? null : Number(p.old_price),
-                          },
-                          isNew: true,
-                          variantsText: variantsTextOf(p.id, true),
-                          duplicatedFrom: p.name,
-                        })
-                      }
-                    >
-                      Duplicar
-                    </button>
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="flex items-center gap-3 text-sm">
-        <button
-          className={btn2}
-          disabled={effectivePage <= 0}
-          onClick={() => setPage(Math.max(0, effectivePage - 1))}
-        >
-          Anterior
-        </button>
-        <span>
-          Página {effectivePage + 1} de {pageCount}
-        </span>
-        <button
-          className={btn2}
-          disabled={effectivePage + 1 >= pageCount}
-          onClick={() => setPage(Math.min(pageCount - 1, effectivePage + 1))}
-        >
-          Próxima
-        </button>
-      </div>
+                    </td>
+                    <td className="p-2">
+                      {brl(Number(p.price))}
+                      {p.old_price && (
+                        <div className="text-xs text-muted-foreground line-through">
+                          {brl(Number(p.old_price))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="p-2">{p.stock ?? "—"}</td>
+                    <td className="p-2">
+                      {p.status === "archived" ? "Arquivado" : p.active ? "Ativo" : "Inativo"}
+                      {p.featured && " · Destaque"}
+                    </td>
+                    <td className="p-2">
+                      <button
+                        className={btn2}
+                        onClick={() =>
+                          setEdit({
+                            p: {
+                              ...p,
+                              price: Number(p.price),
+                              old_price: p.old_price == null ? null : Number(p.old_price),
+                            },
+                            isNew: false,
+                            variantsText: variantsTextOf(p.id),
+                          })
+                        }
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        className={`${btn2} ml-2`}
+                        onClick={() =>
+                          setEdit({
+                            p: {
+                              ...p,
+                              id: "",
+                              name: `${p.name} (cópia)`,
+                              slug: null,
+                              sku: null,
+                              ean: null,
+                              external_id: null,
+                              stock: null,
+                              active: false,
+                              featured: false,
+                              status: "inactive",
+                              price: Number(p.price),
+                              old_price: p.old_price == null ? null : Number(p.old_price),
+                            },
+                            isNew: true,
+                            variantsText: variantsTextOf(p.id, true),
+                            duplicatedFrom: p.name,
+                          })
+                        }
+                      >
+                        Duplicar
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="flex items-center gap-3 text-sm">
+          <button
+            className={btn2}
+            disabled={effectivePage <= 0}
+            onClick={() => setPage(Math.max(0, effectivePage - 1))}
+          >
+            Anterior
+          </button>
+          <span>
+            Página {effectivePage + 1} de {pageCount}
+          </span>
+          <button
+            className={btn2}
+            disabled={effectivePage + 1 >= pageCount}
+            onClick={() => setPage(Math.min(pageCount - 1, effectivePage + 1))}
+          >
+            Próxima
+          </button>
+        </div>
+      </details>
     </div>
   );
 }
@@ -811,14 +869,18 @@ function ProductForm({
           onChange={(e) => set("old_price", num(e.target.value))}
         />,
       )}
-      {field(
-        "Estoque (vazio = não controlado)",
-        <input
-          className={input}
-          inputMode="numeric"
-          defaultValue={p.stock ?? ""}
-          onChange={(e) => set("stock", num(e.target.value))}
-        />,
+      {isNew ? (
+        field(
+          "Estoque inicial (vazio = não controlado)",
+          <input
+            className={input}
+            inputMode="numeric"
+            defaultValue={p.stock ?? ""}
+            onChange={(e) => set("stock", num(e.target.value))}
+          />,
+        )
+      ) : (
+        <ProductStockEditor productId={initial.id} />
       )}
       <fieldset className="md:col-span-3 space-y-3 rounded-lg border border-border p-3">
         <legend className="px-2 text-sm font-semibold">Fotos ({p.images.length}/5)</legend>
@@ -1032,7 +1094,9 @@ function ProductForm({
           )}
         </div>
         {field(
-          "Variações (uma por linha: código | nome | preço | estoque | SKU)",
+          isNew
+            ? "Variações (uma por linha: código | nome | preço | estoque inicial | SKU)"
+            : "Variações (código | nome | preço | estoque inicial só p/ variação nova | SKU)",
           <textarea
             className={input}
             rows={4}
@@ -1047,8 +1111,9 @@ function ProductForm({
         )}
         <p id="variants-help" className="text-xs text-muted-foreground">
           Código, preço, estoque e SKU podem ficar vazios (preço vazio usa o preço do produto).
-          Deixe vazio para produto sem variações. Salvar grava esta lista completa: variação que
-          sair da lista é removida.
+          Estoque de variação existente é descartado ao salvar o cadastro — use a quebra de estoque
+          acima; variação nova usa o valor como estoque inicial. Deixe vazio para produto sem
+          variações. Salvar grava esta lista completa: variação que sair da lista é removida.
         </p>
         {variantsErr && (
           <p role="alert" className="text-sm text-destructive">

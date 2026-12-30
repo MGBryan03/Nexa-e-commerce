@@ -110,3 +110,65 @@ export const getBiReport = createServerFn({ method: "GET" })
     });
     return costsVisible ? report : redactBiReportCosts(report);
   });
+
+/**
+ * Fase 29 — demanda de busca (0037): termos mais buscados, pesquisas
+ * sem resultado, pesquisas só com item indisponível e produtos
+ * esgotados que casam com termos do período. Fonte:
+ * search_demand_daily (buscas executadas página 1 sem outros
+ * filtros, agregado sem PII). Legado search_terms vai separado,
+ * sem período/resultado. Sem a migration, erro honesto.
+ */
+export type BiSearchDemand = {
+  from: string;
+  to: string;
+  data_since: string | null;
+  totals: {
+    searches: number;
+    zero_result_searches: number;
+    unavailable_searches: number;
+    result_known_searches: number;
+  };
+  top_terms: { [key: string]: Json }[];
+  zero_result_terms: { [key: string]: Json }[];
+  unavailable_terms: { [key: string]: Json }[];
+  unavailable_products: { [key: string]: Json }[];
+  legacy_popular_terms: { [key: string]: Json }[];
+  source_note: string;
+};
+
+export const getBiSearchDemand = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data?: { from?: string; to?: string; limit?: number }) => {
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    const from = data?.from;
+    const to = data?.to;
+    if ((from && !dateRe.test(from)) || (to && !dateRe.test(to)))
+      throw new Error("Período inválido.");
+    return {
+      from: from ?? null,
+      to: to ?? null,
+      limit: Math.min(Math.max(Math.floor(data?.limit ?? 20), 1), 100),
+    };
+  })
+  .handler(async ({ context, data }): Promise<BiSearchDemand> => {
+    await assertPermission(context.supabase, context.userId, BI_VIEW_PERMISSION);
+    const res = await loose(context.supabase).rpc("bi_search_demand", {
+      _from: data.from,
+      _to: data.to,
+      _limit: data.limit,
+    } as Record<string, Json>);
+    if (res.error) {
+      console.error(
+        "[bi] bi_search_demand",
+        res.error.code ?? "",
+        redactForLog(res.error.message ?? ""),
+      );
+      if ((res.error.message ?? "").includes("forbidden"))
+        throw new Error("Você não tem permissão para ver relatórios.");
+      throw new Error(
+        "Demanda de busca requer a migration 0037, ainda não aplicada neste ambiente.",
+      );
+    }
+    return res.data as BiSearchDemand;
+  });

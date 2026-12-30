@@ -17,6 +17,10 @@ vi.mock("@/lib/search.functions", () => ({
 }));
 vi.mock("@/lib/catalog.functions", () => ({
   getCatalogFacets: async () => ({ brands: ["Marca"], subcats: [], units: ["un"] }),
+  getProductsByIds: async () => ({ products: [] }),
+}));
+vi.mock("@/lib/lists", () => ({
+  useFavoritesLists: () => ({ favorites: [] }),
 }));
 vi.mock("@/lib/catalog", () => ({
   useCatalog: () => ({
@@ -36,8 +40,8 @@ function Harness({ initial }: { initial: CatalogFilters }) {
   return (
     <CatalogResults
       filters={filters}
-      onChange={(f) => {
-        mocks.onChange(f);
+      onChange={(f, meta) => {
+        mocks.onChange(f, meta);
         setFilters(f);
       }}
       onExit={() => undefined}
@@ -87,6 +91,7 @@ describe("busca paginada (Etapas 06–07)", () => {
       expect(screen.getByText("Página 2 de 3")).toHaveAttribute("aria-current", "page");
       expect(mocks.onChange).toHaveBeenCalledWith(
         expect.objectContaining({ page: 2, pageSize: 12 }),
+        { history: "push" },
       );
       await waitFor(() =>
         expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })),
@@ -118,6 +123,7 @@ describe("busca paginada (Etapas 06–07)", () => {
       // Ainda não aplicou.
       expect(mocks.onChange).not.toHaveBeenCalledWith(
         expect.objectContaining({ cats: ["mercearia"] }),
+        expect.anything(),
       );
 
       fireEvent.keyDown(document, { key: "Escape" });
@@ -128,6 +134,7 @@ describe("busca paginada (Etapas 06–07)", () => {
       );
       expect(mocks.onChange).not.toHaveBeenCalledWith(
         expect.objectContaining({ cats: ["mercearia"] }),
+        expect.anything(),
       );
 
       fireEvent.click(screen.getByRole("button", { name: /Filtros/ }));
@@ -138,6 +145,7 @@ describe("busca paginada (Etapas 06–07)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Mostrar resultados" }));
       expect(mocks.onChange).toHaveBeenCalledWith(
         expect.objectContaining({ cats: ["mercearia"], page: 1 }),
+        { history: "push" },
       );
     },
   );

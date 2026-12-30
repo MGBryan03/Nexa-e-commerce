@@ -13,12 +13,18 @@ export const CATALOG_MISSING_TTL_MS = 60_000;
 export interface CacheableProduct {
   id: string;
   updatedAt?: string | null | undefined;
+  /** Carimbo da disponibilidade comercial (0037). */
+  availabilityUpdatedAt?: string | null | undefined;
 }
 
 export function productUpdatedAtMs(product: CacheableProduct): number | null {
-  if (!product.updatedAt) return null;
-  const ms = Date.parse(product.updatedAt);
-  return Number.isFinite(ms) ? ms : null;
+  // Disponibilidade muda sem edição cadastral (reserva/bloqueio):
+  // o carimbo dela também invalida o cache, senão um esgotado
+  // antigo venceria o disponível novo (e vice-versa).
+  const stamps = [product.updatedAt, product.availabilityUpdatedAt]
+    .map((v) => (v ? Date.parse(v) : NaN))
+    .filter((ms) => Number.isFinite(ms));
+  return stamps.length ? Math.max(...stamps) : null;
 }
 
 /** True quando `incoming` deve substituir `existing`. */

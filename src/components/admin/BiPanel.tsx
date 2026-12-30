@@ -23,6 +23,7 @@ import {
   type BiReport,
 } from "@/lib/bi-core";
 import { getBiReport } from "@/lib/bi.functions";
+import { BiCommercialPanel } from "@/components/admin/BiCommercialPanel";
 import { exportBiReport } from "@/lib/bi-export";
 import type {
   BiChannel,
@@ -1015,6 +1016,8 @@ export function BiPanel() {
             </div>
           )}
         </AdminCard>
+
+        <BiCommercialPanel report={report} from={applied.from} to={applied.to} />
 
         <AdminCard
           title="Como os números são calculados"

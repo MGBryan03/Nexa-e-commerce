@@ -30,6 +30,7 @@ import { formatGrams, getWeightConfig } from "@/lib/product-sale";
 import { routeError } from "@/components/RouteError";
 import { SectionBoundary } from "@/components/SectionBoundary";
 import { PromotionConditions, legacySavings, useCouponEstimate } from "@/components/promo-ui";
+import { CartEnhancements } from "@/components/CartEnhancements";
 
 export const Route = createFileRoute("/carrinho")({
   head: () =>
@@ -182,6 +183,7 @@ function CarrinhoPage() {
               <UnavailableItems />
               <PendingCartItems />
               <SavedForLaterList />
+              <CartEnhancements offersSavings={offersSavings} couponSavings={estimatedDiscount} />
               <ul className="space-y-3">
                 {items.map((item) => {
                   const { product, qty, variant, variantId, saleMode } = item;

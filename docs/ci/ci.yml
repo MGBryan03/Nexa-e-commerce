@@ -1,0 +1,110 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    name: Typecheck, lint, testes e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install (frozen lockfile)
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bun x tsc --noEmit
+      # Ratchet de warnings: 67 conhecidos (react-refresh, ver
+      # docs/FASE30-HOMOLOGACAO.md). Warning novo quebra o CI; o teto
+      # só desce, nunca sobe para acomodar warning novo.
+      - name: Lint (erros e teto de warnings)
+        run: |
+          mkdir -p reports
+          bun run lint -- --max-warnings=67 2>&1 | tee reports/eslint.txt
+      - name: Tests (Vitest + relatório JUnit)
+        run: |
+          mkdir -p reports
+          bun run test -- --reporter=default --reporter=junit --outputFile.junit=reports/vitest-junit.xml
+      - name: Build
+        run: bun run build
+      # Auditoria de dependências é informativa (não bloqueia): achados
+      # viram tarefa de atualização, não travam correção urgente.
+      - name: Dependency audit (non-blocking)
+        continue-on-error: true
+        run: bun audit || npm audit --audit-level=high || true
+      - name: Relatórios da execução
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports-verify
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 14
+  db-tests:
+    name: PostgreSQL descartável (PGlite) e restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install (frozen lockfile)
+        run: bun install --frozen-lockfile
+      # Cada script aplica a cadeia de migrations num Postgres
+      # descartável (PGlite/WASM) com shim do Supabase. Nenhum banco
+      # real é tocado.
+      - name: Estoque único 0036
+        run: node scripts/test-estoque-0036.mjs
+      - name: Fase 24 backend 0037
+        run: node scripts/test-fase24-0037.mjs
+      - name: Fases 26-29 / 0038
+        run: node scripts/test-fases26-29-0038.mjs
+      - name: Fase 30 homologação (5k/10k/50k, falhas, RBAC, backup sintético)
+        run: |
+          mkdir -p reports
+          node scripts/test-fase30-homologacao.mjs 2>&1 | tee reports/fase30-homologacao.txt
+      - name: Restore (script, manifesto/hash/falha)
+        run: bash scripts/backup/restore.test.sh
+      - name: Relatórios da execução
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports-db
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 14
+  postgres-concurrency:
+    name: Concorrência multi-conexão (Postgres descartável)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fase30
+          POSTGRES_PASSWORD: fase30-descartavel
+          POSTGRES_DB: fase30
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fase30 -d fase30"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install (frozen lockfile)
+        run: bun install --frozen-lockfile
+      # Banco do service container: descartável, sem dado real. O
+      # script recusa rodar sem CONFIRM_DISPOSABLE=descartavel.
+      - name: Compras simultâneas e última unidade (20 conexões)
+        env:
+          FASE30_DATABASE_URL: postgres://fase30:fase30-descartavel@localhost:5432/fase30
+          CONFIRM_DISPOSABLE: descartavel
+        run: node scripts/test-fase30-concorrencia.mjs

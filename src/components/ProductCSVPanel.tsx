@@ -1,8 +1,12 @@
 import { useState } from "react";
 import { STORE_SLUG } from "@/config/store";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { importAdminProducts, type ProductInput } from "@/lib/admin.functions";
+import {
+  importAdminProducts,
+  listProductImportBatches,
+  type ProductInput,
+} from "@/lib/admin.functions";
 import { previewCSV, exportCSV } from "@/lib/product-csv";
 
 export function ProductCSVPanel({
@@ -13,13 +17,24 @@ export function ProductCSVPanel({
   onSaved: () => void;
 }) {
   const [text, setText] = useState("");
+  const [fileName, setFileName] = useState<string | undefined>(undefined);
   const [fileError, setFileError] = useState("");
+  const [historyPage, setHistoryPage] = useState(1);
+  const qc = useQueryClient();
+  const historyFn = useServerFn(listProductImportBatches);
+  const history = useQuery({
+    queryKey: ["admin", "product-import-batches", historyPage],
+    queryFn: () => historyFn({ data: { page: historyPage, pageSize: 10 } }),
+    retry: false,
+  });
   const preview = text ? previewCSV(text, products) : null;
   const run = useServerFn(importAdminProducts);
   const mutation = useMutation({
-    mutationFn: () => run({ data: { text } }),
+    mutationFn: () => run({ data: { text, ...(fileName ? { fileName } : {}) } }),
     onSuccess: () => {
       setText("");
+      setFileName(undefined);
+      void qc.invalidateQueries({ queryKey: ["admin", "product-import-batches"] });
       onSaved();
     },
   });
@@ -58,6 +73,7 @@ export function ProductCSVPanel({
               const f = e.target.files?.[0];
               setFileError("");
               setText("");
+              setFileName(f?.name);
               mutation.reset();
               if (!f) return;
               if (f.size > 2_000_000) {
@@ -83,6 +99,25 @@ export function ProductCSVPanel({
           <p className="text-sm">
             {preview.products.length} produtos válidos · {preview.errors.length} erros
           </p>
+          {preview.ignoredColumns.length > 0 && (
+            <p
+              role="alert"
+              className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm"
+            >
+              Colunas ignoradas: {preview.ignoredColumns.join(", ")}. Elas não serão gravadas.
+            </p>
+          )}
+          {preview.warnings.length > 0 && (
+            <div
+              role="alert"
+              className="max-h-48 overflow-auto rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm"
+            >
+              <strong>Avisos da importação</strong>
+              {preview.warnings.map((w, i) => (
+                <p key={i}>{w}</p>
+              ))}
+            </div>
+          )}
           {preview.errors.length > 0 && (
             <div role="alert" className="max-h-48 overflow-auto text-sm text-destructive">
               {preview.errors.map((e, i) => (
@@ -148,10 +183,93 @@ export function ProductCSVPanel({
         </p>
       )}
       {mutation.data && (
-        <p role="status" className="text-sm">
-          {mutation.data.count} produtos importados.
-        </p>
+        <div role="status" className="space-y-1 rounded-md border border-border p-3 text-sm">
+          <p>
+            Lote integral concluído: {mutation.data.created} criado(s), {mutation.data.updated}{" "}
+            atualizado(s), {mutation.data.count} no total
+            {mutation.data.batchId ? ` · lote ${mutation.data.batchId}` : ""}.
+          </p>
+          {mutation.data.ignoredColumns.length > 0 && (
+            <p>Colunas ignoradas: {mutation.data.ignoredColumns.join(", ")}.</p>
+          )}
+          {mutation.data.warnings.map((w, i) => (
+            <p key={i}>{w}</p>
+          ))}
+        </div>
       )}
+      <div className="border-t border-border pt-3">
+        <h3 className="font-semibold">Histórico de lotes</h3>
+        {history.isLoading ? (
+          <p className="text-sm text-muted-foreground">Carregando histórico…</p>
+        ) : history.isError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {history.error instanceof Error
+              ? history.error.message
+              : "Histórico requer a migration 0037 aplicada."}
+          </p>
+        ) : (
+          <>
+            <ul className="mt-2 divide-y divide-border text-sm">
+              {(history.data?.rows ?? []).map((row, i) => {
+                const warnings = Array.isArray(row["warnings"]) ? row["warnings"] : [];
+                const errors = Array.isArray(row["errors"]) ? row["errors"] : [];
+                const ignored = Array.isArray(row["ignored_columns"]) ? row["ignored_columns"] : [];
+                return (
+                  <li key={String(row["id"] ?? i)} className="py-2">
+                    <strong>{row["status"] === "completed" ? "Concluído" : "Falhou"}</strong> ·{" "}
+                    {row["created_at"]
+                      ? new Date(String(row["created_at"])).toLocaleString("pt-BR")
+                      : "—"}{" "}
+                    · {String(row["total_rows"] ?? 0)} linha(s) ·{" "}
+                    {String(row["created_count"] ?? 0)} criado(s) ·{" "}
+                    {String(row["updated_count"] ?? 0)} atualizado(s)
+                    {row["file_name"] ? ` · ${String(row["file_name"])}` : ""}
+                    {ignored.length > 0 && (
+                      <span className="block text-muted-foreground">
+                        Colunas ignoradas: {ignored.join(", ")}
+                      </span>
+                    )}
+                    {warnings.map((w, j) => (
+                      <span key={j} className="block text-muted-foreground">
+                        {String(w)}
+                      </span>
+                    ))}
+                    {errors.map((e, j) => (
+                      <span key={j} className="block text-destructive">
+                        {String(e)}
+                      </span>
+                    ))}
+                  </li>
+                );
+              })}
+              {(history.data?.rows ?? []).length === 0 && (
+                <li className="py-2 text-muted-foreground">Nenhum lote importado ainda.</li>
+              )}
+            </ul>
+            <div className="mt-2 flex items-center gap-3 text-sm">
+              <button
+                type="button"
+                className="rounded-md border border-border px-3 py-1.5 disabled:opacity-50"
+                disabled={historyPage <= 1}
+                onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+              >
+                Anterior
+              </button>
+              <span>
+                Página {historyPage} · {history.data?.total ?? 0} lote(s)
+              </span>
+              <button
+                type="button"
+                className="rounded-md border border-border px-3 py-1.5 disabled:opacity-50"
+                disabled={historyPage * 10 >= (history.data?.total ?? 0)}
+                onClick={() => setHistoryPage((p) => p + 1)}
+              >
+                Próxima
+              </button>
+            </div>
+          </>
+        )}
+      </div>
     </section>
   );
 }

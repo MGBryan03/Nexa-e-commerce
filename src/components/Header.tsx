@@ -31,6 +31,8 @@ import {
 } from "@/lib/cep-storage";
 import { formatBRL } from "@/data/products";
 import { useAuth } from "@/lib/auth";
+import { orderDepartments } from "@/lib/fase26-29-core";
+import { usePublishedStorefront } from "@/lib/storefront-config";
 import { ThemeToggle } from "./ThemeToggle";
 
 export function Header({
@@ -43,6 +45,7 @@ export function Header({
   /** Submissão da busca na home (registra o termo e mostra resultados). */
   onSubmit?: (q: string) => void;
 }) {
+  const { config: storefront } = usePublishedStorefront();
   const navigate = useNavigate();
   const recordTerm = useServerFn(recordSearchTerm);
   const lastRecordedRef = useRef<{ term: string; at: number } | null>(null);
@@ -69,7 +72,8 @@ export function Header({
     } else void navigate({ to: "/" });
   };
   const { count, setDrawerOpen } = useCart();
-  const { categories } = useCatalog();
+  const { categories: catalogCategories } = useCatalog();
+  const categories = orderDepartments(catalogCategories, storefront);
   const { user } = useAuth();
   const checkAdmin = useServerFn(checkIsAdmin);
   const admin = useQuery({
@@ -107,6 +111,11 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-50">
+      {storefront.announcement && (
+        <p className="bg-primary-dark px-4 py-2 text-center text-xs font-semibold text-primary-foreground">
+          {storefront.announcement}
+        </p>
+      )}
       <div className="bg-ink text-ink-foreground">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-1.5 text-xs">
           <p className="truncate">{STORE_TAGLINE}</p>
@@ -125,7 +134,7 @@ export function Header({
             {open ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>
 
-          <Logo className="h-8 sm:h-10" />
+          <Logo className="h-8 sm:h-10" src={storefront.logoUrl} />
 
           <SearchBox
             value={searchValue}
@@ -266,6 +275,15 @@ export function Header({
           >
             Ofertas
           </Link>
+          {storefront.menuLinks.map((link) => (
+            <a
+              key={`${link.label}-${link.href}`}
+              href={link.href}
+              className="whitespace-nowrap rounded-md px-3 py-2.5 text-sm font-semibold text-ink-foreground transition-colors hover:bg-primary hover:text-primary-foreground"
+            >
+              {link.label}
+            </a>
+          ))}
           {categories.map((c) => (
             <Link
               key={c.slug}

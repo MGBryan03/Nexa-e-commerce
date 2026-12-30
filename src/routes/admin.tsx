@@ -67,13 +67,19 @@ import type React from "react";
 
 interface AdminSearch {
   modulo?: AdminModuleKey;
+  /** Foco do drilldown do painel do proprietário (Fase 26). */
+  foco?: string;
 }
 
 function parseSearch(search: Record<string, unknown>): AdminSearch {
   // Só a chave é validada aqui; disponibilidade/permissão dependem do
   // acesso efetivo e são resolvidas no componente (fallback seguro).
   const raw = search["modulo"];
-  return isAdminModuleKey(raw) ? { modulo: raw } : {};
+  const foco = search["foco"];
+  return {
+    ...(isAdminModuleKey(raw) ? { modulo: raw } : {}),
+    ...(typeof foco === "string" && /^[a-z0-9-]{1,40}$/.test(foco) ? { foco } : {}),
+  };
 }
 
 export const Route = createFileRoute("/admin")({
@@ -100,9 +106,12 @@ function AdminPage() {
   const permissions = access.data?.permissions ?? [];
   const active = resolveAdminModule(search.modulo, permissions);
 
-  const onNavigate = (module: string) => {
+  const onNavigate = (module: string, focus?: string) => {
     void navigate({
-      search: { modulo: resolveAdminModule(module, permissions) },
+      search: {
+        modulo: resolveAdminModule(module, permissions),
+        ...(focus ? { foco: focus } : {}),
+      },
       resetScroll: false,
     });
   };
@@ -162,7 +171,7 @@ function AdminPage() {
     body = (
       <AdminShell active={active} onNavigate={onNavigate} permissions={permissions}>
         <Suspense fallback={<Loading label="Carregando módulo…" />}>
-          <AdminModulePanel module={active} onNavigate={onNavigate} />
+          <AdminModulePanel module={active} focus={search.foco} onNavigate={onNavigate} />
         </Suspense>
       </AdminShell>
     );
@@ -180,36 +189,46 @@ function AdminPage() {
 
 function AdminModulePanel({
   module,
+  focus,
   onNavigate,
 }: {
   module: AdminModuleKey;
-  onNavigate: (module: string) => void;
+  focus?: string | undefined;
+  onNavigate: (module: string, focus?: string) => void;
 }) {
   switch (module) {
     case "pedidos":
-      return <OrdersPanel />;
+      return <OrdersPanel key={focus ?? "pedidos"} initialFocus={focus} />;
     case "produtos":
-      return <ProductsPanel key="produtos" initialSection="products" />;
+      return (
+        <ProductsPanel
+          key={`produtos-${focus ?? ""}`}
+          initialSection="products"
+          initialFocus={focus}
+        />
+      );
     case "departamentos-categorias":
       return <ProductsPanel key="departamentos-categorias" initialSection="categories" />;
     case "estoque":
-      return <StockPanel />;
+      return <StockPanel key={focus ?? "estoque"} initialFocus={focus} />;
     case "clientes":
-      return <CrmPanel key="clientes" initialSection="customers" />;
+      return (
+        <CrmPanel key={`clientes-${focus ?? ""}`} initialSection="customers" initialFocus={focus} />
+      );
     case "notificacoes":
       return <CrmPanel key="notificacoes" initialSection="notifications" />;
     case "promocoes":
       return <PromotionsPanel />;
     case "entregas":
-      return <LogisticsPanel />;
+      return <LogisticsPanel key={focus ?? "entregas"} initialFocus={focus} />;
     case "financeiro":
-      return <PaymentsPanel />;
+      return <PaymentsPanel key={focus ?? "financeiro"} initialFocus={focus} />;
     case "fidelidade-recorrencias":
       return <LoyaltyPanel />;
     case "midia":
-      return <MediaCenter />;
+      return <MediaCenter key={focus ?? "midia"} initialFocus={focus} />;
     case "integracoes":
-      return <IntegrationsPanel />;
+      return <IntegrationsPanel key={focus ?? "integracoes"} initialFocus={focus} />;
     case "funcionarios-permissoes":
       return <RbacPanel />;
     case "logs-auditoria":

@@ -28,6 +28,13 @@ manual do dia a dia.
 
 ## Contratos por fase (histórico e regra detalhada)
 
+- [`FASES26-29-PAINEL-EDITOR-CADASTRO-BI.md`](FASES26-29-PAINEL-EDITOR-CADASTRO-BI.md)
+  — auditoria comercial fases 26–29; migrations `0037`/`0038` aplicadas em 30/12/2026.
+- [`FASE30-HOMOLOGACAO.md`](FASE30-HOMOLOGACAO.md) — homologação da
+  auditoria (Fase 30) + fechamento Fase 24 (CI/warnings); cópia do
+  workflow em [`ci/`](ci/README.md). Não confundir com
+  `FASE30-FAVORITOS-LISTAS.md` (fase 30 do produto).
+
 Fase 17 é desenho histórico superado no modelo de produto pelo ajuste
 loja única; as regras de catálogo/peso/CSV e o contrato de sincronização
 seguem valendo. Títulos antigos de "migration não aplicada" no

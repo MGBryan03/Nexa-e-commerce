@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Loading } from "@/components/Loading";
+import { AdminOrdersPaged } from "@/components/admin/AdminPagedLists";
 import { formatBRL } from "@/data/products";
 import { supabase } from "@/integrations/supabase/client";
 import { OPS_LABEL } from "@/lib/order-ops-core";
@@ -198,13 +199,15 @@ type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDete
 export interface OrdersPanelProps {
   /** Pedido aberto de início (deep-link da integração no /admin). */
   initialOrderId?: string;
+  /** Foco do painel do proprietário: "atrasados" filtra só atrasados. */
+  initialFocus?: string;
 }
 
-export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
+export function OrdersPanel({ initialOrderId, initialFocus }: OrdersPanelProps = {}) {
   const qc = useQueryClient();
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
-  const [onlyOverdue, setOnlyOverdue] = useState(false);
+  const [onlyOverdue, setOnlyOverdue] = useState(initialFocus === "atrasados");
   const [view, setView] = useState<"table" | "kanban">(() =>
     typeof localStorage !== "undefined" && localStorage.getItem(VIEW_KEY) === "kanban"
       ? "kanban"
@@ -773,6 +776,8 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
           Lista truncada nos 500 pedidos mais recentes do filtro — refine período/busca.
         </p>
       )}
+
+      <AdminOrdersPaged onOpen={setSelectedId} />
 
       <div className="flex flex-wrap gap-2" aria-label="Resumo da fila">
         {(

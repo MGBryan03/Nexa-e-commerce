@@ -2,16 +2,29 @@ import { Link } from "@tanstack/react-router";
 import { STORE_CONTACT, STORE_NAME, STORE_TAGLINE, formatWhatsappDisplay } from "@/config/store";
 import { Clock, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 import { Logo } from "./Logo";
+import { usePublishedStorefront } from "@/lib/storefront-config";
 
 export function Footer() {
+  const { config: storefront } = usePublishedStorefront();
   return (
     <footer className="mt-16 bg-ink text-ink-foreground">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-4">
-          <Logo className="h-10" />
+          <Logo className="h-10" src={storefront.logoUrl} />
           <p className="text-sm text-ink-foreground/70">
-            {STORE_NAME} — {STORE_TAGLINE}
+            {storefront.footerText || `${STORE_NAME} — ${STORE_TAGLINE}`}
           </p>
+          {storefront.footerLinks.length > 0 && (
+            <ul className="space-y-1 text-sm text-ink-foreground/75">
+              {storefront.footerLinks.map((link) => (
+                <li key={`${link.label}-${link.href}`}>
+                  <a href={link.href} className="hover:text-primary">
+                    {link.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className="space-y-3 text-sm">

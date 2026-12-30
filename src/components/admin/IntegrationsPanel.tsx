@@ -382,7 +382,7 @@ const SECRET_REF_PATTERN = /^[A-Z][A-Z0-9_]{2,127}$/;
 // Componente principal
 // ---------------------------------------------------------------------------
 
-export function IntegrationsPanel() {
+export function IntegrationsPanel({ initialFocus: _initialFocus }: { initialFocus?: string } = {}) {
   const qc = useQueryClient();
   // Chamadas via useServerFn (mesmo padrão do /admin e do StockPanel). O
   // cast desacopla a UI do formato exato do validador de cada função; os

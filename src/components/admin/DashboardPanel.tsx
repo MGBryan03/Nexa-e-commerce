@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Loading } from "@/components/Loading";
 import { formatBRL } from "@/data/products";
 import { getAdminDashboard } from "@/lib/admin.functions";
+import { OwnerDashboard } from "@/components/admin/OwnerDashboard";
 import {
   DASHBOARD_DEFINITIONS,
   dashboardCsv,
@@ -44,7 +45,11 @@ function Comparison({ pct, invert = false }: { pct: number | null; invert?: bool
   );
 }
 
-export function DashboardPanel({ onNavigate }: { onNavigate: (module: string) => void }) {
+export function DashboardPanel({
+  onNavigate,
+}: {
+  onNavigate: (module: string, focus?: string) => void;
+}) {
   const [days, setDays] = useState<DashboardDays>(7);
   const fn = useServerFn(getAdminDashboard);
   const { data, isLoading, error, refetch, isFetching } = useQuery({
@@ -116,61 +121,60 @@ export function DashboardPanel({ onNavigate }: { onNavigate: (module: string) =>
     data.pendingConfirmation.count === 0 &&
     data.deliveriesToday.total === 0;
 
-  const stat = (label: string, value: string, extra?: React.ReactNode, module?: string) => {
-    const body = (
-      <>
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <p className="text-xl font-bold">{value}</p>
-        {extra ? <div className="mt-1">{extra}</div> : null}
-        {module ? (
-          <span className="mt-2 block text-xs font-semibold text-primary underline">
-            Ver detalhes
-          </span>
-        ) : null}
-      </>
-    );
-    // Pendência clicável no cartão inteiro (alvo grande no celular).
-    return module ? (
-      <button
-        type="button"
-        className={`${card} text-left hover:bg-muted`}
-        onClick={() => onNavigate(module)}
-        aria-label={`${label}: ${value}. Abrir detalhes`}
-      >
-        {body}
-      </button>
-    ) : (
-      <div className={card}>{body}</div>
-    );
-  };
-  const pendencies: { label: string; module: string }[] = [
+  const pendencies: { label: string; module: string; focus?: string }[] = [
     ...(data.pendingConfirmation.count > 0
       ? [
           {
             label: `${data.pendingConfirmation.count} pedido(s) aguardando confirmação`,
             module: "pedidos",
+            focus: "confirmados",
           },
         ]
       : []),
     ...(data.overdueDeliveries > 0
-      ? [{ label: `${data.overdueDeliveries} entrega(s) atrasada(s)`, module: "pedidos" }]
+      ? [
+          {
+            label: `${data.overdueDeliveries} entrega(s) atrasada(s)`,
+            module: "pedidos",
+            focus: "atrasados",
+          },
+        ]
       : []),
     ...((data.financial.ordersWithoutPaymentRecord ?? 0) > 0
       ? [
           {
             label: `${data.financial.ordersWithoutPaymentRecord} pedido(s) sem registro de pagamento`,
             module: "financeiro",
+            focus: "conciliacao",
           },
         ]
       : []),
     ...((data.financial.disputedCount ?? 0) > 0
-      ? [{ label: `${data.financial.disputedCount} pagamento(s) em disputa`, module: "financeiro" }]
+      ? [
+          {
+            label: `${data.financial.disputedCount} pagamento(s) em disputa`,
+            module: "financeiro",
+            focus: "conciliacao",
+          },
+        ]
       : []),
     ...(data.stock.outOfStockCount > 0
-      ? [{ label: `${data.stock.outOfStockCount} produto(s) esgotado(s)`, module: "estoque" }]
+      ? [
+          {
+            label: `${data.stock.outOfStockCount} produto(s) esgotado(s)`,
+            module: "estoque",
+            focus: "reposicao",
+          },
+        ]
       : []),
     ...(data.stock.criticalCount > 0
-      ? [{ label: `${data.stock.criticalCount} produto(s) em estoque crítico`, module: "estoque" }]
+      ? [
+          {
+            label: `${data.stock.criticalCount} produto(s) em estoque crítico`,
+            module: "estoque",
+            focus: "reposicao",
+          },
+        ]
       : []),
   ];
 
@@ -188,93 +192,7 @@ export function DashboardPanel({ onNavigate }: { onNavigate: (module: string) =>
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-        {stat(
-          `Faturamento confirmado (${days === 1 ? "hoje" : `${days} dias`})`,
-          formatBRL(data.current.revenue),
-          <Comparison pct={data.comparison.revenuePct} />,
-          "pedidos",
-        )}
-        {stat(
-          "Pedidos confirmados",
-          String(data.current.orders),
-          <Comparison pct={data.comparison.ordersPct} />,
-          "pedidos",
-        )}
-        {stat(
-          "Ticket médio",
-          formatBRL(data.current.avgTicket),
-          <Comparison pct={data.comparison.avgTicketPct} />,
-        )}
-        {stat(
-          "Recebido bruto",
-          data.financial.available && data.financial.grossReceived != null
-            ? formatBRL(data.financial.grossReceived)
-            : "Indisponível",
-          <span className="text-xs text-muted-foreground">antes das devoluções</span>,
-          "financeiro",
-        )}
-        {stat(
-          "Reembolsos",
-          data.financial.available && data.financial.refunds != null
-            ? formatBRL(data.financial.refunds)
-            : "Indisponível",
-          <span className="text-xs text-muted-foreground">já devolvido ao cliente</span>,
-          "financeiro",
-        )}
-        {stat(
-          "Recebido líquido (bruto − reembolsos)",
-          data.financial.available && data.financial.received != null
-            ? formatBRL(data.financial.received)
-            : "Indisponível",
-          data.financial.available ? (
-            <Comparison pct={data.comparison.receivedPct} />
-          ) : (
-            <span className="text-xs text-muted-foreground">
-              sem registros de pagamento (migration 0015)
-            </span>
-          ),
-          "financeiro",
-        )}
-        {stat(
-          "A receber do período",
-          data.financial.available && data.financial.pendingAmount != null
-            ? formatBRL(data.financial.pendingAmount)
-            : "Indisponível",
-          data.financial.ordersWithoutPaymentRecord != null ? (
-            <span className="text-xs text-muted-foreground">
-              {data.financial.ordersWithoutPaymentRecord} pedido(s) sem registro de pagamento
-            </span>
-          ) : undefined,
-          "financeiro",
-        )}
-        {stat(
-          "Aguardando confirmação",
-          String(data.pendingConfirmation.count),
-          data.pendingConfirmation.oldestHours != null &&
-            data.pendingConfirmation.oldestHours > 0 ? (
-            <span className="text-xs text-muted-foreground">
-              mais antigo há {data.pendingConfirmation.oldestHours}h
-            </span>
-          ) : undefined,
-          "pedidos",
-        )}
-        {stat(
-          "Entregas de hoje",
-          `${data.deliveriesToday.delivered}/${data.deliveriesToday.total} entregues`,
-          <span className="text-xs text-muted-foreground">
-            {data.deliveriesToday.inProgress} em andamento
-            {data.overdueDeliveries > 0 ? ` · ${data.overdueDeliveries} atrasada(s)` : ""}
-          </span>,
-          "pedidos",
-        )}
-        {stat(
-          "Estoque crítico / esgotado",
-          `${data.stock.criticalCount} / ${data.stock.outOfStockCount}`,
-          <span className="text-xs text-muted-foreground">críticos / esgotados (ativos)</span>,
-          "estoque",
-        )}
-      </div>
+      <OwnerDashboard data={data} days={days} onNavigate={onNavigate} />
 
       <div className={card}>
         <h2 className="mb-2 font-semibold">Pendências do proprietário</h2>
@@ -285,7 +203,7 @@ export function DashboardPanel({ onNavigate }: { onNavigate: (module: string) =>
                 <button
                   type="button"
                   className="w-full rounded-lg border border-border p-3 text-left font-medium hover:bg-muted"
-                  onClick={() => onNavigate(p.module)}
+                  onClick={() => onNavigate(p.module, p.focus)}
                 >
                   {p.label} →
                 </button>
