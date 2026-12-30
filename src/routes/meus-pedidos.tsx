@@ -7,6 +7,8 @@ import { Header } from "@/components/Header";
 import { MyOrders, type MyOrderFilter, type MyOrdersPeriod } from "@/components/account/MyOrders";
 import { routeError } from "@/components/RouteError";
 import { SectionBoundary } from "@/components/SectionBoundary";
+import { MfaChallenge } from "@/components/account/MfaChallenge";
+import { useAuth } from "@/lib/auth";
 
 /**
  * Fase 26 — Meus Pedidos.
@@ -97,6 +99,7 @@ export const Route = createFileRoute("/meus-pedidos")({
 });
 
 function MeusPedidosPage() {
+  const { user, mfaRequired, refreshMfa, signOut } = useAuth();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const filter = FILTER_TO_CORE[search.filtro ?? "andamento"];
@@ -124,24 +127,30 @@ function MeusPedidosPage() {
           servidor da loja.
         </p>
         <div className="mt-6">
-          <SectionBoundary area="meus_pedidos" label="seus pedidos">
-            <MyOrders
-              filter={filter}
-              period={period}
-              selectedOrderId={search.pedido}
-              guestToken={search.token}
-              onFilterChange={(f) => go({ ...base(), filtro: FILTER_TO_URL[f] }, true)}
-              onPeriodChange={(p) => {
-                const periodo = PERIOD_TO_URL[p];
-                const next = base();
-                if (periodo) next.periodo = periodo;
-                else delete next.periodo;
-                go(next, true);
-              }}
-              onSelectOrder={(pedido) => go({ ...base(), ...(pedido ? { pedido } : {}) })}
-              onGuestTokenChange={(token) => go(token ? { token } : { filtro: "andamento" }, true)}
-            />
-          </SectionBoundary>
+          {user && mfaRequired && !search.token ? (
+            <MfaChallenge onVerified={refreshMfa} onSignOut={signOut} />
+          ) : (
+            <SectionBoundary area="meus_pedidos" label="seus pedidos">
+              <MyOrders
+                filter={filter}
+                period={period}
+                selectedOrderId={search.pedido}
+                guestToken={search.token}
+                onFilterChange={(f) => go({ ...base(), filtro: FILTER_TO_URL[f] }, true)}
+                onPeriodChange={(p) => {
+                  const periodo = PERIOD_TO_URL[p];
+                  const next = base();
+                  if (periodo) next.periodo = periodo;
+                  else delete next.periodo;
+                  go(next, true);
+                }}
+                onSelectOrder={(pedido) => go({ ...base(), ...(pedido ? { pedido } : {}) })}
+                onGuestTokenChange={(token) =>
+                  go(token ? { token } : { filtro: "andamento" }, true)
+                }
+              />
+            </SectionBoundary>
+          )}
         </div>
       </main>
       <div className="print:hidden">

@@ -53,11 +53,17 @@ export function PwaManager() {
         .register("/sw.js")
         .then((reg) => {
           regRef.current = reg;
+          // Worker já esperando de uma visita anterior: oferece atualizar.
+          if (reg.waiting && navigator.serviceWorker.controller) setUpdateReady(true);
           reg.addEventListener("updatefound", () => {
             const sw = reg.installing;
             if (!sw) return;
             sw.addEventListener("statechange", () => {
-              if (sw.state === "installed" && navigator.serviceWorker.controller)
+              if (
+                sw.state === "installed" &&
+                navigator.serviceWorker.controller &&
+                (reg.waiting || sw)
+              )
                 setUpdateReady(true);
             });
           });
@@ -107,10 +113,17 @@ export function PwaManager() {
         <div className="pointer-events-auto flex max-w-md items-center gap-3 rounded-xl border bg-card px-4 py-3 text-sm shadow-lg">
           <RefreshCw className="size-4 text-primary" />
           <span>Nova versão disponível. Suas listas e carrinho ficam salvos.</span>
-          <button className="font-semibold text-primary" onClick={applyUpdate}>
+          <button
+            className="min-h-11 min-w-11 px-2 font-semibold text-primary"
+            onClick={applyUpdate}
+          >
             Atualizar
           </button>
-          <button aria-label="Depois" onClick={() => setUpdateReady(false)}>
+          <button
+            aria-label="Depois"
+            className="flex min-h-11 min-w-11 items-center justify-center"
+            onClick={() => setUpdateReady(false)}
+          >
             <X className="size-4" />
           </button>
         </div>
@@ -122,7 +135,7 @@ export function PwaManager() {
             <span className="flex-1">Instale a loja no aparelho para abrir mais rápido.</span>
             {installEvt ? (
               <button
-                className="font-semibold text-primary"
+                className="min-h-11 min-w-11 px-2 font-semibold text-primary"
                 onClick={async () => {
                   await installEvt.prompt();
                   const c = await installEvt.userChoice;
@@ -133,16 +146,28 @@ export function PwaManager() {
                 Instalar
               </button>
             ) : (
-              <button className="font-semibold text-primary" onClick={() => setShowHelp(!showHelp)}>
+              <button
+                aria-expanded={showHelp}
+                aria-controls="pwa-install-help"
+                className="min-h-11 min-w-11 px-2 font-semibold text-primary"
+                onClick={() => setShowHelp(!showHelp)}
+              >
                 Como instalar
               </button>
             )}
-            <button aria-label="Agora não" onClick={dismiss}>
+            <button
+              aria-label="Agora não"
+              className="flex min-h-11 min-w-11 items-center justify-center"
+              onClick={dismiss}
+            >
               <X className="size-4" />
             </button>
           </div>
           {showHelp && (
-            <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
+            <ol
+              id="pwa-install-help"
+              className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground"
+            >
               <li className="list-none font-medium text-foreground">{help.platform}</li>
               {help.steps.map((s) => (
                 <li key={s}>{s}</li>

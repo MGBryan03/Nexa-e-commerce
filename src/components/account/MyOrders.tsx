@@ -750,16 +750,34 @@ export function MyOrders({
         <div className="mt-6">{detailPanel}</div>
       ) : (
         <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-          <section aria-label="Lista de pedidos" className="print:hidden">
+          <section
+            id="my-orders-tabpanel"
+            role="tabpanel"
+            aria-labelledby={`my-orders-tab-${filter}`}
+            aria-label="Lista de pedidos"
+            className="print:hidden"
+          >
             <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filtrar pedidos">
-              {FILTER_TABS.map((t) => (
+              {FILTER_TABS.map((t, tabIndex) => (
                 <button
                   key={t.value}
+                  id={`my-orders-tab-${t.value}`}
                   type="button"
                   role="tab"
                   aria-selected={filter === t.value}
+                  aria-controls="my-orders-tabpanel"
+                  tabIndex={filter === t.value ? 0 : -1}
                   onClick={() => onFilterChange(t.value)}
-                  className={`min-h-10 rounded-full px-4 py-2 text-sm font-semibold ${
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                    e.preventDefault();
+                    const dir = e.key === "ArrowRight" ? 1 : -1;
+                    const next =
+                      FILTER_TABS[(tabIndex + dir + FILTER_TABS.length) % FILTER_TABS.length]!;
+                    onFilterChange(next.value);
+                    document.getElementById(`my-orders-tab-${next.value}`)?.focus();
+                  }}
+                  className={`min-h-11 rounded-full px-4 py-2 text-sm font-semibold ${
                     filter === t.value
                       ? "bg-primary text-primary-foreground"
                       : "border border-input hover:bg-accent"

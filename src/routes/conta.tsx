@@ -7,6 +7,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { AuthForms } from "@/components/account/AuthForms";
 import { AccountPanel } from "@/components/account/AccountPanel";
+import { MfaChallenge } from "@/components/account/MfaChallenge";
 import { useAuth } from "@/lib/auth";
 import { routeError } from "@/components/RouteError";
 import { SectionBoundary } from "@/components/SectionBoundary";
@@ -24,7 +25,7 @@ export const Route = createFileRoute("/conta")({
 });
 
 function ContaPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, mfaRequired, refreshMfa, signOut } = useAuth();
   return (
     <div className="min-h-screen bg-background">
       <Header />
@@ -35,6 +36,8 @@ function ContaPage() {
       >
         {loading ? (
           <Loading label="Carregando sua conta..." className="justify-center py-20" />
+        ) : user && mfaRequired ? (
+          <MfaChallenge onVerified={refreshMfa} onSignOut={signOut} />
         ) : user ? (
           <SectionBoundary area="conta_painel" label="os dados da sua conta">
             <AccountPanel user={user} />
@@ -45,7 +48,7 @@ function ContaPage() {
           </SectionBoundary>
         )}
 
-        {user && <PushSettings />}
+        {user && !mfaRequired && <PushSettings />}
         <nav aria-label="Área do cliente" className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Link
             to="/minha-despensa"

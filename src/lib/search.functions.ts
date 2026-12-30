@@ -30,6 +30,7 @@ import {
   type SearchPageInput,
 } from "@/lib/search-input";
 import { clampPage, pageOffset } from "@/lib/pagination";
+import { resolveSingleStoreId, storeScopeOr } from "@/lib/store-resolver";
 
 export type { SearchPageInput };
 
@@ -53,12 +54,15 @@ async function fallbackPage(
   db: Db,
   input: SearchPageInput,
 ): Promise<{ products: Product[]; total: number; page: number }> {
-  const run = (select: string, offset: number) => {
+  const storeId = await resolveSingleStoreId(db).catch(() => null);
+  if (!storeId) throw new Error("Busca indisponível no momento. Tente novamente.");
+  const run = (select: string, offset: number, scoped = true) => {
     let query = db
       .from("products")
       .select(select as typeof PRODUCT_SELECT_FASE17, { count: "exact" })
       .eq("active", true)
       .eq("status", "active");
+    if (scoped) query = query.or(storeScopeOr(storeId));
     if (input.cats.length) query = query.in("category_slug", input.cats);
     if (input.brands.length) query = query.in("brand", input.brands);
     if (input.subcats.length) query = query.in("subcategory", input.subcats);
@@ -101,7 +105,7 @@ async function fallbackPage(
     let result = await run(PRODUCT_SELECT_FASE17, offset);
     if (result.error) {
       // Migration 0008 pendente neste ambiente: select legado, como no catálogo.
-      const legacy = await run(PRODUCT_SELECT_LEGACY, offset);
+      const legacy = await run(PRODUCT_SELECT_LEGACY, offset, false);
       if (!legacy.error) result = legacy;
     }
     return result;
@@ -154,7 +158,13 @@ async function assertSearchRateLimit(): Promise<void> {
     throw new Error("Muitas buscas em pouco tempo. Aguarde um instante e tente de novo.");
 }
 
-/** Busca paginada do catálogo (ver cabeçalho: RPC, com fallback pré-migration). */
+/**
+ * Busca paginada do catálogo (ver cabeçalho: RPC, com fallback pré-migration).
+ * Residual conhecido: a RPC `search_products` (0010) não recebe loja e não
+ * filtra store_id; com loja única não vaza, mas antes de uma segunda loja
+ * ela precisa de parâmetro/escopo (Etapa SaaS seguinte). O fallback
+ * PostgREST já é escopado eq-ou-NULL.
+ */
 export const searchCatalogPage = createServerFn({ method: "GET" })
   .inputValidator((d: SearchPageInput) => validateSearchPageInput(d))
   .handler(async ({ data: input }): Promise<SearchPageResult> => {

@@ -3,8 +3,17 @@ import { describe, expect, it } from "vitest";
 const sw = readFileSync("public/sw.js", "utf8");
 describe("fase35 contrato sw", () => {
   it("versão e rotas privadas espelham pwa-core", () => {
-    expect(sw).toContain("nexxa-pwa-v1");
-    for (const r of ["admin", "conta", "carrinho", "meus-pedidos", "_serverFn"])
+    expect(sw).toContain("nexxa-pwa-v2");
+    for (const r of [
+      "admin",
+      "conta",
+      "carrinho",
+      "meus-pedidos",
+      "favoritos",
+      "listas",
+      "minha-despensa",
+      "_serverFn",
+    ])
       expect(sw).toContain(r);
     expect(sw).toContain("CLEAR_PRIVATE");
     expect(sw).toContain("SKIP_WAITING");

@@ -44,6 +44,7 @@ import {
   type CheckoutPaymentMethod,
 } from "@/lib/payment-checkout";
 import { unknownStockProblemMessage } from "@/lib/checkout-stock";
+import { resolveSingleStoreId } from "@/lib/store-resolver";
 
 /**
  * Pedido (checkout). Fase 23: fulfillment delivery/pickup, instruções,
@@ -247,7 +248,14 @@ export interface CheckoutPaymentMethodsResult {
 export const getCheckoutPaymentMethods = createServerFn({ method: "GET" }).handler(
   async (): Promise<CheckoutPaymentMethodsResult> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { rows, error } = await loadPaymentMethodConfig(supabaseAdmin);
+    const storeId = await resolveSingleStoreId(supabaseAdmin).catch(() => null);
+    if (!storeId)
+      return {
+        ok: false,
+        methods: [],
+        message: "Não foi possível carregar as formas de pagamento agora. Tente de novo.",
+      };
+    const { rows, error } = await loadPaymentMethodConfig(supabaseAdmin, storeId);
     if (error) {
       console.error("[checkout] payment methods", error.code, redactForLog(error.message));
       return {
@@ -256,7 +264,7 @@ export const getCheckoutPaymentMethods = createServerFn({ method: "GET" }).handl
         message: "Não foi possível carregar as formas de pagamento agora. Tente de novo.",
       };
     }
-    return { ok: true, methods: enabledPresencialPaymentMethods(rows) };
+    return { ok: true, methods: enabledPresencialPaymentMethods(rows, storeId) };
   },
 );
 
@@ -299,6 +307,11 @@ export const placeOrder = createServerFn({ method: "POST" })
       } as PlaceOrderResult;
     }
 
+    // Escopo da loja única resolvido no servidor: sem loja, não vende
+    // (fail-closed) em vez de aceitar método/produto de outra loja.
+    const storeId = await resolveSingleStoreId(supabaseAdmin).catch(() => null);
+    if (!storeId) return { ok: false, error: "unavailable" } as PlaceOrderResult;
+
     // Retry idempotente: pedido já criado volta como está, sem passar
     // pela checagem de preço atual (o snapshot gravado é a verdade).
     const { data: existingOrder } = await supabaseAdmin
@@ -313,7 +326,7 @@ export const placeOrder = createServerFn({ method: "POST" })
       // método desativado no painel é recusado aqui, antes de criar pedido.
       // `null` segue válido como "combinar com a loja na confirmação".
       if (data.paymentMethod != null) {
-        const paymentConfig = await loadPaymentMethodConfig(supabaseAdmin);
+        const paymentConfig = await loadPaymentMethodConfig(supabaseAdmin, storeId);
         if (paymentConfig.error) {
           console.error(
             "[checkout] payment config",
@@ -330,6 +343,7 @@ export const placeOrder = createServerFn({ method: "POST" })
         const paymentValidation = validatePresencialPaymentMethod(
           data.paymentMethod,
           paymentConfig.rows,
+          storeId,
         );
         if (!paymentValidation.ok) {
           return {
@@ -339,7 +353,7 @@ export const placeOrder = createServerFn({ method: "POST" })
           } as PlaceOrderResult;
         }
         paymentMethodLabel =
-          enabledPresencialPaymentMethods(paymentConfig.rows).find(
+          enabledPresencialPaymentMethods(paymentConfig.rows, storeId).find(
             (method) => method.id === data.paymentMethod,
           )?.label ?? null;
       }
@@ -372,6 +386,7 @@ export const placeOrder = createServerFn({ method: "POST" })
       const { lines, problems, dbError } = await recalculateCheckoutPrices(
         supabaseAdmin,
         data.items,
+        storeId,
       );
       const hasExpected = data.items.some((i) => i.expectedUnitPriceCents != null);
       if (dbError && hasExpected) {

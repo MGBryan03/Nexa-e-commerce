@@ -7,6 +7,7 @@ import {
   isPermission,
   isRbacRoleSlug,
 } from "@/lib/rbac-core";
+import { assertAal2 } from "@/lib/mfa-server";
 
 /**
  * Fase 29 — RBAC no servidor (parte C: servidor/UI).
@@ -485,5 +486,7 @@ export async function assertPermission(
   const access = await getAccessFromDb(db, userId);
   if (!access.isStaff || !accessHasPermission(access.permissions, permission))
     throw new Error("Você não tem permissão para esta ação no painel.");
+  // AAL2 (flag MFA_ENFORCEMENT, padrão report: não trava contas atuais).
+  await assertAal2(userId, `assertPermission:${permission}`);
   return access;
 }

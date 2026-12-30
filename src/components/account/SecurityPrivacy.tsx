@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { friendlyMfaError, passwordChangeProblem, uniqueFriendlyName } from "@/lib/mfa-core";
 
 // Fase 38 — segurança da conta (MFA TOTP do Supabase Auth, revogação de
 // outras sessões) e direitos LGPD (exportar dados, solicitar exclusão/
 // correção). Nada aqui promete conformidade legal automática.
 const btn =
-  "inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-dark disabled:opacity-60";
+  "inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-dark disabled:opacity-60";
 const ghost =
-  "inline-flex h-10 items-center justify-center rounded-lg border border-input px-4 text-sm font-semibold hover:bg-accent disabled:opacity-60";
+  "inline-flex min-h-11 items-center justify-center rounded-lg border border-input px-4 text-sm font-semibold hover:bg-accent disabled:opacity-60";
 const input =
-  "mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:border-primary";
+  "mt-1 min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:border-primary";
 
 type Factor = { id: string; status: string; friendly_name?: string };
 
@@ -20,6 +21,13 @@ export function SecurityPrivacy({ userId, email }: { userId: string; email: stri
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [requestType, setRequestType] = useState("export");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [removeCode, setRemoveCode] = useState("");
+  const [removePassword, setRemovePassword] = useState("");
+  const [mustChangePassword, setMustChangePassword] = useState(false);
   const [detail, setDetail] = useState("");
 
   const loadFactors = async () => {
@@ -28,17 +36,43 @@ export function SecurityPrivacy({ userId, email }: { userId: string; email: stri
   };
   useEffect(() => {
     void loadFactors();
-  }, []);
+    // Flag da 0035 (report): avisa sem bloquear. Sem a migration, some.
+    void (async () => {
+      const { data } = await (
+        supabase as never as {
+          from: (t: string) => {
+            select: (c: string) => {
+              eq: (
+                c: string,
+                v: string,
+              ) => {
+                maybeSingle: () => Promise<{
+                  data: { must_change_password?: boolean } | null;
+                }>;
+              };
+            };
+          };
+        }
+      )
+        .from("account_security_flags")
+        .select("must_change_password")
+        .eq("user_id", userId)
+        .maybeSingle();
+      setMustChangePassword(data?.must_change_password === true);
+    })();
+  }, [userId]);
 
   const startEnroll = async () => {
     setBusy(true);
+    const { data: existing } = await supabase.auth.mfa.listFactors();
+    const friendlyName = uniqueFriendlyName((existing?.totp ?? []).map((f) => f.friendly_name));
     const { data, error } = await supabase.auth.mfa.enroll({
       factorType: "totp",
-      friendlyName: "Mercado Matos",
+      friendlyName,
     });
     setBusy(false);
     if (error || !data) {
-      toast.error("Não foi possível iniciar o MFA. Tente novamente.");
+      toast.error(friendlyMfaError(error));
       return;
     }
     setEnroll({ id: data.id, qr: data.totp.qr_code, secret: data.totp.secret });
@@ -50,7 +84,7 @@ export function SecurityPrivacy({ userId, email }: { userId: string; email: stri
     const ch = await supabase.auth.mfa.challenge({ factorId: enroll.id });
     if (ch.error || !ch.data) {
       setBusy(false);
-      toast.error("Código não aceito. Confira o aplicativo autenticador.");
+      toast.error(friendlyMfaError(ch.error));
       return;
     }
     const { error } = await supabase.auth.mfa.verify({
@@ -60,7 +94,7 @@ export function SecurityPrivacy({ userId, email }: { userId: string; email: stri
     });
     setBusy(false);
     if (error) {
-      toast.error("Código não aceito. Confira o aplicativo autenticador.");
+      toast.error(friendlyMfaError(error));
       return;
     }
     setEnroll(null);
@@ -69,15 +103,94 @@ export function SecurityPrivacy({ userId, email }: { userId: string; email: stri
     void loadFactors();
   };
 
-  const removeFactor = async (id: string) => {
-    if (!window.confirm("Remover o MFA desta conta?")) return;
+  const cancelUnverified = async (id: string) => {
     const { error } = await supabase.auth.mfa.unenroll({ factorId: id });
     if (error) {
-      toast.error("Não foi possível remover o MFA.");
+      toast.error(friendlyMfaError(error));
       return;
     }
-    toast.success("MFA removido.");
+    if (enroll?.id === id) setEnroll(null);
+    setCode("");
+    toast.success("Cadastro de MFA não confirmado cancelado.");
     void loadFactors();
+  };
+
+  // Remover fator verificado exige prova fresca: código do autenticador
+  // (challengeAndVerify eleva p/ aal2) ou a senha atual reconfirmada.
+  const removeFactor = async (id: string) => {
+    if (!removeCode.trim() && !removePassword) {
+      toast.error("Informe o código do autenticador ou a senha atual para remover o MFA.");
+      return;
+    }
+    setBusy(true);
+    try {
+      if (removeCode.trim()) {
+        const { error } = await supabase.auth.mfa.challengeAndVerify({
+          factorId: id,
+          code: removeCode.trim(),
+        });
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password: removePassword,
+        });
+        if (error) throw new Error("Senha atual não confere.");
+      }
+      const { error } = await supabase.auth.mfa.unenroll({ factorId: id });
+      if (error) throw error;
+      setRemovingId(null);
+      setRemoveCode("");
+      setRemovePassword("");
+      toast.success("MFA removido.");
+      void loadFactors();
+    } catch (e) {
+      toast.error(
+        e instanceof Error && e.message === "Senha atual não confere."
+          ? e.message
+          : friendlyMfaError(e),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const problem = passwordChangeProblem({ currentPassword, newPassword, confirmPassword });
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error: reauthError } = await supabase.auth.signInWithPassword({
+        email,
+        password: currentPassword,
+      });
+      if (reauthError) throw new Error("Senha atual não confere.");
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      // Limpa a flag de rotação (0035); sem a migration, ignora.
+      await (supabase as never as { rpc: (fn: string) => Promise<{ error: unknown }> }).rpc(
+        "mark_password_changed",
+      );
+      setMustChangePassword(false);
+      // Troca de senha encerra as outras sessões; esta continua.
+      await supabase.auth.signOut({ scope: "others" });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      toast.success("Senha alterada. Sessões em outros aparelhos foram encerradas.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message === "Senha atual não confere."
+          ? err.message
+          : "Não foi possível alterar a senha. Tente novamente.",
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const revokeOthers = async () => {
@@ -151,11 +264,48 @@ export function SecurityPrivacy({ userId, email }: { userId: string; email: stri
         {verified.length > 0 ? (
           <ul className="mt-4 space-y-2 text-sm">
             {verified.map((f) => (
-              <li key={f.id} className="flex items-center justify-between gap-3">
-                <span>MFA ativo{f.friendly_name ? ` — ${f.friendly_name}` : ""}</span>
-                <button className={ghost} onClick={() => void removeFactor(f.id)}>
-                  Remover
-                </button>
+              <li key={f.id} className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span>MFA ativo{f.friendly_name ? ` — ${f.friendly_name}` : ""}</span>
+                  <button
+                    className={ghost}
+                    aria-expanded={removingId === f.id}
+                    onClick={() => setRemovingId(removingId === f.id ? null : f.id)}
+                  >
+                    Remover
+                  </button>
+                </div>
+                {removingId === f.id && (
+                  <div className="space-y-2 rounded-lg border border-input p-3">
+                    <p className="text-xs text-muted-foreground">
+                      Para remover, confirme com o código do autenticador ou com a senha atual.
+                    </p>
+                    <input
+                      value={removeCode}
+                      onChange={(e) => setRemoveCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      inputMode="numeric"
+                      placeholder="Código de 6 dígitos"
+                      aria-label="Código MFA para remover"
+                      className={input}
+                    />
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      value={removePassword}
+                      onChange={(e) => setRemovePassword(e.target.value)}
+                      placeholder="Ou informe a senha atual"
+                      aria-label="Senha atual para remover MFA"
+                      className={input}
+                    />
+                    <button
+                      className={btn}
+                      disabled={busy || (!removeCode && !removePassword)}
+                      onClick={() => void removeFactor(f.id)}
+                    >
+                      Confirmar remoção do MFA
+                    </button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -176,19 +326,88 @@ export function SecurityPrivacy({ userId, email }: { userId: string; email: stri
               aria-label="Código MFA"
               className={input}
             />
-            <button
-              className={btn}
-              disabled={busy || code.length !== 6}
-              onClick={() => void verify()}
-            >
-              Confirmar MFA
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                className={btn}
+                disabled={busy || code.length !== 6}
+                onClick={() => void verify()}
+              >
+                Confirmar MFA
+              </button>
+              <button
+                className={ghost}
+                disabled={busy}
+                onClick={() => void cancelUnverified(enroll.id)}
+              >
+                Cancelar cadastro
+              </button>
+            </div>
           </div>
         ) : (
           <button className={`${btn} mt-4`} disabled={busy} onClick={() => void startEnroll()}>
             Ativar MFA
           </button>
         )}
+        {factors.some((f) => f.status !== "verified") && (
+          <ul className="mt-4 space-y-2 text-sm">
+            {factors
+              .filter((f) => f.status !== "verified")
+              .map((f) => (
+                <li key={f.id} className="flex items-center justify-between gap-3">
+                  <span>MFA não confirmado{f.friendly_name ? ` — ${f.friendly_name}` : ""}</span>
+                  <button className={ghost} onClick={() => void cancelUnverified(f.id)}>
+                    Cancelar
+                  </button>
+                </li>
+              ))}
+          </ul>
+        )}
+        <form className="mt-6 space-y-2" onSubmit={changePassword}>
+          <h3 className="text-sm font-bold text-foreground">Alterar senha</h3>
+          {mustChangePassword && (
+            <p
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm"
+            >
+              Sua conta está marcada para trocar a senha antes do lançamento. Troque abaixo e ative
+              o MFA.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Mínimo de 10 caracteres, com letras e números, diferente da atual. Ao trocar, as sessões
+            em outros aparelhos são encerradas.
+          </p>
+          <input
+            type="password"
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder="Senha atual"
+            aria-label="Senha atual"
+            className={input}
+          />
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="Nova senha (mín. 10, letras e números)"
+            aria-label="Nova senha"
+            className={input}
+          />
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="Confirme a nova senha"
+            aria-label="Confirme a nova senha"
+            className={input}
+          />
+          <button className={btn} disabled={busy}>
+            Alterar senha e encerrar outras sessões
+          </button>
+        </form>
         <div className="mt-4">
           <button className={ghost} onClick={() => void revokeOthers()}>
             Encerrar sessões em outros aparelhos

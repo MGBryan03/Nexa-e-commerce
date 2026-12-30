@@ -163,7 +163,7 @@ async function handleFetch(request: Request, env: unknown, ctx: unknown): Promis
 }
 
 /**
- * Check leve de banco do /healthz: 1 leitura mínima (head/count) com
+ * Check leve de banco do /healthz: 1 leitura mínima (limit 1) com
  * timeout curto e cache breve por isolate (monitor não vira carga no
  * banco). Resposta só ok true/false — nenhum detalhe de erro vaza.
  */
@@ -181,7 +181,8 @@ async function databaseOk(): Promise<boolean> {
     try {
       const { error } = await publicDb()
         .from("stores")
-        .select("id", { count: "exact", head: true })
+        .select("id")
+        .limit(1)
         .abortSignal(controller.signal);
       ok = !error;
     } finally {
@@ -197,6 +198,22 @@ async function databaseOk(): Promise<boolean> {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     // Fase 38: health sem dados sensíveis p/ monitoramento de disponibilidade.
+    if (new URL(request.url).pathname === "/api/cron/recorrencia") {
+      const { authenticateCronRequest } = await import("./integrations/supabase/cron-auth");
+      const { handleCronRecorrencia } = await import("./lib/cron-recorrencia");
+      const response = await handleCronRecorrencia(request, {
+        authenticate: authenticateCronRequest,
+        runDueSubscriptions: async () => {
+          const { supabaseAdmin } = await import("./integrations/supabase/client.server");
+          return (
+            supabaseAdmin as unknown as {
+              rpc: (fn: string) => Promise<{ data: unknown; error: unknown }>;
+            }
+          ).rpc("process_due_subscriptions");
+        },
+      });
+      return withSecurityHeaders(response, request.url);
+    }
     if (new URL(request.url).pathname === "/healthz") {
       const ok = await databaseOk();
       return withSecurityHeaders(

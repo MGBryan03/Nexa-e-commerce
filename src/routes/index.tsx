@@ -31,8 +31,8 @@ export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>) => filtersToSearch(parseCatalogSearch(search)),
   head: () =>
     seoHead({
-      title: `${STORE_NAME} | Compre online com entrega rápida`,
-      description: `Compre online na loja ${STORE_NAME}: hortifruti, açougue, padaria, bebidas e mercearia com ofertas especiais e entrega rápida.`,
+      title: `${STORE_NAME} | Compre online`,
+      description: `Compre online na loja ${STORE_NAME}: hortifruti, açougue, padaria, bebidas e mercearia. Prazos e formas de pagamento são confirmados no fechamento do pedido no site.`,
       path: "/",
     }),
   component: Index,
@@ -187,8 +187,8 @@ function Index() {
                     Compre online na loja {STORE_NAME}
                   </h1>
                   <p className="mt-3 text-base text-ink-foreground/80">
-                    Suas compras de forma rápida e prática. Encontre tudo o que você precisa e
-                    receba em casa no mesmo dia.
+                    Monte seu pedido pelo site e confira, no fechamento, as opções de entrega ou
+                    retirada, prazos e formas de pagamento disponíveis.
                   </p>
                   <a
                     href="#ofertas"
@@ -205,19 +205,23 @@ function Index() {
                 {[
                   {
                     icon: Truck,
-                    title: "Entrega rápida",
-                    text: "Receba no mesmo dia na sua região",
+                    title: "Entrega ou retirada",
+                    text: "Opções e prazos confirmados no fechamento",
                   },
-                  { icon: Wallet, title: "Preço justo", text: "Economia todos os dias" },
+                  {
+                    icon: Wallet,
+                    title: "Preços da loja",
+                    text: "Valores conferidos no fechamento do pedido",
+                  },
                   {
                     icon: ShieldCheck,
                     title: "Produtos selecionados",
-                    text: "Qualidade garantida",
+                    text: "Confira os itens ao receber",
                   },
                   {
                     icon: Clock,
-                    title: "Pedido pelo WhatsApp",
-                    text: "Simples, rápido e sem complicação",
+                    title: "Pedido pelo site",
+                    text: "Finalize e acompanhe pelo site",
                   },
                 ].map((f) => (
                   <div key={f.title} className="flex items-start gap-3">

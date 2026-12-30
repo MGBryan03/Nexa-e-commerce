@@ -47,6 +47,7 @@ import {
 } from "@/lib/admin-modules";
 import { getMyAccess } from "@/lib/rbac.functions";
 import { useAuth } from "@/lib/auth";
+import { MfaChallenge } from "@/components/account/MfaChallenge";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -87,12 +88,12 @@ export const Route = createFileRoute("/admin")({
 });
 
 function AdminPage() {
-  const { user, loading } = useAuth();
+  const { user, loading, mfaRequired, refreshMfa, signOut } = useAuth();
   const check = useServerFn(getMyAccess);
   const access = useQuery({
     queryKey: ["admin", "access", user?.id],
     queryFn: () => check(),
-    enabled: !!user,
+    enabled: !!user && !mfaRequired,
   });
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -107,7 +108,13 @@ function AdminPage() {
   };
 
   let body: ReactNode;
-  if (loading || (user && access.isLoading))
+  if (user && mfaRequired)
+    body = (
+      <div className="py-10">
+        <MfaChallenge onVerified={refreshMfa} onSignOut={signOut} />
+      </div>
+    );
+  else if (loading || (user && access.isLoading))
     body = <Loading label="Verificando acesso..." className="justify-center py-20" />;
   else if (!user)
     body = (

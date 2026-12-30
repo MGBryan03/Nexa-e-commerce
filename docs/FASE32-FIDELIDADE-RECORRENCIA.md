@@ -112,10 +112,19 @@ RLS como o admin.
   retornado pela RPC (contadores) e o horário da execução manual.
 - Falha da execução manual mostra o erro real do servidor; nada é marcado
   como processado sem retorno do banco.
+- Endpoint externo pronto: `POST /api/cron/recorrencia` autenticado pelo
+  `cron-auth` existente (`LOVABLE_CRON_SECRET`; sem secret = 500, token
+  inválido = 401, método errado = 405), chamando
+  `process_due_subscriptions` via service_role e respondendo só
+  contagens (sem PII). O **agendador externo não está configurado** e
+  `pg_cron` segue ausente: nada roda sozinho até um scheduler ser
+  apontado com o secret.
 
 ## Estado
 
-Entregue sobre `main` 18d9ed9. Migration `0023` provada em Postgres
+Estado atual: cadeia `0000`–`0034` aplicada, `main` `e7c7132` na
+auditoria final (30/12/2026); `0035` escrita e não aplicada. Entregue
+originalmente sobre `main` 18d9ed9. Migration `0023` provada em Postgres
 descartável (cadeia 0000→0023, earn pending→confirmed, resgate FIFO,
 reversão com dívida, proposta idempotente) e **aplicada** no projeto
 `gslydyfzyzukxkpjzhxx` com smoke real (210 produtos, settings ativa,

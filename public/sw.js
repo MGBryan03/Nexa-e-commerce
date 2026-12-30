@@ -1,5 +1,5 @@
 /* Fase 35 PWA — espelha src/lib/pwa-core.ts. Nunca cacheia privado. */
-const VERSION = "nexxa-pwa-v1";
+const VERSION = "nexxa-pwa-v2";
 const STATIC_CACHE = VERSION + "-static";
 const PAGE_CACHE = VERSION + "-pages";
 const IMAGE_CACHE = VERSION + "-images";
@@ -11,7 +11,7 @@ const PRECACHE = [
   "/favicon.png",
 ];
 const PRIVATE_PATH =
-  /^\/(?:admin|conta|carrinho|meus-pedidos|entregador|reset-password|_serverFn|api)(?:\/|$)|^\/lista\//;
+  /^\/(?:admin|conta|carrinho|meus-pedidos|favoritos|listas|minha-despensa|entregador|reset-password|_serverFn|api)(?:\/|$)|^\/lista\//;
 const STATIC_EXT = /\.(?:js|css|woff2?|ttf|otf|png|jpe?g|webp|avif|gif|svg|ico)$/i;
 self.addEventListener("install", (e) => {
   e.waitUntil(

@@ -1,3 +1,4 @@
+import { isStoreScopedRow, resolveSingleStoreId, storeScopeOr } from "@/lib/store-resolver";
 import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
@@ -345,6 +346,8 @@ export const getActivePromotions = createServerFn({ method: "GET" })
   .inputValidator((d: GetActivePromotionsInput) => parseOrThrow(getActivePromotionsSchema, d ?? {}))
   .handler(async ({ data }) => {
     const db = publicDb();
+    // store_id do cliente é ignorado: escopo é a loja única do servidor.
+    const storeId = await resolveSingleStoreId(db).catch(() => null);
     const empty = {
       migration_applied: false,
       migrationApplied: false,
@@ -352,16 +355,15 @@ export const getActivePromotions = createServerFn({ method: "GET" })
       banners: [] as PromotionBannerRow[],
       showcases: [] as PromotionShowcaseRow[],
     };
-    let promotionsQuery = loose(db)
+    if (!storeId) return empty;
+    const promotionsQuery = loose(db)
       .from<PromotionRow[]>("promotions")
       .select(PUBLIC_PROMOTION_COLUMNS)
       .eq("status", "active")
       .is("coupon_code", null)
+      .or(storeScopeOr(storeId))
       .order("priority", { ascending: false })
       .limit(500);
-    if (data.store_id) {
-      promotionsQuery = promotionsQuery.or(`store_id.eq.${data.store_id},store_id.is.null`);
-    }
     const promotions = await promotionsQuery;
     if (promotions.error) {
       if (isMissingPromoMigrationError(promotions.error)) return empty;
@@ -513,7 +515,7 @@ export const getActivePromotions = createServerFn({ method: "GET" })
         .eq("active", true)
         .order("sort_order", { ascending: true })
         .limit(200);
-      if (data.store_id) q = q.or(`store_id.eq.${data.store_id},store_id.is.null`);
+      q = q.or(storeScopeOr(storeId));
       return q;
     };
     const [banners, showcases] = await Promise.all([
@@ -687,11 +689,12 @@ export const validateCoupon = createServerFn({ method: "POST" })
     }
 
     const lines: PromoLine[] = [];
-    let orderStoreId: string | null = data.store_id ?? null;
+    const orderStoreId: string | null = await resolveSingleStoreId(supabaseAdmin).catch(() => null);
+    if (!orderStoreId) return fail("coupon_unavailable");
     for (const item of data.items) {
       const product = products.get(item.productId);
-      if (!product || !product.active) return fail("not_applicable");
-      if (orderStoreId == null) orderStoreId = product.store_id;
+      if (!product || !product.active || !isStoreScopedRow(product.store_id, orderStoreId))
+        return fail("not_applicable");
       let unitPriceCents: number;
       if (product.sale_mode === "weight") {
         const grams = item.estimatedGrams ?? product.default_grams;
@@ -747,12 +750,8 @@ export const validateCoupon = createServerFn({ method: "POST" })
       );
       return fail("coupon_unavailable");
     }
-    const rows = (promotions.data ?? []).filter(
-      (row) =>
-        row.coupon_code == null ||
-        row.store_id == null ||
-        orderStoreId == null ||
-        row.store_id === orderStoreId,
+    const rows = (promotions.data ?? []).filter((row) =>
+      isStoreScopedRow(row.store_id, orderStoreId),
     );
     const couponRow = couponCode
       ? rows

@@ -39,14 +39,18 @@ function SobrePage() {
           <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
             <li>Escolha os produtos e adicione ao carrinho.</li>
             <li>Confira o resumo do pedido e o valor da entrega.</li>
-            <li>Finalize pelo WhatsApp e combine pagamento e horário de entrega.</li>
+            <li>
+              Finalize pelo site, escolhendo entre as opções de entrega ou retirada e de pagamento
+              exibidas no fechamento.
+            </li>
           </ol>
         </section>
 
         <section id="pagamento" className="scroll-mt-40">
           <h2 className="text-xl font-bold text-primary">Formas de pagamento</h2>
           <p className="mt-3 text-sm text-muted-foreground">
-            Pix, dinheiro, cartão de débito e crédito na entrega.
+            As formas de pagamento disponíveis são as exibidas e confirmadas no fechamento do pedido
+            no site; elas podem variar conforme a configuração vigente da loja.
           </p>
         </section>
 

@@ -1,7 +1,7 @@
 # Mercado Matos — arquitetura e documentação técnica
 
-> Estado documentado: commit `101a57c` (auditoria de regressão global,
-> migration `0033`). Este documento descreve **o que está implementado**,
+> Estado documentado: commit `e7c7132` (auditoria final de homologação,
+> migration `0034` aplicada; `0035` aplicada). Este documento descreve **o que está implementado**,
 > não o que está planejado. Contratos detalhados por fase estão nos
 > arquivos `docs/FASE*.md` e nas auditorias; em caso de divergência, o
 > código e as migrations aplicadas vencem este texto — e este texto deve
@@ -36,7 +36,7 @@
 | Assistente de compras                       | Recomendações **determinísticas** identificadas | Sem provedor de IA configurado                |
 | Push (PWA)                                  | Inscrição voluntária por tópico/dispositivo     | Envio desativado sem VAPID                    |
 | E-mail/WhatsApp Business/push de CRM        | Outbox/consentimento/dedupe                     | Canais externos desativados sem provedor      |
-| Recorrência/fidelidade                      | Regras, propostas, scheduler manual             | `pg_cron` ausente: disparo manual/externo     |
+| Recorrência/fidelidade                      | Regras, propostas, scheduler manual + endpoint cron | `pg_cron` ausente; agendador externo não configurado |
 | SaaS multitenant                            | Estrutura + superadmin                          | Operação multi-empresa **não ativada**        |
 | Backup automático/monitoramento             | `/healthz`, procedimentos                       | Sem evidência de backup/restore provado       |
 
@@ -207,7 +207,11 @@ painel em `src/components/admin/` quando aplicável.
 
 ## 7. Banco de dados
 
-- 34 migrations aplicadas neste backend: `drizzle/migrations/0000`–`0033`
+- 35 migrations aplicadas neste backend: `drizzle/migrations/0000`–`0034`
+  (a `0035_correcoes_pre_lancamento.sql` está aplicada:
+  rollout MFA/senha em `report`, `account_security_flags`,
+  `launch_readiness_items`, gate AAL2 só em `enforce`, SaaS Etapa 1a com
+  backfill/fence da loja única nas 19 tabelas comerciais)
   (lista completa no diretório; cada arquivo é o registro do que foi
   aplicado, em ordem). `drizzle/source-migrations/` é referência de
   cópia anterior e **nunca** deve ser reaplicado.
@@ -342,8 +346,15 @@ erDiagram
   `AuthProvider` (`src/lib/auth.tsx`). Senha mínima 10 com letras e
   números; aceite de termos/privacidade versionado no cadastro; MFA
   TOTP e revogação de outras sessões em Minha conta → Segurança e
-  dados. Enforcement AAL2 no servidor fica pendente até as contas
-  totais enrolarem MFA e trocarem as senhas transitórias.
+  dados. Conta com fator verificado em `aal1` (senha ou Google) é
+  bloqueada em `/admin` e na conta até `challengeAndVerify` elevar para
+  `aal2`; troca de senha logado exige a atual, segue a política e revoga
+  as outras sessões. Enforcement AAL2 no servidor existe atrás de flag
+  (`MFA_ENFORCEMENT=off|report|enforce`, padrão `report`, em
+  `assertPermission`/`assertPlatformAdmin`; gate equivalente no banco
+  na `0035` aplicada, rollout `report`) — **não trava as contas
+  atuais** (0 fatores MFA verificados no inventário de 30/12/2026) e só
+  vira `enforce` depois de senhas trocadas + MFA enrolado.
 - **RBAC** (`src/lib/rbac-core.ts`, fonte da matriz): permissão
   `recurso.acao`, 18 recursos × 8 ações; cargos `proprietario` (tudo),
   `administrador` (tudo menos conceder cargos/excluir funcionários),
@@ -504,7 +515,11 @@ para o bundle do navegador (só pode conter dado público).
 | `VITE_STORE_PRIMARY_COLOR`, `VITE_STORE_PRIMARY_DARK_COLOR`, `VITE_STORE_INK_COLOR`, `VITE_STORE_LOGO_TEXT`, `VITE_STORE_LOGO_URL` | Navegador              | Identidade visual                                                            |
 | `VITE_STORE_WHATSAPP`, `VITE_STORE_PHONE`, `VITE_STORE_EMAIL`, `VITE_STORE_ADDRESS`, `VITE_STORE_HOURS`                            | Navegador              | Contato público da loja                                                      |
 | `VITE_VAPID_PUBLIC_KEY`                                                                                                            | Navegador              | Push; sem par VAPID o envio fica desativado                                  |
-| `CRON_SECRET`, `CRON_SECRET_PREVIOUS`                                                                                              | **Só servidor**        | Autenticação de disparo agendado externo, se usado                           |
+| `LOVABLE_CRON_SECRET`, `LOVABLE_CRON_SECRET_PREVIOUS`                                                                                              | **Só servidor**        | Autenticação de disparo agendado externo, se usado                           |
+
+| `STORE_SLUG` | Só servidor | Slug da loja única resolvido no servidor (vazio: `VITE_STORE_SLUG`/padrão) |
+| `MFA_ENFORCEMENT` | Só servidor | `off|report|enforce`, padrão `report` |
+| `SAAS_TENANT_CREATION_ENABLED` | Só servidor | Padrão desligado; `true` libera criar tenant |
 
 Segredos de provedor futuro (pagamento/ERP/IA/e-mail) seguem o mesmo
 padrão: valor só no ambiente seguro do servidor; banco/UI guardam no

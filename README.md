@@ -13,8 +13,11 @@ cores, contatos e banco no deploy do outro mercado.
 - Catálogo real: 210 produtos ativos migrados e conferidos; estoque
   desconhecido com política `confirm` (checkout exige confirmação
   explícita de "estoque a confirmar").
-- Migrations `0000`–`0033` aplicadas no projeto Supabase do mercado
-  (nunca no Supabase oficial do NexaPDV, produto separado).
+- Migrations `0000`–`0034` aplicadas no projeto Supabase do mercado
+  (nunca no Supabase oficial do NexaPDV, produto separado); `main` em
+  `e7c7132` na auditoria final. A migration `0035` aplicada (rollout MFA/senha em
+  `report`, checklist de lançamento, SaaS Etapa 1a) está **escrita e não
+  aplicada** — aplicação só com autorização separada + backup.
 - Estrutura SaaS da Fase 39 existe (planos/superadmin/onboarding), mas
   a operação multi-empresa **não está ativada** — ver
   [`docs/AUDITORIA-FASE39-POS-IMPLEMENTACAO.md`](docs/AUDITORIA-FASE39-POS-IMPLEMENTACAO.md).
@@ -32,7 +35,9 @@ instalável, BI/relatórios, SEO/acessibilidade, RBAC, hardening/LGPD.
 Não ativado (estrutura pronta, sem provedor/homologação): pagamento
 online, integração ERP/PDV, provedor de IA, envio push (sem VAPID),
 e-mail/WhatsApp Business, disparo automático de recorrência
-(`pg_cron` ausente), SaaS multi-empresa. Publicação/hosting e domínio
+(`pg_cron` ausente; endpoint autenticado `POST /api/cron/recorrencia`
+pronto, agendador externo **não configurado**), SaaS multi-empresa
+(criação de tenant barrada salvo `SAAS_TENANT_CREATION_ENABLED=true`). Publicação/hosting e domínio
 final ainda não definidos. Pendências obrigatórias antes de publicar
 (senhas/MFA, backup com restore provado, jurídico, aparelho real) em
 [`docs/MANUTENCAO-E-OPERACAO.md`](docs/MANUTENCAO-E-OPERACAO.md).

@@ -6,7 +6,7 @@
  * endereço/pedido/admin — só estáticos, fontes, ícones, imagens públicas e
  * navegação pública (network-first, servida velha só offline e rotulada).
  */
-export const PWA_CACHE_VERSION = "nexxa-pwa-v1";
+export const PWA_CACHE_VERSION = "nexxa-pwa-v2";
 export const PWA_LAST_ONLINE_KEY = "nexxa-pwa-last-online";
 export const PWA_INSTALL_DISMISSED_KEY = "nexxa-pwa-install-dismissed-at";
 export const PWA_INSTALL_SNOOZE_MS = 14 * 24 * 3600_000;
@@ -61,7 +61,7 @@ export function buildManifest(b: PwaBrand) {
 export type CacheStrategy =
   "network-only" | "cache-first" | "stale-while-revalidate" | "network-first";
 const PRIVATE_PATH =
-  /^\/(?:admin|conta|carrinho|meus-pedidos|entregador|reset-password|_serverFn|api)(?:\/|$)|^\/lista\//;
+  /^\/(?:admin|conta|carrinho|meus-pedidos|favoritos|listas|minha-despensa|entregador|reset-password|_serverFn|api)(?:\/|$)|^\/lista\//;
 const STATIC_EXT = /\.(?:js|css|woff2?|ttf|otf|png|jpe?g|webp|avif|gif|svg|ico)$/i;
 export function cacheStrategy(input: {
   url: string;

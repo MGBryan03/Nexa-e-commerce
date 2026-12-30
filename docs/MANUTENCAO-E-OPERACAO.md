@@ -41,6 +41,14 @@ gravados depois do backup).
 comprovados** neste projeto. Não declare backup operacional sem
 evidência datada.
 
+Procedimento executável em [`scripts/backup/README.md`](../scripts/backup/README.md)
+(`backup.sh` exige `DATABASE_URL`+`BACKUP_DEST_DIR` fora do repo, gera
+dump `0600` + manifesto sha256; `restore.sh` só em descartável com
+`CONFIRM_RESTORE=descartavel`). Nenhum backup real foi executado pelo
+pacote que criou os scripts; prova de migrations+seed sintético não
+substitui a prova do dump de produção. Item rastreado em
+`launch_readiness_items` (migration `0035`, aplicada).
+
 Procedimento até contratar/automatizar:
 
 - Antes de migration/publicação: export lógico do banco (schema+dados)
@@ -69,7 +77,10 @@ Procedimento até contratar/automatizar:
   da referência (`secret_ref`) de segredo de provedor.
 - Contas totais (desenvolvedor e proprietário): trocar senhas
   transitórias na publicação e ativar MFA TOTP nas duas; depois exigir
-  AAL2 no servidor. Funcionário revogado perde também admin
+  AAL2 no servidor (`MFA_ENFORCEMENT=enforce` + rollout da `0035` em
+  `enforce`, nessa ordem e só com MFA enrolado — antes disso `report`
+  não trava ninguém). Cron de recorrência: `POST /api/cron/recorrencia`
+  com `LOVABLE_CRON_SECRET`; agendador externo ainda não configurado. Funcionário revogado perde também admin
   legado/plataforma/loja (trigger da `0030`) — conferir após revogar.
 - Rotação: suspeita de vazamento = revogar/rotacionar no provedor,
   atualizar o ambiente do servidor, invalidar sessões, registrar o

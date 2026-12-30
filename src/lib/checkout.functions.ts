@@ -5,6 +5,7 @@ import { z } from "zod";
 import { cepDigits, isCepValid } from "@/lib/delivery";
 import { couponCodeSchema, normalizeCouponCode } from "@/lib/promo-schemas";
 import type { CheckoutPaymentMethod, PaymentMethodConfigRow } from "@/lib/payment-checkout";
+import { isStoreScopedRow, resolveSingleStoreId, storeScopeOr } from "@/lib/store-resolver";
 
 /**
  * Fase 23 — checkout profissional (servidor), unidade B.
@@ -345,6 +346,7 @@ interface LooseResult<T = unknown> {
 interface LooseQuery<T = unknown> extends PromiseLike<LooseResult<T>> {
   select(columns?: string): LooseQuery<T>;
   eq(column: string, value: unknown): LooseQuery<T>;
+  or(filter: string): LooseQuery<T>;
   in(column: string, values: unknown[]): LooseQuery<T>;
   order(column: string, options?: { ascending?: boolean }): LooseQuery<T>;
   limit(count: number): LooseQuery<T>;
@@ -369,10 +371,18 @@ export interface CheckoutPaymentMethodsResult {
  */
 export async function loadPaymentMethodConfig(
   db: unknown,
+  storeId?: string,
 ): Promise<{ rows: PaymentMethodConfigRow[]; error: DbError | null }> {
+  // Escopo da loja única resolvida no servidor (eq-ou-NULL): depois do
+  // backfill da 0035 as linhas têm store_id preenchido e NÃO podem sumir
+  // do checkout; linha de outra loja nunca entra.
+  const resolvedStoreId = storeId ?? (await resolveSingleStoreId(db).catch(() => null));
+  if (!resolvedStoreId)
+    return { rows: [], error: { code: "single_store_unavailable", message: "loja não resolvida" } };
   const { data, error } = await loose(db)
     .from<PaymentMethodConfigRow[]>("payment_methods_config")
     .select("store_id, method, channel, label, enabled, sort_order")
+    .or(storeScopeOr(resolvedStoreId))
     .order("sort_order", { ascending: true })
     .limit(100);
   return { rows: data ?? [], error };
@@ -451,6 +461,7 @@ interface VariantRow {
   product_id: string;
   price: number;
   status: string;
+  store_id?: string | null;
 }
 
 /**
@@ -462,11 +473,14 @@ interface VariantRow {
 export async function recalculateCheckoutPrices(
   db: unknown,
   items: CheckoutItemInput[],
+  storeId?: string,
 ): Promise<{
   lines: PricedCheckoutLine[];
   problems: CheckoutProblem[];
   dbError: boolean;
 }> {
+  const resolvedStoreId = storeId ?? (await resolveSingleStoreId(db).catch(() => null));
+  if (!resolvedStoreId) return { lines: [], problems: [], dbError: true };
   const productIds = [...new Set(items.map((i) => i.productId))];
   const { data: productRows, error: productsError } = await loose(db)
     .from<ProductRow[]>("products")
@@ -474,6 +488,7 @@ export async function recalculateCheckoutPrices(
       "id, name, price, store_id, sale_mode, price_per_kg, default_grams, min_increment_grams, active",
     )
     .in("id", productIds)
+    .or(storeScopeOr(resolvedStoreId))
     .limit(500);
   if (productsError) {
     console.error("[checkout] products", productsError.code, redactForLog(productsError.message));
@@ -487,7 +502,7 @@ export async function recalculateCheckoutPrices(
   if (variantIds.length) {
     const { data: variantRows, error: variantsError } = await loose(db)
       .from<VariantRow[]>("product_variants")
-      .select("id, product_id, price, status")
+      .select("id, product_id, price, status, store_id")
       .in("id", variantIds)
       .limit(500);
     if (variantsError) {
@@ -495,7 +510,8 @@ export async function recalculateCheckoutPrices(
       return { lines: [], problems: [], dbError: true };
     }
     for (const v of variantRows ?? []) {
-      if (v.status === "active") variants.set(v.id, v);
+      if (v.status === "active" && isStoreScopedRow(v.store_id, resolvedStoreId))
+        variants.set(v.id, v);
     }
   }
 
@@ -536,7 +552,7 @@ export async function recalculateCheckoutPrices(
         : {}),
       unitPriceCents,
       lineTotalCents: unitPriceCents * item.quantity,
-      storeId: product.store_id,
+      storeId: product.store_id ?? resolvedStoreId,
     });
   }
   // lines só alinha com items (índice a índice) quando não há problems;

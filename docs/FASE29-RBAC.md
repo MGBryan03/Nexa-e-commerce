@@ -16,10 +16,14 @@ por `media.create/edit/delete` ou admin legado. Convite por token
 ninguém altera o próprio cargo/status; último proprietário ativo
 protegido.
 
-Estado: migration `0019` **não aplicada** — entra na fila de homologação
-`0008`–`0019`. Até lá, admin atual mantém acesso total
-(`migrationApplied=false`) e mutações RBAC são erro honesto. Backfill
-transforma admin legado em administrador; ninguém vira proprietário
-automaticamente. Troca das policies de domínio `has_role(admin)` por
-`has_permission` é gradual, recurso a recurso, junto da homologação —
-funcionário não-admin ainda não opera todos os painéis, nada simulado.
+Estado: migration `0019` **aplicada** (cadeia `0000`–`0034` aplicada;
+`main` `e7c7132` na auditoria final de 30/12/2026). Admin legado mantém
+acesso total como exceção de migração; backfill transformou admin legado
+em administrador e ninguém virou proprietário automaticamente. Troca
+das policies de domínio `has_role(admin)` por `has_permission` segue
+gradual, recurso a recurso — funcionário não-admin ainda não opera todos
+os painéis, nada simulado. A `0035` (não aplicada) adiciona gate AAL2
+em `has_role`/`has_permission`/`is_platform_admin` **só** com rollout
+`enforce` (nasce `report`, sem travar contas atuais) e o helper de
+servidor `MFA_ENFORCEMENT=off|report|enforce` (padrão `report`) em
+`assertPermission`/`assertPlatformAdmin`.

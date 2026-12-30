@@ -5,6 +5,7 @@ import type { Database } from "@/integrations/supabase/types";
 import type { Category, Product, ProductVariant, StoreBranding } from "@/data/products";
 import type { DeliveryConfig } from "@/lib/delivery";
 import { STORE_SLUG } from "@/config/store";
+import { resolveSingleStoreId, storeScopeOr } from "@/lib/store-resolver";
 import {
   mapCatalogProduct,
   mapStoreBranding,
@@ -70,22 +71,29 @@ export function publicDb() {
 // Fase 38: função interna do servidor (assistente), NÃO endpoint público.
 export async function getCatalog(): Promise<Catalog> {
   const db = publicDb();
+  const storeId = await resolveSingleStoreId(db).catch(() => null);
+  if (!storeId) return { products: [], categories: [], error: true };
   // Data local da loja (place_order usa America/Sao_Paulo): UTC faria o
   // fechamento de hoje sumir da config entre 21h e 24h BRT.
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Sao_Paulo",
   }).format(new Date());
-  const loadProducts = (select: string) =>
-    db
+  const loadProducts = (select: string, scoped = true) => {
+    let q = db
       .from("products")
       .select(select as typeof PRODUCT_SELECT_LEGACY)
       .eq("active", true)
-      .eq("status", "active")
-      .order("id")
-      .limit(5000);
+      .eq("status", "active");
+    if (scoped) q = q.or(storeScopeOr(storeId));
+    return q.order("id").limit(5000);
+  };
   const load = () =>
     Promise.all([
-      db.from("categories").select("slug, name, emoji").order("sort_order"),
+      db
+        .from("categories")
+        .select("slug, name, emoji")
+        .or(storeScopeOr(storeId))
+        .order("sort_order"),
       loadProducts(PRODUCT_SELECT_FASE17),
       db.from("delivery_settings").select("*").maybeSingle(),
       db
@@ -109,7 +117,7 @@ export async function getCatalog(): Promise<Catalog> {
   // vitrine (sem peso/variação/branding até a migration ser aplicada).
   let fase17 = !prods.error;
   if (prods.error && !cats.error) {
-    const legacy = await loadProducts(PRODUCT_SELECT_LEGACY);
+    const legacy = await loadProducts(PRODUCT_SELECT_LEGACY, false);
     if (!legacy.error) {
       console.error(
         "getCatalog: usando select legado (migration 0008 pendente?)",
@@ -136,12 +144,13 @@ export async function getCatalog(): Promise<Catalog> {
           "id, product_id, name, price, old_price, stock, min_stock, sku, ean, packaging, size_label, image_url, status, external_id",
         )
         .eq("status", "active")
+        .or(storeScopeOr(storeId))
         .order("name")
         .limit(10000),
       db
         .from("stores")
         .select("id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address")
-        .eq("slug", DEFAULT_STORE_SLUG)
+        .eq("id", storeId)
         .eq("active", true)
         .maybeSingle(),
     ]);
@@ -265,12 +274,15 @@ type Db = ReturnType<typeof publicDb>;
 async function variantsFor(db: Db, productIds: string[]) {
   const map = new Map<string, ProductVariant[]>();
   if (!productIds.length) return map;
+  const storeId = await resolveSingleStoreId(db).catch(() => null);
+  if (!storeId) return map;
   const { data, error } = await db
     .from("product_variants")
     .select(
       "id, product_id, name, price, old_price, stock, min_stock, sku, ean, packaging, size_label, image_url, status, external_id",
     )
     .eq("status", "active")
+    .or(storeScopeOr(storeId))
     .in("product_id", productIds)
     .order("name")
     .limit(2000);
@@ -300,17 +312,21 @@ export const getProductsByIds = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<{ products: Product[] }> => {
     if (!data.ids.length) return { products: [] };
     const db = publicDb();
-    const run = (select: string) =>
-      db
+    const storeId = await resolveSingleStoreId(db).catch(() => null);
+    if (!storeId) return { products: [] };
+    const run = (select: string, scoped = true) => {
+      let q = db
         .from("products")
         .select(select as typeof PRODUCT_SELECT_LEGACY)
         .eq("active", true)
         .eq("status", "active")
-        .in("id", data.ids)
-        .limit(BY_IDS_LIMIT);
+        .in("id", data.ids);
+      if (scoped) q = q.or(storeScopeOr(storeId));
+      return q.limit(BY_IDS_LIMIT);
+    };
     let result = await run(PRODUCT_SELECT_FASE17);
     if (result.error) {
-      const legacy = await run(PRODUCT_SELECT_LEGACY);
+      const legacy = await run(PRODUCT_SELECT_LEGACY, false);
       if (!legacy.error) result = legacy;
     }
     if (result.error) {
@@ -334,17 +350,21 @@ export const getProductBySlug = createServerFn({ method: "GET" })
   })
   .handler(async ({ data }): Promise<{ product: Product | null; related: Product[] }> => {
     const db = publicDb();
-    const run = (select: string) =>
-      db
+    const storeId = await resolveSingleStoreId(db).catch(() => null);
+    if (!storeId) return { product: null, related: [] };
+    const run = (select: string, scoped = true) => {
+      let q = db
         .from("products")
         .select(select as typeof PRODUCT_SELECT_LEGACY)
         .eq("active", true)
         .eq("status", "active")
-        .eq("slug", data.slug)
-        .maybeSingle();
+        .eq("slug", data.slug);
+      if (scoped) q = q.or(storeScopeOr(storeId));
+      return q.maybeSingle();
+    };
     let result = await run(PRODUCT_SELECT_FASE17);
     if (result.error) {
-      const legacy = await run(PRODUCT_SELECT_LEGACY);
+      const legacy = await run(PRODUCT_SELECT_LEGACY, false);
       if (!legacy.error) result = legacy;
     }
     if (result.error) {
@@ -361,6 +381,7 @@ export const getProductBySlug = createServerFn({ method: "GET" })
         .select(PRODUCT_SELECT_FASE17 as typeof PRODUCT_SELECT_LEGACY)
         .eq("active", true)
         .eq("status", "active")
+        .or(storeScopeOr(storeId))
         .in("id", relatedIds)
         .limit(8);
       if (!rel.error && rel.data)
@@ -416,20 +437,27 @@ export const getCatalogFacets = createServerFn({ method: "GET" }).handler(
 export const getCatalogLight = createServerFn({ method: "GET" }).handler(
   async (): Promise<Catalog> => {
     const db = publicDb();
+    const storeId = await resolveSingleStoreId(db).catch(() => null);
+    if (!storeId) return { products: [], categories: [], error: true, light: true };
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(
       new Date(),
     );
-    const offersQuery = (select: string) =>
-      db
+    const offersQuery = (select: string, scoped = true) => {
+      let q = db
         .from("products")
         .select(select as typeof PRODUCT_SELECT_LEGACY)
         .eq("active", true)
         .eq("status", "active")
-        .not("old_price", "is", null)
-        .order("old_price", { ascending: false })
-        .limit(HIGHLIGHT_LIMIT);
+        .not("old_price", "is", null);
+      if (scoped) q = q.or(storeScopeOr(storeId));
+      return q.order("old_price", { ascending: false }).limit(HIGHLIGHT_LIMIT);
+    };
     const [cats, offers, st, sl, zn, cl, storeRow, counts] = await Promise.all([
-      db.from("categories").select("slug, name, emoji").order("sort_order"),
+      db
+        .from("categories")
+        .select("slug, name, emoji")
+        .or(storeScopeOr(storeId))
+        .order("sort_order"),
       offersQuery(PRODUCT_SELECT_FASE17),
       db.from("delivery_settings").select("*").maybeSingle(),
       db
@@ -442,17 +470,33 @@ export const getCatalogLight = createServerFn({ method: "GET" }).handler(
       db
         .from("stores")
         .select("id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address")
-        .eq("slug", DEFAULT_STORE_SLUG)
+        .eq("id", storeId)
         .eq("active", true)
         .maybeSingle(),
-      db.rpc("catalog_category_counts" as never).then(
-        (r) => r,
-        () => ({ data: null, error: null }),
-      ),
+      // Contagem com escopo da loja (RPC 0029 não recebe loja).
+      db
+        .from("products")
+        .select("category_slug")
+        .eq("active", true)
+        .eq("status", "active")
+        .or(storeScopeOr(storeId))
+        .limit(10000)
+        .then(
+          (r) => ({
+            data: r.error
+              ? null
+              : (r.data ?? []).reduce<Record<string, number>>((acc, x) => {
+                  acc[x.category_slug] = (acc[x.category_slug] ?? 0) + 1;
+                  return acc;
+                }, {}),
+            error: r.error,
+          }),
+          () => ({ data: null, error: null }),
+        ),
     ]);
     let offerRows = offers;
     if (offers.error && !cats.error) {
-      const legacy = await offersQuery(PRODUCT_SELECT_LEGACY);
+      const legacy = await offersQuery(PRODUCT_SELECT_LEGACY, false);
       if (!legacy.error) offerRows = legacy;
     }
     if (cats.error || offerRows.error) {
@@ -471,6 +515,7 @@ export const getCatalogLight = createServerFn({ method: "GET" }).handler(
           .select(PRODUCT_SELECT_FASE17 as typeof PRODUCT_SELECT_LEGACY)
           .eq("active", true)
           .eq("status", "active")
+          .or(storeScopeOr(storeId))
           .in("id", missing.slice(0, HIGHLIGHT_LIMIT - rows.length));
         if (!extra.error && extra.data) {
           const qty = new Map((best ?? []).map((r) => [r.product_id, Number(r.quantity)]));
@@ -571,21 +616,25 @@ export async function loadSitemapCatalogServer(): Promise<{
   hasOffers: boolean;
 }> {
   const db = publicDb();
+  const storeId = await resolveSingleStoreId(db).catch(() => null);
+  if (!storeId) return { products: [], categories: [], hasOffers: false };
   const [prods, cats, offers] = await Promise.all([
     db
       .from("products")
       .select("slug, updated_at")
       .eq("active", true)
       .eq("status", "active")
+      .or(storeScopeOr(storeId))
       .not("slug", "is", null)
       .order("updated_at", { ascending: false })
       .limit(10000),
-    db.from("categories").select("slug").order("sort_order"),
+    db.from("categories").select("slug").or(storeScopeOr(storeId)).order("sort_order"),
     db
       .from("products")
       .select("id", { count: "exact", head: true })
       .eq("active", true)
       .eq("status", "active")
+      .or(storeScopeOr(storeId))
       .not("old_price", "is", null),
   ]);
   if (prods.error) console.error("sitemap produtos", redactForLog(prods.error));

@@ -1,4 +1,5 @@
 import { redactForLog } from "@/lib/security-core";
+import { assertAal2 } from "@/lib/mfa-server";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Json } from "@/integrations/supabase/types";
@@ -247,7 +248,10 @@ function dbFail(where: string, error: DbError, userMessage: string): never {
  */
 async function assertPlatformAdmin(db: unknown, userId: string): Promise<void> {
   const rpc = await loose(db).rpc("is_platform_admin", { _user_id: userId });
-  if (!rpc.error && rpc.data === true) return;
+  if (!rpc.error && rpc.data === true) {
+    await assertAal2(userId, "assertPlatformAdmin");
+    return;
+  }
   if (!rpc.error && rpc.data === false)
     throw new Error("Acesso restrito ao superadmin da plataforma.");
   if (rpc.error && rpc.error.code !== "PGRST202" && rpc.error.code !== "42883") {
@@ -264,7 +268,10 @@ async function assertPlatformAdmin(db: unknown, userId: string): Promise<void> {
     .eq("user_id", userId)
     .eq("active", true)
     .maybeSingle();
-  if (!row.error && row.data) return;
+  if (!row.error && row.data) {
+    await assertAal2(userId, "assertPlatformAdmin");
+    return;
+  }
   throw new Error("Acesso restrito ao superadmin da plataforma.");
 }
 
@@ -831,6 +838,12 @@ export const createSaasTenant = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => parseOrThrow(createTenantSchema, data ?? {}))
   .handler(async ({ context, data }): Promise<{ storeId: string; slug: string }> => {
     await assertPlatformAdmin(context.supabase, context.userId);
+    // Loja única: criação de tenant barrada salvo opt-in explícito do
+    // servidor (SAAS_TENANT_CREATION_ENABLED=true). Padrão: barrado.
+    if (process.env["SAAS_TENANT_CREATION_ENABLED"] !== "true")
+      throw new Error(
+        "Criação de novos tenants está desativada (loja única). Nenhum tenant foi criado.",
+      );
     const db = loose(context.supabase);
     const plan = await planBySlug(context.supabase, data.planSlug);
     if (data.domain && plan.limits.domains === 0)
