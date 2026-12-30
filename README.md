@@ -1,53 +1,85 @@
 # Mercado Matos — e-commerce
 
 Site/catálogo de compras online de **um único mercado: Mercado Matos**,
-com identidade visual vermelha e logo oficial Matos em tudo (vitrine,
-admin, PWA, SEO e mensagens). **Não é white-label multi-empresa.**
+com identidade visual vermelha (`#e00202`) e logo/nome Matos em tudo
+(vitrine, admin, PWA, SEO e mensagens). **Não é white-label nem SaaS
+multi-empresa operante** — decisão de 29/12/2026 em
+[`docs/AJUSTE-MERCADO-MATOS-LOJA-UNICA.md`](docs/AJUSTE-MERCADO-MATOS-LOJA-UNICA.md).
+Vender outro e-commerce = copiar este código e adaptar nome, logo,
+cores, contatos e banco no deploy do outro mercado.
 
 - Acessos totais e iguais: Miguel (desenvolvedor) e Mercado Matos
-  (proprietário/super admin) — migration `0028`, provado no projeto
-  Supabase do mercado (137/137 permissões RBAC para os dois).
-- `stores`/`platform_admins`/`store_members` são estrutura interna já
-  aplicada; não há UI de várias empresas e nenhum dado foi apagado.
-- Vender outro e-commerce = **copiar este código** e adaptar nome, logo,
-  cores, contatos e banco no deploy do outro mercado (variáveis
-  `VITE_STORE_*` em `src/config/store.ts` existem para isso).
-- Detalhe: [`docs/AJUSTE-MERCADO-MATOS-LOJA-UNICA.md`](docs/AJUSTE-MERCADO-MATOS-LOJA-UNICA.md).
-  Contratos históricos das fases (incl. o antigo desenho white-label da
-  Fase 17, superado por este ajuste) seguem em `docs/`.
+  (proprietário/super admin), migration `0028`.
+- Catálogo real: 210 produtos ativos migrados e conferidos; estoque
+  desconhecido com política `confirm` (checkout exige confirmação
+  explícita de "estoque a confirmar").
+- Migrations `0000`–`0033` aplicadas no projeto Supabase do mercado
+  (nunca no Supabase oficial do NexaPDV, produto separado).
+- Estrutura SaaS da Fase 39 existe (planos/superadmin/onboarding), mas
+  a operação multi-empresa **não está ativada** — ver
+  [`docs/AUDITORIA-FASE39-POS-IMPLEMENTACAO.md`](docs/AUDITORIA-FASE39-POS-IMPLEMENTACAO.md).
 
-- Auditoria de regressão global (29–30/12/2026): checkout com
-  confirmação explícita de estoque a confirmar (210 produtos sem estoque
-  informado, política `confirm` intacta), migration `0033` de grants/
-  colunas sensíveis/BI aplicada no projeto do mercado, pagamento
-  presencial controlado por `payment_methods_config` no checkout e no
-  servidor, RBAC granular nas server functions principais e margem do
-  BI só com `costs.view`. Detalhe, provas e pendências:
-  [`docs/AUDITORIA-REGRESSAO-GLOBAL.md`](docs/AUDITORIA-REGRESSAO-GLOBAL.md).
+## Estado: implementado × ativado
 
----
+Implementado: vitrine/busca/catálogo paginado, produto por slug,
+receitas, carrinho e checkout em etapas (convidado e conta), pedidos e
+separação, logística/entregador, estoque/reservas/inventário,
+promoções/cupons, pagamento **presencial** controlado pelo painel,
+favoritos/listas, Minha Despensa, fidelidade/recorrência por proposta,
+CRM/atendimento, assistente de compras **determinístico**, PWA
+instalável, BI/relatórios, SEO/acessibilidade, RBAC, hardening/LGPD.
 
-# Histórico — Mercado Matos: Sua Mercearia Online
+Não ativado (estrutura pronta, sem provedor/homologação): pagamento
+online, integração ERP/PDV, provedor de IA, envio push (sem VAPID),
+e-mail/WhatsApp Business, disparo automático de recorrência
+(`pg_cron` ausente), SaaS multi-empresa. Publicação/hosting e domínio
+final ainda não definidos. Pendências obrigatórias antes de publicar
+(senhas/MFA, backup com restore provado, jurídico, aparelho real) em
+[`docs/MANUTENCAO-E-OPERACAO.md`](docs/MANUTENCAO-E-OPERACAO.md).
 
-# IDENTIDADE OFICIAL DO PROJETO — MERCADO MATOS ## NOME DA EMPRESA O nome oficial da plataforma deve ser: # MERCADO MATOS Utilizar o nome "Mercado Matos" em todos os locais institucionais e necessários do sistema. Exemplos: - Header - Logo - Footer - Página inicial - Página "Sobre nós" - Checkout - Confirmação de pedido - E-mails futuros - Mensagens de pedido - WhatsApp - Área administrativa - Títulos e textos institucionais NÃO utilizar nomes genéricos como: - Minha Mercearia - Mercado Online - Supermercado - Nome fictício O nome oficial do negócio é sempre: # MERCADO MATOS --- # LOGO OFICIAL Utilizar como logo oficial do projeto a imagem da logo fornecida pelo proprietário do Mercado Matos. A logo enviada possui a identidade visual original do Mercado Matos e deve ser utilizada como referência principal da marca. ## REGRA OBRIGATÓRIA PARA A LOGO A única alteração permitida na logo é: # ALTERAR O FUNDO DA LOGO PARA VERMELHO Preservar: - O nome MERCADO - O nome MATOS - A estrutura visual da logo - O carrinho presente na logo - As proporções dos elementos - A composição original - A identidade da marca NÃO redesenhar completamente a logo. NÃO alterar o nome. NÃO substituir os elementos principais. NÃO criar um logotipo diferente. Apenas adaptar o fundo para a identidade visual do projeto. --- # APLICAÇÃO VISUAL DA LOGO Criar uma versão visual adequada para ser utilizada sobre o fundo vermelho. O resultado deve manter boa legibilidade. A marca deve ficar profissional e moderna. Utilizar a logo principalmente em: - Header - Menu mobile - Página inicial - Login - Checkout - Footer - Área administrativa quando necessário A logo deve possuir versões responsivas adequadas para: - Desktop - Tablet - Mobile No mobile, garantir que a logo não ocupe espaço excessivo no header. --- # PALETA OFICIAL DO MERCADO MATOS A identidade visual deve ser construída principalmente com: ## VERMELHO — COR PRINCIPAL Utilizar como cor principal da marca. Aplicar em: - Fundo relacionado à logo - Botões principais - Call To Actions - Promoções - Ofertas - Preços especiais - Badges - Destaques importantes - Estados ativos - Elementos de navegação selecionados ## BRANCO — COR DE CONTRASTE Utilizar para: - Fundos principais - Cards - Áreas de conteúdo - Contraste com vermelho - Textos sobre fundos vermelhos quando necessário ## PRETO FOSCO — COR SECUNDÁRIA Utilizar para: - Header quando fizer sentido - Footer - Textos - Navegação - Elementos institucionais - Ícones - Áreas administrativas A identidade visual final deve transmitir: - Mercado moderno - Confiança - Economia - Organização - Rapidez - Qualidade - Proximidade com o cliente --- # REGRA DE IDENTIDADE VISUAL O site deve possuir identidade própria do: # MERCADO MATOS Pode se inspirar na organização, experiência de compra e estrutura de supermercados digitais modernos. Porém: NÃO copiar a identidade visual do site de referência. NÃO copiar: - Logo - Marca - Nome - Textos - Imagens - Banners - Identidade visual - Elementos proprietários Criar uma experiência original para o Mercado Matos. --- # HEADER DO MERCADO MATOS O header deve possuir a identidade visual oficial. Estrutura sugerida: [ LOGO MERCADO MATOS ] [ DEPARTAMENTOS ] [ BUSCAR PRODUTOS ] [ INFORMAR CEP ] [ LISTA DE COMPRAS ] [ FAVORITOS ] [ MINHA CONTA ] [ CARRINHO ] No desktop, criar uma experiência organizada e profissional. No mobile: - Logo compacta - Menu responsivo - Busca acessível - Carrinho visível - Navegação simplificada --- # TEXTOS INSTITUCIONAIS Utilizar o nome Mercado Matos nos textos. Exemplos: "Compre online no Mercado Matos." "Suas compras de forma rápida e prática." "Ofertas especiais do Mercado Matos." "Encontre tudo o que você precisa no Mercado Matos." "Obrigado por comprar no Mercado Matos." "Seu pedido no Mercado Matos foi realizado com sucesso." --- # WHATSAPP No fluxo de pedido via WhatsApp, gerar mensagens utilizando o nome oficial. Exemplo: Olá! Gostaria de realizar este pedido no Mercado Matos: Produtos: - Produto X - Produto Y - Produto Z Subtotal: Entrega: Total: Obrigado. O número de WhatsApp deve continuar configurável posteriormente pelo administrador. --- # FOOTER OFICIAL O footer deve apresentar claramente: # MERCADO MATOS Também incluir: - Atendimento - WhatsApp - Telefone - Horário de funcionamento - Nossas lojas - Como comprar - Formas de pagamento - Minha conta - Política de privacidade - Termos de uso Rodapé final: © Mercado Matos — Todos os direitos reservados. --- # EXPERIÊNCIA FINAL O resultado deve ser um e-commerce completo e profissional chamado: # MERCADO MATOS A experiência deve parecer a plataforma digital oficial de uma mercearia moderna. O usuário deve reconhecer imediatamente a marca Mercado Matos através: - Da logo oficial - Do nome da empresa - Da paleta vermelho, branco e preto fosco - Da comunicação visual - Da experiência profissional de compra Todas as funcionalidades do projeto principal devem continuar existindo e funcionando normalmente.
+## Documentação
 
-This project was built with [Lovable](https://lovable.dev).
+Comece por [`docs/README.md`](docs/README.md):
 
-## Build with Lovable
+- [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) — técnica completa
+  (arquitetura, rotas, banco, RPCs, RLS, regras, env, diagramas).
+- [`docs/MANUAIS-OPERACIONAIS.md`](docs/MANUAIS-OPERACIONAIS.md) —
+  manual por perfil (proprietário, admin, estoquista, separador,
+  financeiro, atendimento, entregador).
+- [`docs/MANUTENCAO-E-OPERACAO.md`](docs/MANUTENCAO-E-OPERACAO.md) —
+  atualização, migration, backup, incidente, reversão, checklist.
+- [`roadmap.md`](roadmap.md) — estado atual + histórico por fase.
+- [`AGENTS.md`](AGENTS.md) — regras obrigatórias para alterar o código.
+- Contratos detalhados por fase em `docs/FASE*.md` e auditorias em
+  `docs/AUDITORIA-*.md`.
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/86a10cd0-db90-4b44-bc7e-3db207bbdf5d).
+## Rodar localmente
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Requer Node.js e bun (ou npm). Copie `.env.example` para `.env` e
+preencha com o projeto Supabase de desenvolvimento — nunca coloque
+`service_role`/segredo em variável `VITE_*` nem versione `.env`.
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+bun install
+bun run dev
 ```
+
+Verificação (cite sempre o resultado real executado):
+
+```sh
+npx tsc --noEmit
+bun run lint
+bun run test
+bun run build
+```
+
+## Stack
+
+TanStack Start (SSR) + TanStack Router/Query, React 19, TypeScript,
+Vite, Tailwind CSS 4 + Radix/shadcn, Recharts, Zod, Supabase
+(Postgres/Auth/Storage/RLS). Drizzle não roda em runtime;
+`drizzle/migrations/` guarda o SQL aplicado. Detalhe e versões em
+`package.json` e [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md).
+
+Projeto conectado ao [Lovable](https://lovable.dev): commits na `main`
+sincronizam com o editor; não reescreva histórico já publicado.

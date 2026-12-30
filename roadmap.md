@@ -1,3 +1,68 @@
+# Estado atual — Mercado Matos (30/12/2026, commit `101a57c`)
+
+> Este bloco é a fonte do estado atual. As seções por fase abaixo são
+> histórico: títulos antigos como "migration não aplicada" valiam na
+> época e estão superados — migrations `0000`–`0033` estão aplicadas no
+> projeto Supabase do mercado. Documentação completa em
+> [`docs/README.md`](docs/README.md) (técnica, manuais, manutenção).
+
+## Concluído (implementado e aplicado)
+
+- [x] Loja única Mercado Matos (vermelho/logo Matos), Miguel dev total e
+      Matos proprietário/super admin com mesmos acessos (`0028`); catálogo
+      real de 210 produtos migrado/conferido
+- [x] Vitrine, busca inteligente, categoria/ofertas/produto SSR
+      paginados, receitas, SEO/sitemap/robots/structured data, PWA
+      instalável com offline só do público
+- [x] Carrinho, checkout em etapas (convidado/conta), estoque a
+      confirmar com confirmação explícita, pedidos/separação/substituição,
+      Meus Pedidos, logística/entregador com código de comprovação
+- [x] Admin 2.0 completo: produtos/categorias, estoque/reservas/
+      inventário, promoções/cupons, mídia, clientes/CRM/atendimento,
+      financeiro presencial/conciliação, fidelidade/recorrência, BI,
+      RBAC/funcionários/auditoria, configurações
+- [x] Favoritos/listas compartilháveis, Minha Despensa 2.0, assistente
+      de compras determinístico, hardening/LGPD (MFA, direitos, retenção)
+- [x] Auditorias Fase 39 e regressão global com correções aplicadas
+      (`0032`, `0033`); suíte 90 arquivos/1266 testes na regressão
+
+## Parcial (código pronto, ativação pendente)
+
+- [ ] Pagamento online: estrutura/adaptadores prontos, **desativado**,
+      sem provedor escolhido — presencial é o meio ativo
+- [ ] Integração ERP/PDV: contratos/fila/adaptadores, **não conectado**
+- [ ] Assistente: determinístico identificado, sem provedor de IA
+- [ ] Push: inscrição voluntária pronta, envio desativado sem VAPID;
+      aparelho real Android/iOS não homologado
+- [ ] CRM: in-app real; e-mail/WhatsApp Business desativados sem
+      provedor oficial; recorrência com scheduler manual (`pg_cron` ausente)
+- [ ] SaaS Fase 39: estrutura/superadmin prontos, operação
+      multi-empresa **não ativada** (isolamento Etapas 1–3 pendente)
+
+## Pendente / bloqueado antes de publicar
+
+- [ ] Publicação/hosting e domínio final (`VITE_SITE_URL`)
+- [ ] Trocar senhas transitórias das contas totais + MFA nas duas;
+      depois exigir AAL2 no servidor
+- [ ] Backup automático com restore provado e evidência; monitor de
+      uptime sobre `/healthz` com alerta provado
+- [ ] Validação jurídica LGPD/termos/encarregado; retenção fiscal
+- [ ] Homologação em aparelho real; auditoria de dependências com rede
+- [ ] Decisões comerciais: provedor de pagamento/ERP/IA/push, preço de
+      plano SaaS (nenhum inventado), fotos reais de produto do proprietário
+
+## Futuro (só com decisão/aprovação separada)
+
+- [ ] Ativar provedores acima um a um, com homologação própria
+- [ ] SaaS multi-empresa por etapas expand→contract, ou seguir cópia
+      por mercado em deploy/banco próprios
+- [ ] Documentação técnica/operacional/comercial completa
+      (`docs/ARQUITETURA.md`, `docs/MANUAIS-OPERACIONAIS.md`,
+      `docs/MANUTENCAO-E-OPERACAO.md`, índice `docs/README.md`) — entregue
+      nesta atualização, manter junto de cada mudança
+
+---
+
 # Ajuste de produto — Mercado Matos loja única (29/12/2026)
 
 - [x] Não é white-label multi-empresa: site/catálogo de um único mercado, identidade vermelha + logo/nome Matos em UI/PWA/SEO/admin/mensagens
