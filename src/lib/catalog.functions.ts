@@ -467,32 +467,74 @@ export const getCatalogLight = createServerFn({ method: "GET" }).handler(
         .order("start_hour"),
       db.from("delivery_zones").select("name, cep_start, cep_end, fee_override").eq("active", true),
       db.from("delivery_closures").select("day, reason").gte("day", today).order("day").limit(200),
-      db
-        .from("stores")
-        .select("id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address")
-        .eq("id", storeId)
-        .eq("active", true)
-        .maybeSingle(),
-      // Contagem com escopo da loja (RPC 0029 não recebe loja).
-      db
-        .from("products")
-        .select("category_slug")
-        .eq("active", true)
-        .eq("status", "active")
-        .or(storeScopeOr(storeId))
-        .limit(10000)
-        .then(
-          (r) => ({
-            data: r.error
-              ? null
-              : (r.data ?? []).reduce<Record<string, number>>((acc, x) => {
-                  acc[x.category_slug] = (acc[x.category_slug] ?? 0) + 1;
-                  return acc;
-                }, {}),
-            error: r.error,
-          }),
-          () => ({ data: null, error: null }),
-        ),
+      // Pausa (0036) quando a coluna existe; antes dela, select legado
+      // p/ a marca não sumir da vitrine.
+      (async (): Promise<{
+        data: Parameters<typeof mapStoreBranding>[0] | null;
+        error: unknown;
+      }> => {
+        const withPause = await db
+          .from("stores")
+          .select(
+            "id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address, orders_paused, orders_paused_message" as never,
+          )
+          .eq("id", storeId)
+          .eq("active", true)
+          .maybeSingle();
+        if (!withPause.error)
+          return withPause as {
+            data: Parameters<typeof mapStoreBranding>[0] | null;
+            error: unknown;
+          };
+        return db
+          .from("stores")
+          .select(
+            "id, slug, name, logo_url, primary_color, contact_whatsapp, contact_email, address",
+          )
+          .eq("id", storeId)
+          .eq("active", true)
+          .maybeSingle();
+      })(),
+      // Contagem agregada em SQL com escopo da loja (0036): sem teto de
+      // linhas. Fallback pré-0036 pagina até o fim (correto acima de
+      // 10k, só mais lento) em vez de reduzir um limit(10000) truncado.
+      (async (): Promise<{ data: Record<string, number> | null; error: unknown }> => {
+        const rpc = await (
+          db as unknown as {
+            rpc: (
+              fn: string,
+              args: Record<string, unknown>,
+            ) => Promise<{ data: unknown; error: unknown }>;
+          }
+        ).rpc("catalog_category_counts", { _store_id: storeId });
+        if (!rpc.error && rpc.data && typeof rpc.data === "object") {
+          return {
+            data: Object.fromEntries(
+              Object.entries(rpc.data as Record<string, unknown>).map(([k, v]) => [
+                k,
+                Number(v) || 0,
+              ]),
+            ),
+            error: null,
+          };
+        }
+        const counts: Record<string, number> = {};
+        for (let offset = 0; ; offset += 1000) {
+          const page = await db
+            .from("products")
+            .select("category_slug")
+            .eq("active", true)
+            .eq("status", "active")
+            .or(storeScopeOr(storeId))
+            .order("id")
+            .range(offset, offset + 999);
+          if (page.error) return { data: null, error: page.error };
+          for (const x of page.data ?? [])
+            counts[x.category_slug] = (counts[x.category_slug] ?? 0) + 1;
+          if (!page.data || page.data.length < 1000) break;
+        }
+        return { data: counts, error: null };
+      })().catch(() => ({ data: null, error: null })),
     ]);
     let offerRows = offers;
     if (offers.error && !cats.error) {

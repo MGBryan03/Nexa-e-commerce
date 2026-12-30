@@ -114,6 +114,8 @@ describe("buildAdminDashboard — recebido × pendente", () => {
     );
     expect(d.financial.available).toBe(true);
     expect(d.financial.received).toBe(150);
+    expect(d.financial.grossReceived).toBe(200); // bruto antes da devolução
+    expect(d.financial.refunds).toBe(50);
     expect(d.financial.pendingAmount).toBe(150); // 300 confirmados − 150 recebidos
     // c2 tem registro vivo (authorized): não é "sem registro", mas não é recebido.
     expect(d.financial.ordersWithoutPaymentRecord).toBe(0);
@@ -192,6 +194,8 @@ describe("buildAdminDashboard — estoque, entregas e vazio", () => {
       avgTicket: 0,
       cancelledOrders: 0,
       received: 0,
+      receivedGross: 0,
+      refunds: 0,
     });
     expect(d.comparison.revenuePct).toBe(0);
     expect(d.alerts).toEqual([]);

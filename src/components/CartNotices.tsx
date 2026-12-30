@@ -52,7 +52,7 @@ export function CartSyncStatus({ className = "" }: { className?: string }) {
       : syncState === "syncing"
         ? "Salvando seu carrinho…"
         : syncState === "pending"
-          ? "Carrinho salvo neste aparelho; sincroniza com sua conta assim que a conexão voltar. Pode continuar depois."
+          ? "Aguardando conexão — carrinho salvo neste aparelho; sincroniza com sua conta assim que a conexão voltar."
           : "Carrinho salvo neste aparelho — pode continuar depois.";
   return (
     <p
@@ -260,10 +260,120 @@ export function CartNotices({ hideUnavailable = false }: { hideUnavailable?: boo
       )}
       {syncState === "pending" && (
         <p className="cart-notice flex items-center gap-1.5 text-muted-foreground">
-          <CloudOff className="size-4 shrink-0" aria-hidden /> Sem conexão com sua conta agora. Seu
-          carrinho está salvo neste aparelho e será sincronizado assim que possível.
+          <CloudOff className="size-4 shrink-0" aria-hidden /> Aguardando conexão. Seu carrinho está
+          salvo neste aparelho e será sincronizado assim que possível.
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * Itens do carrinho ainda não confirmados pelo catálogo (hidratação por ID
+ * em andamento ou falha transitória): visíveis como aguardando, fora do
+ * subtotal, nunca apagados por falta de resposta.
+ */
+export function PendingCartItems() {
+  const { pendingItems, remove } = useCart();
+  if (!pendingItems.length) return null;
+  return (
+    <div className="cart-notice" role="group" aria-label="Itens aguardando confirmação">
+      <p className="flex items-center gap-1.5 font-semibold">
+        <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden /> Aguardando confirmação
+      </p>
+      <ul className="mt-2 space-y-2 text-sm">
+        {pendingItems.map((line) => (
+          <li
+            key={`${line.id}-${line.variantId ?? ""}-${line.saleMode ?? "unit"}`}
+            className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/60 p-2"
+          >
+            <span className="min-w-0">
+              <span className="block font-medium text-foreground">
+                Produto aguardando confirmação
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                {line.qty} no carrinho — mantido aqui, ainda fora do total
+                {line.seenPrice != null ? ` · último preço visto ${formatBRL(line.seenPrice)}` : ""}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => remove(line.id, line.variantId, line.saleMode)}
+              className="flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-semibold text-primary hover:underline"
+              aria-label="Remover item aguardando confirmação do carrinho"
+            >
+              <Trash2 className="size-3.5" aria-hidden /> Remover
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** "Salvos para depois": fora do carrinho/subtotal, com volta em um toque. */
+export function SavedForLaterList() {
+  const { savedForLater, moveSavedToCart, removeSavedForLater } = useCart();
+  if (!savedForLater.length) return null;
+  return (
+    <section
+      aria-label="Salvos para depois"
+      className="rounded-xl border border-border bg-card p-4"
+    >
+      <h2 className="text-sm font-bold text-foreground">
+        Salvos para depois ({savedForLater.length})
+      </h2>
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        Não entram no total nem no pedido até voltarem para o carrinho.
+      </p>
+      <ul className="mt-3 space-y-2">
+        {savedForLater.map(({ line, item, pending, unavailable }) => (
+          <li
+            key={`${line.id}-${line.variantId ?? ""}-${line.saleMode ?? "unit"}`}
+            className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 p-2 text-sm"
+          >
+            {item && (
+              <span className="size-10 shrink-0 overflow-hidden rounded-md" aria-hidden>
+                <ProductImage product={item.product} compact />
+              </span>
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium text-foreground">
+                {item
+                  ? `${item.product.name}${item.variant ? ` · ${item.variant.name}` : ""}`
+                  : pending
+                    ? "Produto aguardando confirmação"
+                    : "Produto que saiu do catálogo"}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {pending
+                  ? "Aguardando conexão para confirmar preço e estoque"
+                  : unavailable
+                    ? "Esgotado no momento"
+                    : item
+                      ? `${line.qty} × ${formatBRL(item.unitPrice)}`
+                      : ""}
+              </span>
+            </span>
+            <button
+              type="button"
+              disabled={pending || !item}
+              onClick={() => moveSavedToCart(line.id, line.variantId, line.saleMode)}
+              className="min-h-11 rounded-lg border border-primary px-3 py-1.5 text-xs font-semibold text-primary hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Mover para o carrinho
+            </button>
+            <button
+              type="button"
+              onClick={() => removeSavedForLater(line.id, line.variantId, line.saleMode)}
+              className="flex min-h-11 items-center gap-1 px-1 text-xs font-semibold text-muted-foreground hover:text-primary"
+              aria-label={`Remover ${item?.product.name ?? "item salvo"} dos salvos para depois`}
+            >
+              <Trash2 className="size-3.5" aria-hidden /> Remover
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

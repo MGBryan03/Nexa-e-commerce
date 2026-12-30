@@ -6,6 +6,8 @@ import { Check, ChevronDown, Minus, Plus } from "lucide-react";
 import { complementIds, getComplements } from "@/data/complements";
 import { Complements } from "./Complements";
 import { ProductImage } from "./ProductImage";
+import { ProductQuickView, stockLabel } from "./ProductQuickView";
+import { validOldPrice } from "@/lib/home-sections";
 import { RecurrenceButton } from "./RecurrenceDialog";
 import { dietFilters, formatBRL, isAvailable, type Product } from "@/data/products";
 import { useCart } from "@/lib/cart";
@@ -41,6 +43,7 @@ export function ProductCard({ product }: { product: Product }) {
   const variantLines = items.filter((i) => i.product.id === product.id && i.variantId);
   const subcategory = getSubcategory(product);
   const [showMore, setShowMore] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
   const [added, setAdded] = useState(0);
   useEffect(() => {
     if (!added) return;
@@ -50,14 +53,35 @@ export function ProductCard({ product }: { product: Product }) {
   const { byId } = useCatalog();
   useEnsureProducts(complementIds(product.id));
   const complements = getComplements(product.id, byId);
-  const available = isAvailable(product);
+  const available =
+    isAvailable(product) &&
+    (!hasVariants || variants.some((v) => v.active !== false && v.stock !== 0));
   const { promotions } = useActivePromotions();
   const promo = promotions.find((x) =>
     promotionAppliesTo(x, { ...product, subcategory: subcategory ?? undefined }),
   );
-  const discount = product.oldPrice
-    ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100)
-    : 0;
+  // Preço "de" só quando é oferta válida na mesma base do preço exibido:
+  // variação mais barata com seu oldPrice; peso não usa oldPrice por unidade.
+  const cheapestVariant = hasVariants
+    ? [...variants].sort((a, b) => (a.price ?? product.price) - (b.price ?? product.price))[0]
+    : undefined;
+  const displayPrice = weightCfg ? weightCfg.pricePerKg : (cheapestVariant?.price ?? product.price);
+  const displayOldPrice = weightCfg
+    ? null
+    : validOldPrice(displayPrice, cheapestVariant?.oldPrice ?? product.oldPrice);
+  const discount =
+    displayOldPrice != null
+      ? Math.round(((displayOldPrice - displayPrice) / displayOldPrice) * 100)
+      : 0;
+  const cardStockLabel = !available
+    ? "Esgotado"
+    : hasVariants
+      ? variants.every((v) => v.stock == null)
+        ? "Estoque a confirmar"
+        : null
+      : stockLabel(product) === "Estoque a confirmar"
+        ? "Estoque a confirmar"
+        : null;
 
   return (
     <article className="group relative flex flex-col rounded-xl border border-border bg-card p-3 transition-shadow hover:shadow-[var(--shadow-card)]">
@@ -106,6 +130,13 @@ export function ProductCard({ product }: { product: Product }) {
             .join(" · ")}
         </p>
       )}
+      {cardStockLabel && (
+        <p
+          className={`mt-1 text-xs font-medium ${cardStockLabel === "Esgotado" ? "text-destructive" : "text-muted-foreground"}`}
+        >
+          {cardStockLabel}
+        </p>
+      )}
       {dietFilters.some((f) => product[f.key] === true) && (
         <div className="mt-1.5 flex flex-wrap gap-1">
           {dietFilters
@@ -121,10 +152,8 @@ export function ProductCard({ product }: { product: Product }) {
         </div>
       )}
       <div className="mt-auto pt-3">
-        {product.oldPrice && (
-          <p className="text-xs text-muted-foreground line-through">
-            {formatBRL(product.oldPrice)}
-          </p>
+        {displayOldPrice != null && (
+          <p className="text-xs text-muted-foreground line-through">{formatBRL(displayOldPrice)}</p>
         )}
         {weightCfg ? (
           <>
@@ -142,11 +171,7 @@ export function ProductCard({ product }: { product: Product }) {
             {hasVariants && (
               <span className="mr-1 text-xs font-normal text-muted-foreground">a partir de</span>
             )}
-            {formatBRL(
-              hasVariants
-                ? Math.min(...variants.map((v) => v.price ?? product.price))
-                : product.price,
-            )}
+            {formatBRL(displayPrice)}
             <span className="ml-1 text-xs font-normal text-muted-foreground">/{product.unit}</span>
           </p>
         )}
@@ -157,46 +182,48 @@ export function ProductCard({ product }: { product: Product }) {
             fechamento
           </p>
         )}
-        {available && hasVariants && product.slug ? (
-          <Link
-            to="/produto/$slug"
-            params={{ slug: product.slug }}
-            className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-dark"
+        {hasVariants || weightCfg ? (
+          <button
+            type="button"
+            disabled={!available}
+            onClick={() => setQuickOpen(true)}
+            aria-haspopup="dialog"
+            aria-label={
+              available
+                ? `${hasVariants ? "Escolher opção" : "Escolher peso"} de ${product.name}`
+                : `${product.name} esgotado`
+            }
+            className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-dark disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
           >
-            Escolher opção
-            {variantLines.length > 0 && (
+            {available ? (hasVariants ? "Escolher opção" : "Escolher peso") : "Esgotado"}
+            {available && variantLines.length > 0 && (
               <span className="text-xs font-normal opacity-90">
                 ({variantLines.reduce((sum, i) => sum + i.qty, 0)} no carrinho)
               </span>
             )}
-          </Link>
+            {available && weightCfg && inCart > 0 && (
+              <span className="text-xs font-normal opacity-90">
+                (≈{formatGrams(estimatedGrams(inCart, weightCfg))} no carrinho)
+              </span>
+            )}
+          </button>
         ) : available && inCart > 0 ? (
           <div className="mt-2 grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] items-center rounded-lg border border-primary">
             <button
               type="button"
               onClick={() => setQty(product.id, inCart - 1, undefined, saleMode)}
-              aria-label={
-                weightCfg
-                  ? `Diminuir ${formatGrams(weightCfg.stepGrams)} de ${product.name}`
-                  : `Diminuir ${product.name}`
-              }
+              aria-label={`Diminuir ${product.name}`}
               className="flex size-11 items-center justify-center rounded-l-lg text-primary hover:bg-accent"
             >
               <Minus className="size-4" />
             </button>
             <span className="text-center text-sm font-bold text-foreground" aria-live="polite">
-              {weightCfg
-                ? `≈${formatGrams(estimatedGrams(inCart, weightCfg))} no carrinho`
-                : `${inCart} no carrinho`}
+              {`${inCart} no carrinho`}
             </span>
             <button
               type="button"
               onClick={() => add(product, { saleMode })}
-              aria-label={
-                weightCfg
-                  ? `Adicionar ${formatGrams(weightCfg.stepGrams)} de ${product.name}`
-                  : `Aumentar ${product.name}`
-              }
+              aria-label={`Aumentar ${product.name}`}
               className="flex size-11 items-center justify-center rounded-r-lg text-primary hover:bg-accent"
             >
               <Plus className="size-4" />
@@ -211,11 +238,7 @@ export function ProductCard({ product }: { product: Product }) {
             }}
             disabled={!available}
             aria-label={
-              available
-                ? weightCfg
-                  ? `Adicionar ${formatGrams(weightCfg.minGrams)} de ${product.name} ao carrinho`
-                  : `Adicionar ${product.name} ao carrinho`
-                : `${product.name} esgotado`
+              available ? `Adicionar ${product.name} ao carrinho` : `${product.name} esgotado`
             }
             className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary-dark active:scale-95 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:active:scale-100"
           >
@@ -226,8 +249,7 @@ export function ProductCard({ product }: { product: Product }) {
                 </span>
               ) : (
                 <>
-                  <Plus className="size-4" />{" "}
-                  {weightCfg ? `Adicionar ${formatGrams(weightCfg.minGrams)}` : "Adicionar"}
+                  <Plus className="size-4" /> Adicionar
                 </>
               )
             ) : (
@@ -261,6 +283,9 @@ export function ProductCard({ product }: { product: Product }) {
           </>
         )}
       </div>
+      {(hasVariants || weightCfg) && (
+        <ProductQuickView product={product} open={quickOpen} onOpenChange={setQuickOpen} />
+      )}
     </article>
   );
 }

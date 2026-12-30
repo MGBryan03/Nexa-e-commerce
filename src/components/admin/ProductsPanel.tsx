@@ -15,6 +15,11 @@ import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { clampPage, pageOffset, totalPages } from "@/lib/pagination";
+import {
+  QUALITY_ISSUE_LABEL,
+  productQualityQueue,
+  type QualityIssue,
+} from "@/lib/ops-operation-core";
 
 /**
  * Produtos + departamentos/categorias, extraído mecanicamente de
@@ -86,6 +91,7 @@ export function ProductsPanel({
   const [csvOpen, setCsvOpen] = useState(false);
   const [department, setDepartment] = useState("");
   const [status, setStatus] = useState("");
+  const [qualityIssue, setQualityIssue] = useState<QualityIssue | "">("");
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const bulk = useServerFn(bulkProductStatus);
@@ -199,6 +205,25 @@ export function ProductsPanel({
     refresh();
   };
 
+  const quality = productQualityQueue(
+    data.products,
+    data.categories,
+    data.soldQtyAvailable ? (data.soldQty ?? {}) : {},
+  );
+  const qualityVisible = quality.queue
+    .filter((q) => !qualityIssue || q.issues.includes(qualityIssue))
+    .slice(0, 25);
+  const openEdit = (row: (typeof data.products)[number]) =>
+    setEdit({
+      p: {
+        ...row,
+        price: Number(row.price),
+        old_price: row.old_price == null ? null : Number(row.old_price),
+      },
+      isNew: false,
+      variantsText: variantsTextOf(row.id),
+    });
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
@@ -267,6 +292,73 @@ export function ProductsPanel({
           Importar / exportar CSV
         </button>
       </div>
+      <section className={card} aria-label="Fila de qualidade do catálogo">
+        <h2 className="font-semibold">
+          Fila de qualidade ({quality.queue.length} produto(s) ativo(s) com pendência)
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Sem foto, unidade, descrição, preço válido ou classificação — quem mais vendeu primeiro
+          {data.soldQtyAvailable
+            ? " (vendas de pedidos confirmados)."
+            : " (vendas indisponíveis agora; ordem por nº de pendências)."}
+        </p>
+        {quality.emptyCategories.length > 0 && (
+          <p
+            role="alert"
+            className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm"
+          >
+            Categoria(s) sem nenhum produto ativo: {quality.emptyCategories.join(", ")}. Banner ou
+            menu apontando para ela leva o cliente a uma prateleira vazia.
+          </p>
+        )}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={qualityIssue === "" ? btn : btn2}
+            onClick={() => setQualityIssue("")}
+          >
+            Todas ({quality.queue.length})
+          </button>
+          {(Object.keys(QUALITY_ISSUE_LABEL) as QualityIssue[]).map((issue) => (
+            <button
+              key={issue}
+              type="button"
+              className={qualityIssue === issue ? btn : btn2}
+              aria-pressed={qualityIssue === issue}
+              onClick={() => setQualityIssue(qualityIssue === issue ? "" : issue)}
+            >
+              {QUALITY_ISSUE_LABEL[issue]} ({quality.issueCounts[issue]})
+            </button>
+          ))}
+        </div>
+        {qualityVisible.length ? (
+          <ul className="mt-3 divide-y divide-border text-sm">
+            {qualityVisible.map(({ product, issues, soldQty }) => (
+              <li key={product.id} className="flex flex-wrap items-center gap-2 py-2">
+                <span className="min-w-0 flex-1">
+                  <strong>{product.name}</strong>{" "}
+                  <span className="text-muted-foreground">
+                    {soldQty > 0 ? `${soldQty} vendido(s) · ` : ""}
+                    {issues.map((i) => QUALITY_ISSUE_LABEL[i]).join(", ")}
+                  </span>
+                </span>
+                <button type="button" className={btn2} onClick={() => openEdit(product)}>
+                  Corrigir
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 text-sm text-muted-foreground">
+            Nenhum produto ativo com esta pendência. Catálogo completo neste critério.
+          </p>
+        )}
+        {quality.queue.length > qualityVisible.length && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            Mostrando os 25 primeiros da fila; corrija e a fila anda.
+          </p>
+        )}
+      </section>
       {csvOpen && <ProductCSVPanel products={data.products} onSaved={refresh} />}
       {selected.length > 0 && (
         <div className={`${card} space-y-3`}>

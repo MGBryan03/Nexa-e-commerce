@@ -235,6 +235,8 @@ export function PaymentsPanel() {
   });
 
   // Solicitação de reembolso (registra, não executa).
+  const [counted, setCounted] = useState<Record<string, string>>({});
+  const [closingResponsible, setClosingResponsible] = useState("");
   const [refundFor, setRefundFor] = useState<PaymentTransactionRow | null>(null);
   const [refundAmount, setRefundAmount] = useState("");
   const [refundReason, setRefundReason] = useState("customer_request");
@@ -394,6 +396,145 @@ export function PaymentsPanel() {
                 Resumo truncado em 10.000 transações: refine o período para números exatos.
               </p>
             )}
+          </>
+        )}
+      </section>
+
+      <section className={card} aria-label="Fechamento presencial por método">
+        <h3 className="mb-1 font-semibold">Fechamento presencial por método</h3>
+        <p className="mb-3 text-sm text-muted-foreground">
+          Esperado = confirmado como pago no período menos o já devolvido, por método. Informe o
+          contado na gaveta/maquininha para ver a divergência. Esta conferência não grava nada —
+          copie o fechamento para onde a loja registra; quem confirmou cada recebimento fica na
+          auditoria abaixo.
+        </p>
+        {!summary ? (
+          <p className="text-sm text-muted-foreground">
+            Sem resumo do servidor, não há fechamento para conferir.
+          </p>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted text-left">
+                  <tr>
+                    <th scope="col" className={th}>
+                      Método
+                    </th>
+                    <th scope="col" className={th}>
+                      Esperado
+                    </th>
+                    <th scope="col" className={th}>
+                      Detalhe
+                    </th>
+                    <th scope="col" className={th}>
+                      Contado (R$)
+                    </th>
+                    <th scope="col" className={th}>
+                      Divergência
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summary.presencial_closing.map((c) => {
+                    const countedCents = counted[c.method]?.trim()
+                      ? Math.round(
+                          Number(counted[c.method]!.replace(/\./g, "").replace(",", ".")) * 100,
+                        )
+                      : null;
+                    const divergence =
+                      countedCents != null && Number.isFinite(countedCents)
+                        ? countedCents - c.expectedCents
+                        : null;
+                    return (
+                      <tr key={c.method} className="border-t border-border">
+                        <td className={td}>{METHOD_LABEL[c.method] ?? c.method}</td>
+                        <td className={`${td} font-semibold`}>{brl(c.expectedCents)}</td>
+                        <td className={td}>
+                          {c.paidCount} pago(s) · bruto {brl(c.grossCents)}
+                          {c.refundedCents > 0 ? ` · devolvido ${brl(c.refundedCents)}` : ""}
+                          {c.changeGivenCents > 0
+                            ? ` · troco entregue ${brl(c.changeGivenCents)}`
+                            : ""}
+                          {c.pendingCount > 0
+                            ? ` · ${c.pendingCount} pendente(s) ${brl(c.pendingCents)} fora do esperado`
+                            : ""}
+                        </td>
+                        <td className={td}>
+                          <input
+                            className={`${input} w-32`}
+                            inputMode="decimal"
+                            placeholder="0,00"
+                            value={counted[c.method] ?? ""}
+                            onChange={(e) =>
+                              setCounted((cur) => ({ ...cur, [c.method]: e.target.value }))
+                            }
+                            aria-label={`Valor contado em ${METHOD_LABEL[c.method] ?? c.method}`}
+                          />
+                        </td>
+                        <td className={td}>
+                          {divergence == null ? (
+                            <span className="text-muted-foreground">informe a contagem</span>
+                          ) : divergence === 0 ? (
+                            <span className="font-semibold text-emerald-600">bateu</span>
+                          ) : (
+                            <span className="font-semibold text-destructive">
+                              {divergence > 0 ? "sobrou " : "faltou "}
+                              {brl(Math.abs(divergence))}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-3 flex flex-wrap items-end gap-2">
+              <label className="text-xs font-medium">
+                Responsável pela contagem
+                <input
+                  className={`${input} mt-1 w-56`}
+                  value={closingResponsible}
+                  onChange={(e) => setClosingResponsible(e.target.value)}
+                  placeholder="Nome de quem contou"
+                />
+              </label>
+              <button
+                type="button"
+                className={btn2}
+                onClick={() => {
+                  const lines = summary.presencial_closing.map((c) => {
+                    const countedCents = counted[c.method]?.trim()
+                      ? Math.round(
+                          Number(counted[c.method]!.replace(/\./g, "").replace(",", ".")) * 100,
+                        )
+                      : null;
+                    const divergence =
+                      countedCents != null && Number.isFinite(countedCents)
+                        ? countedCents - c.expectedCents
+                        : null;
+                    return `${METHOD_LABEL[c.method] ?? c.method}: esperado ${brl(c.expectedCents)}, contado ${countedCents == null ? "não informado" : brl(countedCents)}, divergência ${divergence == null ? "—" : brl(divergence)}${c.changeGivenCents > 0 ? `, troco entregue ${brl(c.changeGivenCents)}` : ""}`;
+                  });
+                  const text =
+                    `Fechamento presencial ${from || "início"} a ${to || "hoje"} — responsável: ${closingResponsible.trim() || "não informado"}\n` +
+                    lines.join("\n");
+                  void navigator.clipboard
+                    .writeText(text)
+                    .then(() => setNotice({ kind: "ok", text: "Fechamento copiado." }))
+                    .catch(() =>
+                      setNotice({ kind: "err", text: "Não foi possível copiar o fechamento." }),
+                    );
+                }}
+              >
+                Copiar fechamento
+              </button>
+              {transactionsQuery.data?.summary_truncated && (
+                <span className="text-xs text-destructive">
+                  Resumo truncado: refine o período antes de fechar.
+                </span>
+              )}
+            </div>
           </>
         )}
       </section>

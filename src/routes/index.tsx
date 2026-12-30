@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { STORE_NAME } from "@/config/store";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { createFileRoute } from "@tanstack/react-router";
 import { Clock, ShieldCheck, Truck, Wallet } from "lucide-react";
@@ -21,8 +21,9 @@ import { addSearchHistory } from "@/lib/search-history";
 import { recordSearchTerm } from "@/lib/search.functions";
 import hero from "@/assets/hero-mercado.jpg";
 import { routeError } from "@/components/RouteError";
-import { SectionBoundary } from "@/components/SectionBoundary";
 import { seoHead } from "@/lib/seo";
+import { buildHomeSections } from "@/lib/home-sections";
+import type { Product } from "@/data/products";
 
 export const Route = createFileRoute("/")({
   // Busca/filtros vivem na URL (compartilhável, voltar/avançar funciona).
@@ -51,7 +52,7 @@ const hasUrlFilters = (f: CatalogFilters) =>
   hasActiveFilters(f) || Object.keys(filtersToSearch(f)).length > 0;
 
 function Index() {
-  const { products, categories, categoryCounts, ready } = useCatalog();
+  const { highlights, categories, categoryCounts, ready } = useCatalog();
   const urlSearch = Route.useSearch();
   const navigate = Route.useNavigate();
   const recordTerm = useServerFn(recordSearchTerm);
@@ -63,10 +64,11 @@ function Index() {
   const lastRecordedRef = useRef<{ term: string; at: number } | null>(null);
   const query = filters.q;
   const diets = filters.diets;
-  const setQuery = (q: string) => setFilters((f) => ({ ...f, q }));
+  const setQuery = (q: string) => setFilters((f) => ({ ...f, q, page: 1 }));
   const toggle = (k: DietKey) =>
     setFilters((f) => ({
       ...f,
+      page: 1,
       diets: f.diets.includes(k) ? f.diets.filter((d) => d !== k) : [...f.diets, k],
     }));
 
@@ -98,7 +100,7 @@ function Index() {
   // Submissão real da busca (Enter/termo): registra uma vez, sem duplicar por tecla.
   const submitSearch = (raw: string) => {
     const term = raw.trim();
-    setFilters((f) => ({ ...f, q: term }));
+    setFilters((f) => ({ ...f, q: term, page: 1 }));
     setBrowse(term.length > 0);
     if (!term) return;
     addSearchHistory(term);
@@ -112,7 +114,13 @@ function Index() {
   };
 
   const showResults = browse || hasActiveFilters(filters);
-  const offers = products.filter((p) => p.oldPrice);
+  // Home curta (Etapa 05): até 3 seções dos destaques da raiz, sem
+  // percorrer categorias e sem repetir SKU entre seções.
+  const sections = buildHomeSections(highlights);
+  const openBrowse = () => {
+    setFilters((f) => ({ ...f, page: 1 }));
+    setBrowse(true);
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -142,14 +150,14 @@ function Index() {
           })}
           {diets.length > 0 && (
             <button
-              onClick={() => setFilters((f) => ({ ...f, diets: [] }))}
+              onClick={() => setFilters((f) => ({ ...f, diets: [], page: 1 }))}
               className="shrink-0 px-2 text-xs font-semibold text-primary underline"
             >
               Limpar filtros
             </button>
           )}
           <button
-            onClick={() => setBrowse(true)}
+            onClick={openBrowse}
             className="ml-auto shrink-0 rounded-full border border-primary px-3 py-1.5 text-xs font-semibold text-primary hover:bg-accent"
           >
             Ver todos os produtos e filtros
@@ -163,7 +171,7 @@ function Index() {
             filters={filters}
             onChange={setFilters}
             onExit={() => {
-              setFilters(EMPTY_FILTERS);
+              setFilters((f) => ({ ...EMPTY_FILTERS, pageSize: f.pageSize }));
               setBrowse(false);
             }}
           />
@@ -190,12 +198,21 @@ function Index() {
                     Monte seu pedido pelo site e confira, no fechamento, as opções de entrega ou
                     retirada, prazos e formas de pagamento disponíveis.
                   </p>
-                  <a
-                    href="#ofertas"
-                    className="mt-6 inline-flex rounded-lg bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-dark"
-                  >
-                    Ver ofertas do dia
-                  </a>
+                  {sections.offers.length > 0 ? (
+                    <a
+                      href="#ofertas"
+                      className="mt-6 inline-flex rounded-lg bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-dark"
+                    >
+                      Ver ofertas do dia
+                    </a>
+                  ) : (
+                    <a
+                      href="#departamentos"
+                      className="mt-6 inline-flex rounded-lg bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-dark"
+                    >
+                      Ver departamentos
+                    </a>
+                  )}
                 </div>
               </div>
             </section>
@@ -235,28 +252,39 @@ function Index() {
               </div>
             </section>
 
-            <section id="departamentos" className="mx-auto max-w-7xl scroll-mt-40 px-4 py-10">
-              <h2 className="text-xl font-bold text-foreground">Departamentos</h2>
+            <section id="departamentos" className="mx-auto max-w-7xl scroll-mt-40 px-4 py-8">
+              <div className="flex items-end justify-between gap-2">
+                <h2 className="text-xl font-bold text-foreground">Departamentos</h2>
+                <button
+                  type="button"
+                  onClick={openBrowse}
+                  className="text-sm font-semibold text-primary hover:underline"
+                >
+                  Ver todos os produtos
+                </button>
+              </div>
               {!ready ? (
                 <div className="mt-5">
                   <CategorySkeleton />
                 </div>
               ) : (
-                <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-10">
+                // Atalhos compactos em rolagem horizontal: 40 departamentos
+                // não viram 40 blocos empurrando os produtos para baixo.
+                <div className="mt-4 flex gap-2 overflow-x-auto pb-2">
                   {categories.map((c) => (
                     <Link
                       key={c.slug}
                       to="/categoria/$slug"
                       params={{ slug: c.slug }}
-                      className="flex min-h-11 flex-col items-center gap-2 rounded-xl border border-border bg-card p-4 text-center transition-colors hover:border-primary hover:bg-accent"
+                      className="flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-4 py-2 transition-colors hover:border-primary hover:bg-accent"
                     >
-                      <span className="text-3xl" aria-hidden>
-                        {c.emoji}
+                      <span aria-hidden>{c.emoji}</span>
+                      <span className="whitespace-nowrap text-sm font-medium text-foreground">
+                        {c.name}
                       </span>
-                      <span className="text-xs font-medium text-foreground">{c.name}</span>
                       {categoryCounts?.[c.slug] != null && (
                         <span className="text-[11px] text-muted-foreground">
-                          {categoryCounts[c.slug]} itens
+                          {categoryCounts[c.slug]}
                         </span>
                       )}
                     </Link>
@@ -299,46 +327,63 @@ function Index() {
               </Link>
             </section>
 
-            <section id="ofertas" className="scroll-mt-40 bg-accent/60 py-10">
-              <div className="mx-auto max-w-7xl px-4">
-                <div className="flex items-end justify-between gap-2">
-                  <h2 className="text-xl font-bold text-primary">Ofertas do dia</h2>
-                  <Link
-                    to="/ofertas"
-                    className="text-sm font-semibold text-primary hover:underline"
-                  >
-                    Ver todas as ofertas
-                  </Link>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  Preços especiais da loja {STORE_NAME}
-                </p>
-                {!ready ? (
-                  <div className="mt-5">
-                    <ProductGridSkeleton />
-                  </div>
-                ) : (
-                  <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-                    {[...offers]
-                      .sort((a, b) => b.oldPrice! - b.price - (a.oldPrice! - a.price))
-                      .slice(0, 10)
-                      .map((p) => (
-                        <ProductCard key={p.id} product={p} />
-                      ))}
-                  </div>
+            {!ready ? (
+              <section aria-label="Carregando produtos" className="mx-auto max-w-7xl px-4 py-8">
+                <ProductGridSkeleton />
+              </section>
+            ) : (
+              <>
+                {sections.offers.length > 0 && (
+                  <HomeProductSection
+                    id="ofertas"
+                    title="Ofertas do dia"
+                    subtitle={`Preços especiais da loja ${STORE_NAME}`}
+                    products={sections.offers}
+                    accent
+                    action={
+                      <Link
+                        to="/ofertas"
+                        className="text-sm font-semibold text-primary hover:underline"
+                      >
+                        Ver todas as ofertas
+                      </Link>
+                    }
+                  />
                 )}
-              </div>
-            </section>
-
-            {categories.map((c) => (
-              <SectionBoundary
-                key={c.slug}
-                area={`catalogo_${c.slug}`}
-                label={`os produtos de ${c.name}`}
-              >
-                <CategorySection slug={c.slug} name={c.name} emoji={c.emoji} />
-              </SectionBoundary>
-            ))}
+                {sections.highlights.length > 0 && (
+                  <HomeProductSection
+                    id="destaques"
+                    title="Destaques"
+                    products={sections.highlights}
+                    action={
+                      <button
+                        type="button"
+                        onClick={openBrowse}
+                        className="text-sm font-semibold text-primary hover:underline"
+                      >
+                        Ver todos
+                      </button>
+                    }
+                  />
+                )}
+                {sections.news.length > 0 && (
+                  <HomeProductSection
+                    id="novidades"
+                    title="Novidades"
+                    products={sections.news}
+                    action={
+                      <button
+                        type="button"
+                        onClick={openBrowse}
+                        className="text-sm font-semibold text-primary hover:underline"
+                      >
+                        Ver todas
+                      </button>
+                    }
+                  />
+                )}
+              </>
+            )}
           </>
         )}
       </main>
@@ -348,35 +393,42 @@ function Index() {
   );
 }
 
-function CategorySection({ slug, name, emoji }: { slug: string; name: string; emoji: string }) {
-  const { highlights, categoryCounts } = useCatalog();
-  const list = highlights.filter((p) => p.category === slug);
-  const total = categoryCounts?.[slug];
-  if (list.length === 0) return null;
+/**
+ * Seção de produtos da home: até 8 cartões, 4 visíveis no celular e 8 no
+ * desktop (o excedente é escondido via CSS, sem montar seção por categoria).
+ */
+function HomeProductSection({
+  id,
+  title,
+  subtitle,
+  products,
+  action,
+  accent = false,
+}: {
+  id: string;
+  title: string;
+  subtitle?: string;
+  products: Product[];
+  action: ReactNode;
+  accent?: boolean;
+}) {
   return (
-    <section id={slug} className="mx-auto max-w-7xl scroll-mt-40 px-4 py-8">
-      <div className="flex items-end justify-between gap-2">
-        <h2 className="text-xl font-bold text-foreground">
-          <span className="mr-2" aria-hidden>
-            {emoji}
-          </span>
-          {name}
-          {total != null && (
-            <span className="ml-2 text-sm font-normal text-muted-foreground">({total})</span>
-          )}
-        </h2>
-        <Link
-          to="/categoria/$slug"
-          params={{ slug }}
-          className="text-sm font-semibold text-primary hover:underline"
-        >
-          Ver todos{total != null ? ` (${total})` : ""}
-        </Link>
-      </div>
-      <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        {list.slice(0, 10).map((p) => (
-          <ProductCard key={p.id} product={p} />
-        ))}
+    <section id={id} className={`scroll-mt-40 py-8 ${accent ? "bg-accent/60" : ""}`}>
+      <div className="mx-auto max-w-7xl px-4">
+        <div className="flex items-end justify-between gap-2">
+          <h2 className={`text-xl font-bold ${accent ? "text-primary" : "text-foreground"}`}>
+            {title}
+          </h2>
+          {action}
+        </div>
+        {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
+        <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
+          {products.slice(0, 8).map((p, i) => (
+            <div key={p.id} className={i >= 4 ? "hidden lg:block" : undefined}>
+              <ProductCard product={p} />
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   );

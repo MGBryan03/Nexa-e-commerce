@@ -18,14 +18,30 @@ import { useDeliveryConfig } from "@/lib/catalog";
 import { ProductImage } from "./ProductImage";
 import { FreeShippingBar } from "./FreeShippingBar";
 import { Complements } from "./Complements";
-import { CartNotices, CartSyncStatus, useRemoveWithUndo } from "./CartNotices";
+import {
+  CartNotices,
+  CartSyncStatus,
+  PendingCartItems,
+  SavedForLaterList,
+  useRemoveWithUndo,
+} from "./CartNotices";
 import { ShoppingBasket } from "lucide-react";
 import { cartLineKey } from "@/lib/cart-core";
 import { formatGrams, getWeightConfig } from "@/lib/product-sale";
 import { CouponField, PromotionConditions, legacySavings, useCouponEstimate } from "./promo-ui";
 
 export function CartDrawer() {
-  const { items, setQty, subtotal, count, drawerOpen, setDrawerOpen } = useCart();
+  const {
+    items,
+    pendingItems,
+    savedForLater,
+    saveForLater,
+    setQty,
+    subtotal,
+    count,
+    drawerOpen,
+    setDrawerOpen,
+  } = useCart();
   const removeWithUndo = useRemoveWithUndo();
   const coupon = useCouponEstimate();
   const estimatedDiscount = (coupon.discountCents + coupon.shippingDiscountCents) / 100;
@@ -52,7 +68,7 @@ export function CartDrawer() {
           </SheetDescription>
         </SheetHeader>
 
-        {items.length === 0 ? (
+        {items.length === 0 && pendingItems.length === 0 && savedForLater.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
             <div className="w-full text-left">
               <CartNotices />
@@ -76,6 +92,8 @@ export function CartDrawer() {
             <div className="flex-1 space-y-4 overflow-y-auto p-4">
               <FreeShippingBar subtotal={subtotal} />
               <CartNotices />
+              <PendingCartItems />
+              <SavedForLaterList />
               <PromotionConditions />
               <ul className="space-y-2">
                 {items.map((item) => {
@@ -140,13 +158,23 @@ export function CartDrawer() {
                           </button>
                         </div>
                       </div>
-                      <button
-                        onClick={() => removeWithUndo(item)}
-                        className="grid size-11 shrink-0 place-items-center text-muted-foreground hover:text-primary"
-                        aria-label={`Remover ${product.name}${variant ? ` (${variant.name})` : ""}`}
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
+                      <span className="flex shrink-0 flex-col items-end">
+                        <button
+                          onClick={() => removeWithUndo(item)}
+                          className="grid size-11 place-items-center text-muted-foreground hover:text-primary"
+                          aria-label={`Remover ${product.name}${variant ? ` (${variant.name})` : ""}`}
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => saveForLater(product.id, variantId, saleMode)}
+                          className="min-h-11 px-1 text-[11px] font-semibold text-primary hover:underline"
+                          aria-label={`Salvar ${product.name} para depois`}
+                        >
+                          Salvar para depois
+                        </button>
+                      </span>
                     </li>
                   );
                 })}

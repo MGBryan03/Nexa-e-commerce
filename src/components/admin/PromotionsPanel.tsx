@@ -18,6 +18,7 @@ import {
   type Promotion,
   type Rec,
 } from "@/components/promo-ui";
+import { bannerWarnings, type BannerLike } from "@/lib/ops-operation-core";
 
 /**
  * Painel de Promoções (Fase 22) — aba "Promoções" do /admin.
@@ -374,6 +375,39 @@ export function PromotionsPanel() {
           (p) => !productSearch || p.name.toLowerCase().includes(productSearch.toLowerCase()),
         );
   const [preview, setPreview] = useState<string | null>(null);
+  const [simProductId, setSimProductId] = useState("");
+  const [simSearch, setSimSearch] = useState("");
+  const [simQty, setSimQty] = useState("1");
+  const [simCoupon, setSimCoupon] = useState("");
+  const [simCep, setSimCep] = useState("");
+  const [simResult, setSimResult] = useState<string | null>(null);
+  const [simBusy, setSimBusy] = useState(false);
+  const simSearched = useProductSearch(simSearch, 20);
+  const bannersQuery = useQuery({
+    queryKey: ["admin", "promotion-banners"],
+    queryFn: async (): Promise<BannerLike[]> => {
+      const fns = await loadPromoFns();
+      const rows: BannerLike[] = [];
+      for (const name of ["listPromotionBanners", "listPromotionShowcases"]) {
+        if (!fns[name]) continue;
+        const raw = rec(await fns[name]({ data: {} }));
+        for (const item of pickList(raw, ["items", "banners", "showcases", "data"])) {
+          const r = rec(item);
+          rows.push({
+            id: str(r["id"]),
+            title: str(r["title"]) ?? str(r["campaign"]),
+            campaign: str(r["campaign"]),
+            promotion_id: str(r["promotion_id"]),
+            active: r["active"] !== false,
+            starts_at: str(r["starts_at"]),
+            ends_at: str(r["ends_at"]),
+          });
+        }
+      }
+      return rows;
+    },
+    retry: false,
+  });
   const [perfFor, setPerfFor] = useState<string | null>(null);
 
   const list = useQuery({
@@ -561,6 +595,65 @@ export function PromotionsPanel() {
     }
   }
 
+  /**
+   * Etapa 16 — simulador com o MESMO cálculo da revisão do checkout:
+   * estimatePromotions/validateCoupon no servidor (preço do banco,
+   * promoções ativas salvas + cupom + frete pelo CEP). Rascunho ainda
+   * não salvo não entra — a prévia do formulário abaixo cobre isso.
+   */
+  async function runSimulator() {
+    const product =
+      products.find((p) => p.id === simProductId) ?? simSearched[0] ?? selectedProducts[0];
+    if (!product) {
+      setSimResult("Escolha um produto real do catálogo para simular.");
+      return;
+    }
+    setSimBusy(true);
+    try {
+      const fns = await loadPromoFns();
+      const fn = fns["estimatePromotions"] ?? fns["validateCoupon"];
+      if (!fn) throw new Error("Estimativa de promoções indisponível no servidor.");
+      const qty = Math.max(1, Math.floor(parseNum(simQty) ?? 1));
+      const raw = rec(
+        await fn({
+          data: {
+            ...(simCoupon.trim() ? { couponCode: simCoupon.trim().toUpperCase() } : {}),
+            items: [{ productId: product.id, quantity: qty }],
+            ...(simCep.replace(/\D/g, "").length === 8 ? { cep: simCep } : {}),
+          },
+        }),
+      );
+      if (raw["ok"] === false) {
+        setSimResult(
+          `Servidor recusou: ${str(raw["message"]) ?? str(raw["error"]) ?? "cupom não aplicável a este carrinho."}`,
+        );
+        return;
+      }
+      const applied = pickList(raw["applied"], ["applied", "items"])
+        .map((a) => {
+          const r = rec(a);
+          const cents = num(r["discountCents"]) ?? num(r["discount_cents"]) ?? 0;
+          return `${str(r["name"]) ?? "Promoção"} −${formatBRL(cents / 100)}`;
+        })
+        .join(" · ");
+      const fee = num(raw["deliveryFeeCents"]) ?? num(raw["delivery_fee_cents"]);
+      setSimResult(
+        `${product.name} × ${qty}: subtotal ${formatBRL((num(raw["subtotalCents"]) ?? 0) / 100)}` +
+          ` · desconto mercadoria −${formatBRL((num(raw["merchandiseDiscountCents"]) ?? num(raw["discountCents"]) ?? 0) / 100)}` +
+          (fee != null
+            ? ` · frete ${formatBRL(fee / 100)} −${formatBRL((num(raw["shippingDiscountCents"]) ?? 0) / 100)} de entrega grátis`
+            : " · sem CEP, frete não cotado") +
+          ` · total ${formatBRL((num(raw["totalCents"]) ?? 0) / 100)}` +
+          (applied ? ` · aplicadas: ${applied}` : " · nenhuma promoção aplicada") +
+          ". Mesmo cálculo da revisão; o fechamento reconfirma.",
+      );
+    } catch (e) {
+      setSimResult(`Não foi possível simular: ${errText(e)}`);
+    } finally {
+      setSimBusy(false);
+    }
+  }
+
   const promotions = (list.data ?? []).filter(
     (p) =>
       (filter === "all" || p.status === filter) &&
@@ -632,6 +725,99 @@ export function PromotionsPanel() {
           </button>
         </div>
       )}
+
+      {(() => {
+        const warnings = bannerWarnings(bannersQuery.data ?? [], list.data ?? [], new Date());
+        return warnings.length ? (
+          <div
+            role="alert"
+            className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+          >
+            <strong>Banner/vitrine para revisar:</strong>
+            <ul className="mt-1 list-disc pl-5">
+              {warnings.map((w, i) => (
+                <li key={i}>{w.message} Desative o banner ou reative a oferta.</li>
+              ))}
+            </ul>
+          </div>
+        ) : null;
+      })()}
+
+      <section className={card} aria-label="Simulador de promoção, cupom e frete">
+        <h3 className="font-semibold">Simulador (mesmo cálculo da revisão do checkout)</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Produto real, promoções já salvas/ativas, cupom e frete pelo CEP — calculado no servidor
+          como na revisão. Rascunho não salvo fica na prévia do formulário abaixo.
+        </p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <label className="text-xs font-medium">
+            Buscar produto
+            <input
+              className={`${input} mt-1`}
+              value={simSearch}
+              onChange={(e) => setSimSearch(e.target.value)}
+              placeholder="Nome do produto"
+            />
+          </label>
+          <label className="text-xs font-medium">
+            Produto
+            <select
+              className={`${input} mt-1`}
+              value={simProductId}
+              onChange={(e) => setSimProductId(e.target.value)}
+              aria-label="Produto da simulação"
+            >
+              <option value="">Primeiro da busca/seleção</option>
+              {(simSearch.trim().length >= 2 ? simSearched : products.slice(0, 50)).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} — {formatBRL(p.price)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-medium">
+            Quantidade
+            <input
+              className={`${input} mt-1`}
+              inputMode="numeric"
+              value={simQty}
+              onChange={(e) => setSimQty(e.target.value)}
+            />
+          </label>
+          <label className="text-xs font-medium">
+            Cupom (opcional)
+            <input
+              className={`${input} mt-1`}
+              value={simCoupon}
+              onChange={(e) => setSimCoupon(e.target.value)}
+              placeholder="Ex.: BEMVINDO10"
+            />
+          </label>
+          <label className="text-xs font-medium">
+            CEP p/ frete (opcional)
+            <input
+              className={`${input} mt-1`}
+              inputMode="numeric"
+              value={simCep}
+              onChange={(e) => setSimCep(e.target.value)}
+              placeholder="00000-000"
+            />
+          </label>
+        </div>
+        <button
+          type="button"
+          className={`${btn} mt-3`}
+          disabled={simBusy}
+          onClick={() => void runSimulator()}
+        >
+          {simBusy ? "Simulando no servidor…" : "Simular promo/cupom/frete"}
+        </button>
+        {simResult && (
+          <p role="status" className="mt-2 text-sm">
+            {simResult}
+          </p>
+        )}
+      </section>
 
       {list.isSuccess && (
         <section className={card} aria-label="Promoções cadastradas">

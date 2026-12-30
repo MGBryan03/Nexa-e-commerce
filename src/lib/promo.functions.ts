@@ -10,6 +10,7 @@ import { assertPermission } from "@/lib/rbac-server";
 import type { Permission } from "@/lib/rbac-core";
 import { publicDb } from "@/lib/catalog.functions";
 import { checkCheckoutRateLimit, requestIpMaterial } from "@/lib/checkout.functions";
+import { quoteDeliveryRule } from "@/lib/ops-operation-core";
 import {
   evaluatePromotions,
   promotionGateReason,
@@ -859,18 +860,31 @@ export const validateCoupon = createServerFn({ method: "POST" })
           .eq("active", true)
           .limit(500),
       ]);
-      const zone = (zones ?? [])
-        .filter((z) => cepDigits >= z.cep_start && cepDigits <= z.cep_end)
-        .sort((a, b) => Number(a.fee_override == null) - Number(b.fee_override == null))[0];
-      if (settings && zone) {
-        const freeThresholdCents =
-          settings.free_threshold == null
-            ? null
-            : Math.round(Number(settings.free_threshold) * 100);
-        deliveryFeeCents =
-          freeThresholdCents != null && subtotalCents >= freeThresholdCents
-            ? 0
-            : Math.round(Number(zone.fee_override ?? settings.delivery_fee) * 100);
+      // Frete pela mesma regra pura do quote do checkout/simulador.
+      if (settings) {
+        deliveryFeeCents = quoteDeliveryRule({
+          cep: cepDigits,
+          subtotalCents,
+          settings: {
+            minOrderCents: null,
+            feeCents: Math.round(Number(settings.delivery_fee) * 100),
+            freeThresholdCents:
+              settings.free_threshold == null
+                ? null
+                : Math.round(Number(settings.free_threshold) * 100),
+            deliveryEnabled: true,
+            pickupEnabled: true,
+            minLeadMinutes: 0,
+            maxDaysAhead: 0,
+          },
+          zones: (zones ?? []).map((z) => ({
+            cepStart: z.cep_start,
+            cepEnd: z.cep_end,
+            feeOverrideCents:
+              z.fee_override == null ? null : Math.round(Number(z.fee_override) * 100),
+            active: z.active,
+          })),
+        }).feeCents;
       }
     }
 

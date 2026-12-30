@@ -13,6 +13,8 @@
  * (0.1 + 0.2) para a tela nem para o banco.
  */
 
+import { unwrapSpreadsheetText } from "@/lib/csv-text";
+
 /** Mensagem honesta quando a migration 0011 ainda não foi aplicada. */
 export const STOCK_MIGRATION_MESSAGE =
   "O módulo de estoque requer migration 0011 (ainda não aplicada neste ambiente).";
@@ -583,9 +585,11 @@ export function parseStockCsv(
       return;
     }
     const raw = Object.fromEntries(header.map((k, n) => [k, values[n]?.trim() ?? ""]));
-    const productId = raw["product_id"] || null;
-    const sku = raw["sku"] || null;
-    const ean = raw["ean"] || null;
+    // Identificadores como texto: zero à esquerda do EAN/SKU preservado,
+    // inclusive com a proteção de planilha `="0012..."`.
+    const productId = raw["product_id"] ? unwrapSpreadsheetText(raw["product_id"]) : null;
+    const sku = raw["sku"] ? unwrapSpreadsheetText(raw["sku"]) : null;
+    const ean = raw["ean"] ? unwrapSpreadsheetText(raw["ean"]) : null;
     if (!productId && !sku && !ean) {
       errors.push({ line, message: `Linha ${line}: informe product_id, sku ou ean.` });
       return;

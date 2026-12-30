@@ -223,8 +223,11 @@ export const duplicateProductSchema = z
   });
 
 /**
- * Edição em lote de campos seguros: status, departamento, estoque absoluto
- * e/ou ajuste percentual de preço. Pelo menos um campo é obrigatório.
+ * Edição em lote de campos seguros: status, departamento e/ou ajuste
+ * percentual de preço. Estoque NÃO entra: saldo é único
+ * (inventory_balances) e só muda por movimento — ajuste/contagem na
+ * aba Estoque. Enviar `stock` aqui é recusado com explicação, nunca
+ * aplicado em silêncio nem ignorado fingindo que salvou.
  */
 export const bulkEditProductsSchema = z
   .object({
@@ -243,11 +246,14 @@ export const bulkEditProductsSchema = z
       .optional(),
   })
   .strip()
+  .refine((d) => d.stock === undefined, {
+    message: "Estoque não se edita em lote pelo cadastro: use ajuste ou contagem na aba Estoque.",
+    path: ["stock"],
+  })
   .refine(
     (d) =>
       d.status !== undefined ||
       d.category_slug !== undefined ||
-      d.stock !== undefined ||
       d.price_adjust_percent !== undefined,
     { message: "Informe ao menos um campo para editar em lote." },
   );
@@ -293,6 +299,15 @@ export const storeSettingsSchema = z
       .or(z.literal("").transform(() => null)),
     address: z.string().trim().max(400).nullable().optional(),
     active: z.boolean().optional(),
+    // 0036: pausa de pedidos novos + mensagem ao cliente.
+    orders_paused: z.boolean().optional(),
+    orders_paused_message: z
+      .string()
+      .trim()
+      .max(300, "Mensagem de pausa muito longa.")
+      .nullable()
+      .optional()
+      .or(z.literal("").transform(() => null)),
   })
   .strip();
 

@@ -18,21 +18,17 @@ import { useEffect } from "react";
 import { useCart } from "@/lib/cart";
 import { formatBRL, isAvailable } from "@/data/products";
 import {
-  defaultVariant,
   estimatedGrams,
   formatGrams,
-  getSaleMode,
   getSubcategory,
-  getVariants,
   getVolumeMl,
   getWeightConfig,
   getWeightGrams,
   isVariantAvailable,
-  maxWeightQty,
-  minWeightQty,
-  weightLineTotal,
   weightNotice,
 } from "@/lib/product-sale";
+import { stockLabel, useProductSelection } from "@/components/ProductQuickView";
+import { validOldPrice } from "@/lib/home-sections";
 
 export const Route = createFileRoute("/produto/$slug")({
   // Fase 37: busca só este produto (+ relacionados) no servidor — SSR com
@@ -113,20 +109,25 @@ function ProductPage() {
   useEffect(() => registerProducts([p, ...loaderRelated]), [p, loaderRelated]);
   useEnsureProducts(p.relatedIds ?? []);
   const { products, categories } = useCatalog();
-  const { add, items, setQty, setDrawerOpen } = useCart();
+  const { add, setQty, setDrawerOpen } = useCart();
   const [photo, setPhoto] = useState(0);
 
-  const saleMode = getSaleMode(p);
-  const variants = useMemo(() => getVariants(p), [p]);
-  const [variantId, setVariantId] = useState<string | undefined>(() => defaultVariant(p)?.id);
-  const variant = variants.find((v) => v.id === variantId) ?? defaultVariant(p);
-  const weightCfg = saleMode === "weight" ? getWeightConfig(p, variant) : null;
-  const minQty = weightCfg ? minWeightQty(weightCfg) : 1;
-  const maxQty = weightCfg ? maxWeightQty(weightCfg) : (variant?.stock ?? p.stock ?? null);
-  // qty = unidades, ou incrementos de peso no modo peso.
-  const [qty, setQuantity] = useState(() => (weightCfg ? minWeightQty(weightCfg) : 1));
-  const clampQty = (n: number) =>
-    Math.min(Math.max(minQty, Math.floor(n) || minQty), maxQty ?? 999);
+  // Mesma seleção da janela rápida do cartão (variação/peso/quantidade).
+  const {
+    saleMode,
+    variants,
+    setVariantId,
+    variant,
+    weightCfg,
+    minQty,
+    maxQty,
+    qty,
+    setQty: setQuantity,
+    inCart,
+    available,
+    unitPrice,
+    selectionTotal,
+  } = useProductSelection(p);
 
   const gallery = p.images?.length ? p.images : p.imageUrl ? [p.imageUrl] : [];
   const currentImage = gallery[Math.min(photo, Math.max(0, gallery.length - 1))];
@@ -151,16 +152,9 @@ function ProductPage() {
     return [...byRelated, ...fallback].slice(0, 4);
   }, [products, loaderRelated, p, subcategory]);
 
-  const cartLine = items.find(
-    (i) =>
-      i.product.id === p.id &&
-      (i.variantId ?? undefined) === (variant?.id ?? undefined) &&
-      i.saleMode === saleMode,
-  );
-  const inCart = cartLine?.qty ?? 0;
-  const available = isAvailable(p) && (!variant || isVariantAvailable(variant));
-  const unitPrice = weightCfg ? weightCfg.pricePerKg : (variant?.price ?? p.price);
-  const selectionTotal = weightCfg ? weightLineTotal(qty, weightCfg) : qty * unitPrice;
+  const displayOldPrice = weightCfg
+    ? null
+    : validOldPrice(unitPrice, variant?.oldPrice ?? p.oldPrice);
 
   const share = async () => {
     const url = window.location.href;
@@ -305,9 +299,9 @@ function ProductPage() {
             )}
 
             <div>
-              {p.oldPrice && !variant?.price && (
+              {displayOldPrice != null && (
                 <p className="text-sm text-muted-foreground line-through">
-                  {formatBRL(p.oldPrice)}
+                  {formatBRL(displayOldPrice)}
                 </p>
               )}
               <p className="text-3xl font-bold text-primary">
@@ -326,7 +320,7 @@ function ProductPage() {
             <PromotionConditions product={{ ...p, subcategory: getSubcategory(p) ?? undefined }} />
 
             <p className="text-sm">
-              {available ? "Disponível" : "Esgotado"}
+              {stockLabel(p, variant)}
               {inCart > 0 &&
                 (weightCfg
                   ? ` · ≈${formatGrams(estimatedGrams(inCart, weightCfg))} no carrinho`
@@ -351,7 +345,7 @@ function ProductPage() {
                         : "Diminuir quantidade"
                     }
                     disabled={qty <= minQty}
-                    onClick={() => setQuantity((q) => clampQty(q - 1))}
+                    onClick={() => setQuantity(qty - 1)}
                     className="grid size-11 place-items-center hover:text-primary disabled:opacity-40"
                   >
                     <Minus className="size-4" />
@@ -367,7 +361,7 @@ function ProductPage() {
                         : "Aumentar quantidade"
                     }
                     disabled={maxQty != null && qty >= maxQty}
-                    onClick={() => setQuantity((q) => clampQty(q + 1))}
+                    onClick={() => setQuantity(qty + 1)}
                     className="grid size-11 place-items-center hover:text-primary disabled:opacity-40"
                   >
                     <Plus className="size-4" />

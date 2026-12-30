@@ -6,6 +6,7 @@ import { cepDigits, isCepValid } from "@/lib/delivery";
 import { couponCodeSchema, normalizeCouponCode } from "@/lib/promo-schemas";
 import type { CheckoutPaymentMethod, PaymentMethodConfigRow } from "@/lib/payment-checkout";
 import { isStoreScopedRow, resolveSingleStoreId, storeScopeOr } from "@/lib/store-resolver";
+import { quoteDeliveryRule } from "@/lib/ops-operation-core";
 
 /**
  * Fase 23 — checkout profissional (servidor), unidade B.
@@ -589,24 +590,39 @@ async function quoteDeliveryFeeCents(
       .eq("active", true)
       .limit(500),
   ]);
-  const minOrderCents = settings == null ? null : Math.round(Number(settings.min_order) * 100);
-  const enabled = {
-    deliveryEnabled: settings?.delivery_enabled !== false,
-    pickupEnabled: settings?.pickup_enabled !== false,
+  // Mesma regra pura do simulador do admin e da estimativa de
+  // promoções (ops-operation-core): sem segunda fórmula p/ divergir.
+  const quote = quoteDeliveryRule({
+    cep,
+    subtotalCents,
+    settings: settings
+      ? {
+          minOrderCents: Math.round(Number(settings.min_order) * 100),
+          feeCents: Math.round(Number(settings.delivery_fee) * 100),
+          freeThresholdCents:
+            settings.free_threshold == null
+              ? null
+              : Math.round(Number(settings.free_threshold) * 100),
+          deliveryEnabled: settings.delivery_enabled !== false,
+          pickupEnabled: settings.pickup_enabled !== false,
+          minLeadMinutes: 0,
+          maxDaysAhead: 0,
+        }
+      : null,
+    zones: (zones ?? []).map((z) => ({
+      cepStart: z.cep_start,
+      cepEnd: z.cep_end,
+      feeOverrideCents: z.fee_override == null ? null : Math.round(Number(z.fee_override) * 100),
+      active: true,
+    })),
+  });
+  return {
+    feeCents: quote.feeCents,
+    outOfArea: Boolean(settings) && !quote.served,
+    minOrderCents: quote.minOrderCents,
+    deliveryEnabled: quote.deliveryEnabled,
+    pickupEnabled: quote.pickupEnabled,
   };
-  const zone = (zones ?? [])
-    .filter((z) => cep >= z.cep_start && cep <= z.cep_end)
-    .sort((a, b) => Number(a.fee_override == null) - Number(b.fee_override == null))[0];
-  if (!settings || !zone) {
-    return { feeCents: null, outOfArea: Boolean(settings) && !zone, minOrderCents, ...enabled };
-  }
-  const freeThresholdCents =
-    settings.free_threshold == null ? null : Math.round(Number(settings.free_threshold) * 100);
-  const feeCents =
-    freeThresholdCents != null && subtotalCents >= freeThresholdCents
-      ? 0
-      : Math.round(Number(zone.fee_override ?? settings.delivery_fee) * 100);
-  return { feeCents, outOfArea: false, minOrderCents, ...enabled };
 }
 
 // ---------------------------------------------------------------------------

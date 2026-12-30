@@ -5,6 +5,7 @@ import { Loading } from "@/components/Loading";
 import { formatBRL } from "@/data/products";
 import { supabase } from "@/integrations/supabase/client";
 import { OPS_LABEL } from "@/lib/order-ops-core";
+import { isOrderOverdue, nextOrderAction, orderQueueSummary } from "@/lib/ops-operation-core";
 import {
   assignOrder,
   decideSubstitution,
@@ -203,6 +204,7 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
   const qc = useQueryClient();
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [view, setView] = useState<"table" | "kanban">(() =>
     typeof localStorage !== "undefined" && localStorage.getItem(VIEW_KEY) === "kanban"
       ? "kanban"
@@ -631,6 +633,9 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
   }
 
   const items = listQuery.data?.items ?? [];
+  const queueNow = new Date();
+  const queueSummary = orderQueueSummary(items, queueNow);
+  const visibleItems = onlyOverdue ? items.filter((o) => isOrderOverdue(o, queueNow)) : items;
   const assignees = assigneesQuery.data ?? [];
   const setFilter = (key: keyof Filters) => (value: string) =>
     setFilters((f) => ({ ...f, [key]: value }));
@@ -646,13 +651,23 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
     >
       <span className="font-semibold">#{order.order_number}</span>{" "}
       <span className="text-muted-foreground">{order.customer_name}</span>
+      {isOrderOverdue(order, queueNow) && (
+        <span className="ml-2 rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-destructive-foreground">
+          Atrasado
+        </span>
+      )}
       <br />
-      {order.items_count} itens · {formatBRL(order.total)} · {priorityLabel(order.priority)}
+      {order.operational_status_label} · {order.items_count} itens · {formatBRL(order.total)} ·{" "}
+      {priorityLabel(order.priority)}
       <br />
       <span className="text-muted-foreground">
-        {order.fulfillment_type === "pickup" ? "Retirada" : "Entrega"} ·{" "}
-        {methodLabel(order.payment_method)} · {when(order.created_at)}
+        {order.fulfillment_type === "pickup" ? "Retirada" : "Entrega"}
+        {order.delivery_date ? ` ${order.delivery_date.split("-").reverse().join("/")}` : ""}
+        {order.delivery_slot ? ` ${order.delivery_slot}` : ""} · {methodLabel(order.payment_method)}{" "}
+        · {paymentStatusLabel(order.payment_status)} · {order.assignee_name ?? "sem responsável"}
       </span>
+      <br />
+      <span className="font-medium">Próxima ação: {nextOrderAction(order)}</span>
     </button>
   );
 
@@ -758,6 +773,46 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
           Lista truncada nos 500 pedidos mais recentes do filtro — refine período/busca.
         </p>
       )}
+
+      <div className="flex flex-wrap gap-2" aria-label="Resumo da fila">
+        {(
+          [
+            [
+              `Ativos: ${queueSummary.active}`,
+              () => {
+                setOnlyOverdue(false);
+                setFilter("status")("");
+              },
+            ],
+            [
+              `Aguardando confirmação: ${queueSummary.awaitingConfirmation}`,
+              () => setFilter("status")("received"),
+            ],
+            [`Separação: ${queueSummary.picking}`, () => setFilter("status")("picking")],
+            [`Prontos: ${queueSummary.ready}`, () => setFilter("status")("ready")],
+            [
+              `Em entrega: ${queueSummary.outForDelivery}`,
+              () => setFilter("status")("out_for_delivery"),
+            ],
+          ] as [string, () => void][]
+        ).map(([label, onClick]) => (
+          <button key={label} type="button" className={btn2} onClick={onClick}>
+            {label}
+          </button>
+        ))}
+        <button
+          type="button"
+          className={onlyOverdue ? btn : btn2}
+          aria-pressed={onlyOverdue}
+          onClick={() => setOnlyOverdue((v) => !v)}
+        >
+          Atrasados: {queueSummary.overdue}
+        </button>
+        <span className="self-center text-sm text-muted-foreground">
+          {queueSummary.unassignedActive} ativo(s) sem responsável · {queueSummary.unpaidActive} sem
+          pagamento confirmado (nesta lista{listQuery.data?.truncated ? ", truncada" : ""})
+        </span>
+      </div>
 
       <div className={`${card} grid gap-2 sm:grid-cols-3 lg:grid-cols-5`}>
         <input
@@ -873,102 +928,120 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
         <p role="alert" className="text-sm">
           {errText(listQuery.error)}
         </p>
-      ) : items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nenhum pedido neste filtro.</p>
+      ) : visibleItems.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {onlyOverdue ? "Nenhum pedido atrasado nesta lista." : "Nenhum pedido neste filtro."}
+        </p>
       ) : view === "table" ? (
-        <div className={`${card} overflow-x-auto p-0`}>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border">
-                <th scope="col" className={th}>
-                  Pedido
-                </th>
-                <th scope="col" className={th}>
-                  Cliente
-                </th>
-                <th scope="col" className={th}>
-                  Estado
-                </th>
-                <th scope="col" className={th}>
-                  Prioridade
-                </th>
-                <th scope="col" className={th}>
-                  Responsável
-                </th>
-                <th scope="col" className={th}>
-                  Tipo
-                </th>
-                <th scope="col" className={th}>
-                  Pagamento
-                </th>
-                <th scope="col" className={th}>
-                  Itens
-                </th>
-                <th scope="col" className={th}>
-                  Total
-                </th>
-                <th scope="col" className={th}>
-                  Criado
-                </th>
-                <th scope="col" className={th} />
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((order) => (
-                <tr
-                  key={order.id}
-                  className={`border-b border-border ${selectedId === order.id ? "bg-muted" : ""}`}
-                >
-                  <td className={td}>#{order.order_number}</td>
-                  <td className={td}>
-                    {order.customer_name}
-                    <br />
-                    <span className="text-muted-foreground">{order.customer_phone}</span>
-                  </td>
-                  <td className={td}>
-                    {order.operational_status_label}
-                    <br />
-                    <span className="text-muted-foreground">{order.status}</span>
-                  </td>
-                  <td className={td}>{priorityLabel(order.priority)}</td>
-                  <td className={td}>{order.assignee_name ?? "—"}</td>
-                  <td className={td}>
-                    {order.fulfillment_type === "pickup"
-                      ? "Retirada"
-                      : order.fulfillment_type === "delivery"
-                        ? "Entrega"
-                        : "Entrega (legado)"}
-                    <br />
-                    <span className="text-muted-foreground">
-                      {order.delivery_date ?? ""} {order.delivery_slot ?? ""}
-                    </span>
-                  </td>
-                  <td className={td}>
-                    {methodLabel(order.payment_method)}
-                    <br />
-                    <span className="text-muted-foreground">
-                      {paymentStatusLabel(order.payment_status)}
-                    </span>
-                  </td>
-                  <td className={td}>
-                    {order.items_count} ({order.items_quantity} un)
-                  </td>
-                  <td className={td}>{formatBRL(order.total)}</td>
-                  <td className={td}>{when(order.created_at)}</td>
-                  <td className={td}>
-                    <button type="button" className={btn2} onClick={() => setSelectedId(order.id)}>
-                      Abrir
-                    </button>
-                  </td>
+        <>
+          <div className="grid gap-2 md:hidden" aria-label="Pedidos (cartões)">
+            {visibleItems.map(orderCard)}
+          </div>
+          <div className={`${card} hidden overflow-x-auto p-0 md:block`}>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border">
+                  <th scope="col" className={th}>
+                    Pedido
+                  </th>
+                  <th scope="col" className={th}>
+                    Cliente
+                  </th>
+                  <th scope="col" className={th}>
+                    Estado
+                  </th>
+                  <th scope="col" className={th}>
+                    Prioridade
+                  </th>
+                  <th scope="col" className={th}>
+                    Responsável
+                  </th>
+                  <th scope="col" className={th}>
+                    Tipo
+                  </th>
+                  <th scope="col" className={th}>
+                    Pagamento
+                  </th>
+                  <th scope="col" className={th}>
+                    Itens
+                  </th>
+                  <th scope="col" className={th}>
+                    Total
+                  </th>
+                  <th scope="col" className={th}>
+                    Criado
+                  </th>
+                  <th scope="col" className={th} />
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {visibleItems.map((order) => (
+                  <tr
+                    key={order.id}
+                    className={`border-b border-border ${selectedId === order.id ? "bg-muted" : ""}`}
+                  >
+                    <td className={td}>#{order.order_number}</td>
+                    <td className={td}>
+                      {order.customer_name}
+                      <br />
+                      <span className="text-muted-foreground">{order.customer_phone}</span>
+                    </td>
+                    <td className={td}>
+                      {order.operational_status_label}
+                      {isOrderOverdue(order, queueNow) && (
+                        <span className="ml-2 rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-destructive-foreground">
+                          Atrasado
+                        </span>
+                      )}
+                      <br />
+                      <span className="text-muted-foreground">
+                        Próxima: {nextOrderAction(order)}
+                      </span>
+                    </td>
+                    <td className={td}>{priorityLabel(order.priority)}</td>
+                    <td className={td}>{order.assignee_name ?? "—"}</td>
+                    <td className={td}>
+                      {order.fulfillment_type === "pickup"
+                        ? "Retirada"
+                        : order.fulfillment_type === "delivery"
+                          ? "Entrega"
+                          : "Entrega (legado)"}
+                      <br />
+                      <span className="text-muted-foreground">
+                        {order.delivery_date ?? ""} {order.delivery_slot ?? ""}
+                      </span>
+                    </td>
+                    <td className={td}>
+                      {methodLabel(order.payment_method)}
+                      <br />
+                      <span className="text-muted-foreground">
+                        {paymentStatusLabel(order.payment_status)}
+                      </span>
+                    </td>
+                    <td className={td}>
+                      {order.items_count} ({order.items_quantity} un)
+                    </td>
+                    <td className={td}>{formatBRL(order.total)}</td>
+                    <td className={td}>{when(order.created_at)}</td>
+                    <td className={td}>
+                      <button
+                        type="button"
+                        className={btn2}
+                        onClick={() => setSelectedId(order.id)}
+                      >
+                        Abrir
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       ) : (
         <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-5">
           {Object.entries(OPS_LABEL as Record<string, string>).map(([status, label]) => {
-            const column = items.filter((i) => i.operational_status === status);
+            const column = visibleItems.filter((i) => i.operational_status === status);
             return (
               <div key={status} className={card}>
                 <h3 className="mb-2 text-sm font-semibold">
@@ -978,11 +1051,13 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
               </div>
             );
           })}
-          {items.some((i) => !(i.operational_status in (OPS_LABEL as Record<string, string>))) && (
+          {visibleItems.some(
+            (i) => !(i.operational_status in (OPS_LABEL as Record<string, string>)),
+          ) && (
             <div className={card}>
               <h3 className="mb-2 text-sm font-semibold">Outro estado</h3>
               <div className="space-y-2">
-                {items
+                {visibleItems
                   .filter((i) => !(i.operational_status in (OPS_LABEL as Record<string, string>)))
                   .map(orderCard)}
               </div>

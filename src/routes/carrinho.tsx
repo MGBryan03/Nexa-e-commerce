@@ -5,6 +5,8 @@ import { ProductImage } from "@/components/ProductImage";
 import {
   CartNotices,
   CartSyncStatus,
+  PendingCartItems,
+  SavedForLaterList,
   UnavailableItems,
   useRemoveWithUndo,
 } from "@/components/CartNotices";
@@ -41,7 +43,17 @@ export const Route = createFileRoute("/carrinho")({
 });
 
 function CarrinhoPage() {
-  const { items, unavailable, setQty, add, subtotal, clearOrdered } = useCart();
+  const {
+    items,
+    unavailable,
+    pendingItems,
+    savedForLater,
+    saveForLater,
+    setQty,
+    add,
+    subtotal,
+    clearOrdered,
+  } = useCart();
   const removeWithUndo = useRemoveWithUndo();
   const [sent, setSent] = useState<PlacedOrder | null>(null);
   const [fulfillment, setFulfillment] = useState<Fulfillment>("delivery");
@@ -147,7 +159,10 @@ function CarrinhoPage() {
           <CartNotices hideUnavailable />
         </div>
 
-        {items.length === 0 && unavailable.length === 0 ? (
+        {items.length === 0 &&
+        unavailable.length === 0 &&
+        pendingItems.length === 0 &&
+        savedForLater.length === 0 ? (
           sent ? null : (
             <div className="mt-8 rounded-xl border border-border bg-card p-10 text-center">
               <p className="text-muted-foreground">Seu carrinho está vazio.</p>
@@ -165,6 +180,8 @@ function CarrinhoPage() {
               {fulfillment === "delivery" && <FreeShippingBar subtotal={subtotal} />}
               <PromotionConditions />
               <UnavailableItems />
+              <PendingCartItems />
+              <SavedForLaterList />
               <ul className="space-y-3">
                 {items.map((item) => {
                   const { product, qty, variant, variantId, saleMode } = item;
@@ -224,6 +241,14 @@ function CarrinhoPage() {
                           </span>
                         )}
                       </p>
+                      <button
+                        type="button"
+                        onClick={() => saveForLater(product.id, variantId, saleMode)}
+                        className="min-h-11 px-1 text-xs font-semibold text-primary hover:underline"
+                        aria-label={`Salvar ${product.name} para depois`}
+                      >
+                        Salvar para depois
+                      </button>
                       <button
                         onClick={() => removeWithUndo(item)}
                         className="grid size-11 place-items-center text-muted-foreground hover:text-primary sm:size-9"

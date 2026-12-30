@@ -31,6 +31,7 @@ import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { useCatalog, useEnsureProducts, useStoreBranding } from "@/lib/catalog";
 import { formatGrams } from "@/lib/product-sale";
+import { repurchaseSelectionSummary } from "@/lib/ops-operation-core";
 import {
   buildOrderTimeline,
   buildRepurchase,
@@ -1904,12 +1905,37 @@ function RepurchasePanel({ order, onClose }: { order: CustomerOrder; onClose: ()
     return buildRepurchase({ items }, products);
   }, [ready, order, products, qty]);
 
-  const lines = (result?.lines ?? []).map((l) => ({
-    ...l,
-    selected: l.available && !excluded[l.sourceItem.id],
-  }));
+  const lines = (result?.lines ?? []).map((l) => {
+    // Comparável honesto com a quantidade editada: preço do pedido
+    // (unitário snapshot, ou subtotal/qtd original no peso) × qtd escolhida.
+    const chosenQty = qty[l.sourceItem.id] ?? l.sourceItem.quantity;
+    const originalUnit =
+      l.sourceItem.unitPrice ??
+      (l.originalLineTotal != null && l.sourceItem.quantity > 0
+        ? l.originalLineTotal / l.sourceItem.quantity
+        : null);
+    const originalComparable =
+      originalUnit != null ? Math.round(originalUnit * chosenQty * 100) / 100 : null;
+    return {
+      ...l,
+      selected: l.available && !excluded[l.sourceItem.id],
+      originalComparable,
+      comparableDifference:
+        l.currentLineTotal != null && originalComparable != null
+          ? Math.round((l.currentLineTotal - originalComparable) * 100) / 100
+          : null,
+    };
+  });
   const selected = lines.filter((l) => l.selected);
-  const currentTotal = selected.reduce((s, l) => s + (l.currentLineTotal ?? 0), 0);
+  const selection = repurchaseSelectionSummary(
+    lines.map((l) => ({
+      selected: l.selected,
+      available: l.available,
+      currentLineTotal: l.currentLineTotal,
+      originalLineTotal: l.originalComparable,
+    })),
+  );
+  const currentTotal = selection.currentTotal;
 
   const confirm = () => {
     let added = 0;
@@ -1951,6 +1977,27 @@ function RepurchasePanel({ order, onClose }: { order: CustomerOrder; onClose: ()
         Confira o preço atual de cada item antes de adicionar. O checkout reconfirma os preços no
         servidor; nada é cobrado agora.
       </p>
+      {result && lines.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          <span>
+            {selection.selectedCount} escolhido(s)
+            {selection.unavailableCount > 0 &&
+              ` · ${selection.unavailableCount} indisponível(is) hoje (ficam fora)`}
+          </span>
+          <button type="button" className={outlineBtn} onClick={() => setExcluded({})}>
+            Escolher todos disponíveis
+          </button>
+          <button
+            type="button"
+            className={outlineBtn}
+            onClick={() =>
+              setExcluded(Object.fromEntries(lines.map((l) => [l.sourceItem.id, true])))
+            }
+          >
+            Desmarcar todos
+          </button>
+        </div>
+      )}
       {!ready || !result ? (
         <Loading label="Carregando preços atuais..." className="mt-4" />
       ) : lines.length === 0 ? (
@@ -1993,17 +2040,20 @@ function RepurchasePanel({ order, onClose }: { order: CustomerOrder; onClose: ()
                           ]
                             .filter(Boolean)
                             .join(" · ")}
-                      {l.originalLineTotal !== null &&
-                        ` · no pedido: ${formatBRL(l.originalLineTotal)}`}
-                      {l.priceDifference !== null && l.priceDifference !== 0 && (
+                      {l.originalComparable !== null &&
+                        ` · no pedido (mesma qtd): ${formatBRL(l.originalComparable)}`}
+                      {l.comparableDifference !== null && l.comparableDifference !== 0 && (
                         <span
-                          className={l.priceDifference > 0 ? "text-destructive" : "text-primary"}
+                          className={
+                            l.comparableDifference > 0 ? "text-destructive" : "text-primary"
+                          }
                         >
                           {" "}
-                          ({l.priceDifference > 0 ? "+" : "−"}
-                          {formatBRL(Math.abs(l.priceDifference))} na linha)
+                          ({l.comparableDifference > 0 ? "+" : "−"}
+                          {formatBRL(Math.abs(l.comparableDifference))} na linha)
                         </span>
                       )}
+                      {l.comparableDifference === 0 && " · mesmo preço do pedido"}
                     </p>
                   </div>
                   <div className="flex items-center rounded-lg border border-border">
@@ -2042,11 +2092,16 @@ function RepurchasePanel({ order, onClose }: { order: CustomerOrder; onClose: ()
             <p className="text-sm">
               Total pelos preços atuais: <strong>{formatBRL(currentTotal)}</strong>
               <span className="text-muted-foreground"> (sem entrega; confira no carrinho)</span>
-              {result.priceDifference !== null && result.priceDifference !== 0 && (
+              {selection.priceDifference !== null && selection.priceDifference !== 0 && (
                 <span className="block text-xs text-muted-foreground">
-                  {result.priceDifference > 0 ? "Subiu" : "Caiu"}{" "}
-                  {formatBRL(Math.abs(result.priceDifference))} em relação ao mesmo conteúdo no
-                  pedido original.
+                  {selection.priceDifference > 0 ? "Subiu" : "Caiu"}{" "}
+                  {formatBRL(Math.abs(selection.priceDifference))} em relação aos itens escolhidos
+                  no pedido original (mesmas quantidades).
+                </span>
+              )}
+              {selection.priceDifference === 0 && selected.length > 0 && (
+                <span className="block text-xs text-muted-foreground">
+                  Mesmo total dos itens escolhidos no pedido original.
                 </span>
               )}
             </p>

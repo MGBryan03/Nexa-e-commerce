@@ -1,5 +1,8 @@
 import { productInputSchema } from "@/lib/admin-schemas";
+import { unwrapSpreadsheetText } from "@/lib/csv-text";
 import type { ProductInput } from "@/lib/admin.functions";
+
+export { unwrapSpreadsheetText };
 
 export const CSV_FIELDS = [
   "id",
@@ -84,19 +87,34 @@ export function readCSV(text: string): string[][] {
   return rows;
 }
 
+const IDENTIFIER_FIELDS = new Set(["id", "sku", "ean", "external_id"]);
+
+/**
+ * CSV de CADASTRO: cria/atualiza produto, mas nunca sobrescreve o
+ * saldo de produto existente — estoque é único (inventory_balances) e
+ * só muda por movimento. A coluna `stock` só vale como estoque
+ * INICIAL de produto novo; em existente ela é ignorada com aviso
+ * (contagem/ajuste é o CSV da aba Estoque, distinto deste).
+ */
 export function previewCSV(text: string, existing: ProductInput[]) {
   const errors: string[] = [];
+  const warnings: string[] = [];
   const products: ProductInput[] = [];
   const actions: string[] = [];
   let rows: string[][];
   try {
     rows = readCSV(text);
   } catch (e) {
-    return { errors: [e instanceof Error ? e.message : "CSV inválido."], products, actions };
+    return {
+      errors: [e instanceof Error ? e.message : "CSV inválido."],
+      warnings,
+      products,
+      actions,
+    };
   }
   const header = rows.shift()?.map((v) => v.trim()) ?? [];
   if (!header.includes("id") && !header.includes("sku"))
-    return { errors: ["Inclua a coluna id ou sku."], products, actions };
+    return { errors: ["Inclua a coluna id ou sku."], warnings, products, actions };
   if (new Set(header).size !== header.length) errors.push("Colunas duplicadas.");
   if (rows.length > 500) errors.push("Importe no máximo 500 produtos por arquivo.");
   const seen = new Set<string>();
@@ -106,7 +124,12 @@ export function previewCSV(text: string, existing: ProductInput[]) {
       errors.push(`Linha ${i + 2}: número incorreto de colunas.`);
       return;
     }
-    const raw = Object.fromEntries(header.map((k, n) => [k, values[n]?.trim() ?? ""]));
+    const raw = Object.fromEntries(
+      header.map((k, n) => {
+        const v = values[n]?.trim() ?? "";
+        return [k, IDENTIFIER_FIELDS.has(k) ? unwrapSpreadsheetText(v) : v];
+      }),
+    );
     const byId = existing.find((p) => p.id === raw["id"]);
     const bySku = raw["sku"] ? existing.find((p) => p.sku === raw["sku"]) : undefined;
     if (byId && bySku && byId.id !== bySku.id) {
@@ -141,6 +164,15 @@ export function previewCSV(text: string, existing: ProductInput[]) {
     };
     for (const key of CSV_FIELDS) {
       if (!header.includes(key) || key === "id") continue;
+      // Cadastro não mexe em saldo de existente (nem p/ zerar com célula
+      // vazia): preserva o atual e avisa. Novo usa como estoque inicial.
+      if (key === "stock" && old) {
+        if ((raw[key] ?? "") !== "" && Number((raw[key] ?? "").replace(",", ".")) !== old.stock)
+          warnings.push(
+            `Linha ${i + 2}: estoque de produto existente ignorado no CSV de cadastro (saldo atual mantido; use contagem/ajuste na aba Estoque).`,
+          );
+        continue;
+      }
       const v = raw[key] ?? "";
       row[key] = CSV_NUMBER_FIELDS.has(key)
         ? v === ""
@@ -166,13 +198,20 @@ export function previewCSV(text: string, existing: ProductInput[]) {
       actions.push(old ? "Atualizar" : "Criar");
     }
   });
-  return { errors, products, actions };
+  return { errors, warnings, products, actions };
 }
 
-/** Neutraliza fórmulas para exportações abertas em planilhas. */
+/**
+ * Neutraliza fórmulas para exportações abertas em planilhas.
+ * Identificador só de dígitos com zero à esquerda (EAN/SKU/id) sai
+ * como `="0012..."`: sem isso a planilha converte p/ número e come o
+ * zero. A reimportação desfaz a proteção (unwrapSpreadsheetText).
+ */
 export function exportCSV(products: ProductInput[]): string {
-  const cell = (v: unknown) => {
+  const cell = (v: unknown, field?: string) => {
     let s = v == null ? "" : String(v);
+    if (field && IDENTIFIER_FIELDS.has(field) && /^0\d+$/.test(s))
+      return `"=""${s.replaceAll('"', '""')}"""`;
     if (/^[=+@-]/.test(s)) s = `'${s}`;
     return `"${s.replaceAll('"', '""')}"`;
   };
@@ -180,7 +219,7 @@ export function exportCSV(products: ProductInput[]): string {
     "\uFEFF" +
     [
       CSV_FIELDS.join(","),
-      ...products.map((p) => CSV_FIELDS.map((k) => cell(p[k])).join(",")),
+      ...products.map((p) => CSV_FIELDS.map((k) => cell(p[k], k)).join(",")),
     ].join("\r\n")
   );
 }

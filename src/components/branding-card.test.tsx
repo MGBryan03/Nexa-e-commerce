@@ -19,6 +19,12 @@ vi.mock("@/lib/catalog", () => ({
 vi.mock("@/lib/cart", () => ({
   useCart: () => ({ add: vi.fn(), setDrawerOpen: vi.fn(), items: [], setQty: vi.fn() }),
 }));
+vi.mock("./promo-ui", () => ({
+  useActivePromotions: () => ({ promotions: [] }),
+  promotionAppliesTo: () => false,
+  describePromotion: () => "",
+  validityLabel: () => undefined,
+}));
 
 import { Logo } from "./Logo";
 import { ProductCard } from "./ProductCard";
@@ -55,10 +61,10 @@ describe("branding e card (Fase 17)", () => {
     );
     expect(screen.getByText(/\/kg/)).toBeInTheDocument();
     expect(screen.getByText(/a partir de 500 g/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Adicionar 500 g/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Escolher peso/ })).toBeInTheDocument();
   });
 
-  it("card com variações leva à página do produto pelo slug", () => {
+  it("card com variações abre a janela rápida de opção (Etapa 08)", () => {
     render(
       <ProductCard
         product={product({
@@ -69,8 +75,7 @@ describe("branding e card (Fase 17)", () => {
         })}
       />,
     );
-    const link = screen.getByRole("link", { name: /Escolher opção/ });
-    expect(link).toHaveAttribute("href", "/produto/queijo-minas");
+    expect(screen.getByRole("button", { name: /Escolher opção/ })).toBeInTheDocument();
     expect(screen.getByText(/a partir de/)).toBeInTheDocument();
   });
 });

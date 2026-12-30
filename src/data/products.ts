@@ -110,6 +110,9 @@ export type StoreBranding = {
   contactWhatsapp?: string | undefined;
   contactEmail?: string | undefined;
   address?: string | undefined;
+  /** 0036: pausa de pedidos novos + mensagem ao cliente. */
+  ordersPaused?: boolean | undefined;
+  ordersPausedMessage?: string | undefined;
 };
 
 export type Category = { slug: string; name: string; emoji: string; storeId?: string };

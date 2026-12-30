@@ -6,6 +6,16 @@ nenhum backup real foi executado por este pacote, e nenhum dado/segredo
 mora aqui. Item correspondente no checklist `launch_readiness_items`
 (migration 0035) nasce `pending`.
 
+## Dependências
+
+- `bash`, `sha256sum` (coreutils) e `stat` — manifesto/hash/tamanho.
+- `pg_dump` (backup) e `pg_restore` (restore) do cliente PostgreSQL em
+  versão **maior ou igual** à do servidor Supabase (`pg_dump --version`
+  × versão do projeto): cliente mais velho pode recusar o dump ou gerar
+  arquivo que o restore não lê. Sem cliente compatível, não há backup
+  provado — instalar o cliente é pré-requisito, não detalhe.
+- Nenhuma dependência de `jq`/rede nos scripts; a URL só vai no ambiente.
+
 ## Backup (manual, com autorização do dono)
 
 Requer `pg_dump` compatível com a versão do Postgres do Supabase e a
@@ -26,15 +36,21 @@ DATABASE_URL='postgres://...' BACKUP_DEST_DIR=/destino/fora/do/repo \
 ## Prova de restore (descartável)
 
 1. Criar projeto/banco Postgres descartável (nunca o oficial, nunca o
-   NexaPDV). Aplicar `drizzle/migrations/0000`–`0035` em ordem **ou**
+   NexaPDV). Aplicar `drizzle/migrations/0000`–`0036` em ordem **ou**
    restaurar o dump — são provas diferentes: migrations+seed sintético
    provam a cadeia de schema; só o dump prova o backup.
-2. Restore do dump:
+2. Restore do dump (manifesto `<arquivo>.manifest.json` ao lado do dump
+   é **obrigatório**: sem ele, ou com sha256/tamanho divergente, o
+   script recusa antes de tocar no banco; falha do `pg_restore` nunca
+   é suprimida — `--exit-on-error` e exit code próprio):
 
 ```sh
 RESTORE_DATABASE_URL='postgres://...descartavel...' \
 CONFIRM_RESTORE=descartavel scripts/backup/restore.sh /destino/arquivo.dump
+echo "exit=$?"  # 0 ok · 2 uso/config · 3 manifesto/hash · 4 pg_restore falhou
 ```
+
+   Teste do script sem banco (pg_restore falso): `scripts/backup/restore.test.sh`.
 
 3. Validar no descartável: contagens por tabela-chave (stores, products,
    orders, payment_methods_config), RLS ativa, RPCs críticas presentes

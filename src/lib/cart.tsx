@@ -22,7 +22,14 @@ import {
   effectiveUnitPrice,
   isUndoRemoveAvailable,
   mergeCarts,
+  moveSavedLineToCart,
   parseSavedCart,
+  parseSavedForLater,
+  pendingCartLines,
+  removeSavedLine,
+  saveLineForLater,
+  savedForLaterStorageKey,
+  serializeSavedForLater,
   reconcile,
   removeCartLines,
   removeOrderedCartLines,
@@ -33,6 +40,7 @@ import {
   type CartLine,
   type CartNotice,
   type LastRemovedCart,
+  type SavedForLaterLine,
   type SubstitutionSuggestion,
 } from "@/lib/cart-core";
 import { fetchAccountCartDetailed, pushAccountCart, type CartSyncMode } from "@/lib/cart-sync";
@@ -55,6 +63,16 @@ export type {
   SubstitutionSuggestion,
 } from "@/lib/cart-core";
 export type { CartSyncMode } from "@/lib/cart-sync";
+export type { CartLine, SavedForLaterLine } from "@/lib/cart-core";
+
+/** Linha salva para depois já confrontada com o catálogo atual. */
+export type SavedForLaterEntry = {
+  line: SavedForLaterLine;
+  /** Null enquanto o produto não foi confirmado (pendente) ou saiu do catálogo. */
+  item: CartItem | null;
+  pending: boolean;
+  unavailable: boolean;
+};
 
 /**
  * idle = só neste aparelho; synced = salvo na conta; pending = aguardando
@@ -124,6 +142,13 @@ type CartCtx = {
   /** Fase 22: só o código do cupom (nunca desconto confiado do cliente). */
   couponCode: string | null;
   setCouponCode: (code: string | null) => void;
+  /** Linhas aguardando confirmação do catálogo: visíveis, fora do subtotal. */
+  pendingItems: CartLine[];
+  /** Itens salvos para depois (fora do carrinho/subtotal/pedido). */
+  savedForLater: SavedForLaterEntry[];
+  saveForLater: (id: string, variantId?: string, saleMode?: SaleMode) => void;
+  moveSavedToCart: (id: string, variantId?: string, saleMode?: SaleMode) => void;
+  removeSavedForLater: (id: string, variantId?: string, saleMode?: SaleMode) => void;
   drawerOpen: boolean;
   setDrawerOpen: (v: boolean) => void;
 };
@@ -143,6 +168,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [unsyncedCount, setUnsyncedCount] = useState(0);
   const [lastRemoved, setLastRemoved] = useState<LastRemovedCart | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [savedLines, setSavedLines] = useState<SavedForLaterLine[]>([]);
+  // Dono atual da lista "salvar para depois" neste aparelho (null = visitante).
+  const savedOwnerRef = useRef<string | null | undefined>(undefined);
   const [retry, setRetry] = useState(0);
   const { byId, products, ready } = useCatalog();
   const { user, loading: authLoading } = useAuth();
@@ -161,6 +189,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       restoredLinesJson.current = JSON.stringify(snapshot.lines);
       setLines(snapshot.lines);
       setSavedAt(snapshot.savedAt);
+      savedOwnerRef.current = null;
+      setSavedLines(parseSavedForLater(localStorage.getItem(savedForLaterStorageKey(null))));
       const savedCoupon = localStorage.getItem("nexxa-coupon-code");
       if (savedCoupon) setCouponCodeState(savedCoupon.slice(0, 40));
     } catch {
@@ -182,6 +212,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }, [lines, hydrated]);
 
+  useEffect(() => {
+    if (!hydrated || savedOwnerRef.current === undefined) return;
+    try {
+      localStorage.setItem(
+        savedForLaterStorageKey(savedOwnerRef.current),
+        serializeSavedForLater(savedLines),
+      );
+    } catch {
+      /* ignore */
+    }
+  }, [savedLines, hydrated]);
+
   // A janela do "desfazer" expira sozinha (o toast da UI acompanha lastRemoved).
   useEffect(() => {
     if (!lastRemoved) return;
@@ -196,8 +238,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // retira linha confirmada ausente no servidor — nunca por não estar
   // nos destaques nem por falha de rede.
   useEffect(() => {
-    if (lines.length) void ensureProductsByIds(lines.map((l) => l.id));
-  }, [lines]);
+    const ids = [...lines, ...savedLines].map((l) => l.id);
+    if (ids.length) void ensureProductsByIds(ids);
+  }, [lines, savedLines]);
   useEffect(() => {
     if (!ready) return;
     const gone = lines.filter((l) => isKnownMissing(l.id));
@@ -211,29 +254,78 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // Linhas que estão de fato na conta (no legado, só as simples): é contra
   // elas que calculamos o que foi removido, sem apagar variação alheia.
   const remoteLines = useRef<CartLine[]>([]);
+  // Última conta vista neste aparelho e a transição em andamento: é o que
+  // distingue visitante→conta (mescla) de troca A→B (nunca mescla).
+  const lastAccountRef = useRef<string | null | undefined>(undefined);
+  const pendingMergeRef = useRef<{ userId: string; mergeGuest: boolean } | null>(null);
 
   useEffect(() => {
     if (!hydrated || authLoading) return;
     if (!userId) {
-      if (syncedFor.current) {
-        // Saiu da conta: o carrinho da conta não fica exposto neste aparelho.
+      if (typeof lastAccountRef.current === "string") {
+        // Saiu da conta: carrinho/cupom/salvos da conta não ficam expostos
+        // neste aparelho; volta a lista do visitante.
+        syncedFor.current = null;
+        remoteLines.current = [];
+        pendingMergeRef.current = null;
+        setSyncMode(null);
+        setUnsyncedCount(0);
+        setLastRemoved(null);
+        linesRef.current = [];
+        setLines([]);
+        setCouponCodeState(null);
+        savedOwnerRef.current = null;
+        try {
+          localStorage.removeItem("nexxa-coupon-code");
+          setSavedLines(parseSavedForLater(localStorage.getItem(savedForLaterStorageKey(null))));
+        } catch {
+          setSavedLines([]);
+        }
+      }
+      lastAccountRef.current = null;
+      setSyncState("idle");
+      return;
+    }
+    if (syncedFor.current === userId) return;
+    if (!pendingMergeRef.current || pendingMergeRef.current.userId !== userId) {
+      const prev = lastAccountRef.current;
+      const switched = typeof prev === "string" && prev !== userId;
+      pendingMergeRef.current = { userId, mergeGuest: !switched };
+      if (switched) {
+        // Troca direta A→B: descarta o estado privado de A ANTES de buscar
+        // B e carrega só o carrinho/salvos de B — sem mesclar nada de A.
         syncedFor.current = null;
         remoteLines.current = [];
         setSyncMode(null);
         setUnsyncedCount(0);
         setLastRemoved(null);
+        linesRef.current = [];
         setLines([]);
         setCouponCodeState(null);
+        savedOwnerRef.current = userId;
         try {
           localStorage.removeItem("nexxa-coupon-code");
+          setSavedLines(parseSavedForLater(localStorage.getItem(savedForLaterStorageKey(userId))));
         } catch {
-          /* ignore */
+          setSavedLines([]);
+        }
+      } else {
+        // Visitante -> conta: salvos do visitante mesclam com os da conta
+        // (maior quantidade por linha) e a chave do visitante é limpa.
+        savedOwnerRef.current = userId;
+        try {
+          const accountSaved = parseSavedForLater(
+            localStorage.getItem(savedForLaterStorageKey(userId)),
+          );
+          setSavedLines((cur) => mergeCarts(cur, accountSaved) as SavedForLaterLine[]);
+          localStorage.removeItem(savedForLaterStorageKey(null));
+        } catch {
+          /* armazenamento indisponível: mantém a lista em memória */
         }
       }
-      setSyncState("idle");
-      return;
+      lastAccountRef.current = userId;
     }
-    if (syncedFor.current === userId) return;
+    const mergeGuest = pendingMergeRef.current.mergeGuest;
     let cancelled = false;
     setSyncState("syncing");
     fetchAccountCartDetailed()
@@ -242,9 +334,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
         remoteLines.current = remote;
         setSyncMode(mode);
         syncedFor.current = userId;
-        // Visitante -> conta: mescla sem duplicar (maior quantidade por
-        // produto/variação/modo, ver mergeCarts).
-        setLines((cur) => mergeCarts(cur, remote));
+        pendingMergeRef.current = null;
+        // Visitante -> conta mescla sem duplicar; troca A->B usa só B.
+        setLines((cur) => (mergeGuest ? mergeCarts(cur, remote) : remote));
       })
       .catch(() => {
         if (cancelled) return;
@@ -373,7 +465,40 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const pendingItems = useMemo(() => pendingCartLines(lines, byId, isKnownMissing), [lines, byId]);
+  const savedForLater = useMemo<SavedForLaterEntry[]>(() => {
+    const savedView = reconcile(savedLines, byId);
+    const byKey = new Map(
+      [...savedView.items, ...savedView.unavailable].map((i) => [
+        cartLineKey({ id: i.product.id, variantId: i.variantId, saleMode: i.saleMode }),
+        i,
+      ]),
+    );
+    const unavailableKeys = new Set(
+      savedView.unavailable.map((i) =>
+        cartLineKey({ id: i.product.id, variantId: i.variantId, saleMode: i.saleMode }),
+      ),
+    );
+    return savedLines.map((line) => {
+      const key = cartLineKey(line);
+      const item = byKey.get(key) ?? null;
+      return {
+        line,
+        item,
+        pending: !item && !isKnownMissing(line.id),
+        unavailable: unavailableKeys.has(key),
+      };
+    });
+  }, [savedLines, byId]);
+
   const value = useMemo<CartCtx>(() => {
+    const findKey = (list: CartLine[], id: string, variantId?: string, saleMode?: SaleMode) =>
+      list.find(
+        (l) =>
+          l.id === id &&
+          (variantId === undefined || (l.variantId ?? undefined) === variantId) &&
+          (saleMode === undefined || (l.saleMode ?? "unit") === saleMode),
+      );
     // Remoção guarda o registro desfazível; o toast "Desfazer" é da UI.
     const remove = (id: string, variantId?: string, saleMode?: SaleMode) => {
       const key = cartLineKey({ id, variantId, saleMode });
@@ -521,6 +646,43 @@ export function CartProvider({ children }: { children: ReactNode }) {
       syncState,
       syncMode,
       unsyncedCount,
+      pendingItems,
+      savedForLater,
+      saveForLater: (id, variantId, saleMode) => {
+        const line = findKey(linesRef.current, id, variantId, saleMode);
+        if (!line) return;
+        const result = saveLineForLater(linesRef.current, savedLines, cartLineKey(line));
+        if (!result.moved) return;
+        linesRef.current = result.lines;
+        setLines(result.lines);
+        setSavedLines(result.saved);
+        toast.success("Item salvo para depois.");
+      },
+      moveSavedToCart: (id, variantId, saleMode) => {
+        const entry = findKey(savedLines, id, variantId, saleMode);
+        if (!entry) return;
+        const product = byId(id);
+        if (!product) {
+          toast.warning("Ainda estamos confirmando este produto. Tente de novo em instantes.");
+          return;
+        }
+        const variant = findVariant(product, entry.variantId);
+        if (product.stock === 0 || (variant && !isVariantAvailable(variant))) {
+          toast.error(`${product.name} está esgotado e continua salvo para depois.`);
+          return;
+        }
+        const result = moveSavedLineToCart(linesRef.current, savedLines, cartLineKey(entry));
+        if (!result.moved) return;
+        linesRef.current = result.lines;
+        setLines(result.lines);
+        setSavedLines(result.saved);
+        toast.success(`${product.name} voltou para o carrinho.`);
+      },
+      removeSavedForLater: (id, variantId, saleMode) => {
+        const entry = findKey(savedLines, id, variantId, saleMode);
+        if (!entry) return;
+        setSavedLines(removeSavedLine(savedLines, cartLineKey(entry)));
+      },
       drawerOpen,
       setDrawerOpen,
     };
@@ -537,6 +699,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     savedAt,
     drawerOpen,
     couponCode,
+    pendingItems,
+    savedForLater,
+    savedLines,
   ]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

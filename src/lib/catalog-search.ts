@@ -442,6 +442,11 @@ export const SORTS = [
 ] as const;
 export type SortId = (typeof SORTS)[number]["id"];
 
+/** Tamanhos de página da busca (Etapa 06): 12 padrão, 24 opcional. */
+export const CATALOG_PAGE_SIZES = [12, 24] as const;
+export type CatalogPageSize = (typeof CATALOG_PAGE_SIZES)[number];
+export const DEFAULT_CATALOG_PAGE_SIZE: CatalogPageSize = 12;
+
 export type CatalogFilters = {
   q: string;
   cats: string[];
@@ -454,6 +459,9 @@ export type CatalogFilters = {
   available: boolean;
   diets: DietKey[];
   sort: SortId;
+  /** Página ativa da busca (1-based); volta a 1 ao trocar filtro/ordenação. */
+  page: number;
+  pageSize: CatalogPageSize;
 };
 
 export const discountPct = (p: Product) =>
@@ -538,7 +546,8 @@ const SORT_IDS = new Set<string>(SORTS.map((s) => s.id));
 
 /**
  * Filtros -> parâmetros de URL (q, cat, brand, sub, unit, min, max,
- * offers=1, available=1, diet, sort). Vazios e o padrão (relevance) são omitidos.
+ * offers=1, available=1, diet, sort, pagina, tamanho). Vazios e os padrões
+ * (relevance, página 1, tamanho 12) são omitidos.
  */
 export function filtersToSearch(f: CatalogFilters): Record<string, string> {
   const out: Record<string, string> = {};
@@ -554,6 +563,8 @@ export function filtersToSearch(f: CatalogFilters): Record<string, string> {
   if (f.available) out["available"] = "1";
   if (f.diets?.length) out["diet"] = f.diets.join(",");
   if (f.sort && f.sort !== "relevance") out["sort"] = f.sort;
+  if (Number.isFinite(f.page) && f.page > 1) out["pagina"] = String(Math.floor(f.page));
+  if (f.pageSize === 24) out["tamanho"] = "24";
   return out;
 }
 
@@ -582,6 +593,14 @@ const parsePrice = (v: unknown): number | undefined => {
 
 const parseFlag = (v: unknown) => v === true || v === 1 || v === "1" || v === "true";
 
+const parsePage = (v: unknown): number => {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= 1 ? Math.min(10_000, Math.floor(n)) : 1;
+};
+
+const parsePageSize = (v: unknown): CatalogPageSize =>
+  Number(v) === 24 ? 24 : DEFAULT_CATALOG_PAGE_SIZE;
+
 /**
  * Parâmetros de URL -> filtros, validando tudo: sort/diet desconhecidos são
  * descartados, números inválidos viram ausência, listas aceitam array ou
@@ -607,5 +626,7 @@ export function parseCatalogSearch(search: Record<string, unknown>): CatalogFilt
       typeof s["sort"] === "string" && SORT_IDS.has(s["sort"])
         ? (s["sort"] as SortId)
         : "relevance",
+    page: parsePage(s["pagina"] ?? s["page"]),
+    pageSize: parsePageSize(s["tamanho"] ?? s["pageSize"]),
   };
 }

@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { parseOrThrow } from "@/lib/admin-schemas";
 import { z } from "zod";
+import { presencialClosing } from "@/lib/ops-operation-core";
 
 /**
  * Fase 24 — pagamentos e conciliação (server functions, só admin).
@@ -650,6 +651,9 @@ export function summarizeTransactions(rows: readonly PaymentTransactionRow[]) {
     disputed_count: rows.filter((r) => r.status === "disputed").length,
     refunded_count: rows.filter((r) => r.status === "refunded" || r.status === "partially_refunded")
       .length,
+    // Fechamento presencial por método (esperado na gaveta/maquininha,
+    // troco entregue e pendentes) — mesma regra pura da tela.
+    presencial_closing: presencialClosing(rows),
   };
 }
 export type PaymentTransactionsSummary = ReturnType<typeof summarizeTransactions>;

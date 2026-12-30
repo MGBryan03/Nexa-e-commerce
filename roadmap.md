@@ -2,8 +2,8 @@
 
 > Este bloco é a fonte do estado atual. As seções por fase abaixo são
 > histórico: títulos antigos como "migration não aplicada" valiam na
-> época e estão superados — migrations `0000`–`0034` estão aplicadas no
-> projeto Supabase do mercado (`main` `e7c7132`). A `0035` está aplicada
+> época e estão superados — migrations `0000`–`0036` estão aplicadas no
+> projeto Supabase do mercado (`main` `e7c7132`). A `0035` e a `0036` (guia 23 etapas: estoque único, home curta, busca paginada, pausa da loja; `docs/GUIA-23-ETAPAS-0036.md`) estão aplicadas
 > (correções pré-lançamento, ver `docs/CORRECOES-PRE-LANCAMENTO-0035.md`) (rollout MFA/senha em `report`, checklist de
 > lançamento, SaaS Etapa 1a); endpoint cron de recorrência pronto sem
 > agendador externo; criação de tenant barrada por padrão. Documentação completa em

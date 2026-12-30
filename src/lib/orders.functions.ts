@@ -218,6 +218,7 @@ export type PlaceOrderResult =
         | "loyalty_insufficient"
         | "loyalty_reward_unavailable"
         | "loyalty_invalid"
+        | "orders_paused"
         | "payment_method_unavailable";
       /** Fase 22: motivo/mensagem do cupom recusado, quando error é de cupom. */
       couponError?: string;
@@ -541,6 +542,18 @@ export const placeOrder = createServerFn({ method: "POST" })
           ok: false,
           error: loyaltyCode,
           message: loyaltyErrorMessage(loyaltyCode),
+        } as PlaceOrderResult;
+      }
+      if (error?.message?.includes("orders_paused")) {
+        // 0036: pausa da loja; a mensagem depois do prefixo é a da loja.
+        const storeMessage = error.message
+          .slice(error.message.indexOf("orders_paused:") + "orders_paused:".length)
+          .trim()
+          .slice(0, 300);
+        return {
+          ok: false,
+          error: "orders_paused",
+          message: storeMessage || "A loja está temporariamente sem aceitar pedidos novos.",
         } as PlaceOrderResult;
       }
       if (error?.message?.includes("tenant_limit_exceeded")) {

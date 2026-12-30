@@ -132,6 +132,8 @@ export function SearchBox({
         available: false,
         diets: [],
         sort: "relevance",
+        page: 1,
+        pageSize: 12,
       };
       searchPage({ data: { ...filters, page: 1, pageSize: MAX_RESULTS } })
         .then((page) => {

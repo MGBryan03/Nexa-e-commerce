@@ -107,8 +107,12 @@ export interface PeriodMetrics {
   orders: number;
   avgTicket: number;
   cancelledOrders: number;
-  /** Recebido real do período; null sem payment_transactions (0015). */
+  /** Recebido líquido real (bruto − reembolsos); null sem 0015. */
   received: number | null;
+  /** Bruto das transações pagas, antes dos reembolsos. */
+  receivedGross: number | null;
+  /** Reembolsos já devolvidos nessas transações. */
+  refunds: number | null;
 }
 
 export interface DashboardAlert {
@@ -157,7 +161,10 @@ export interface AdminDashboardData {
   };
   financial: {
     available: boolean;
+    /** Líquido = bruto − reembolsos (mesmo valor de `received`). */
     received: number | null;
+    grossReceived: number | null;
+    refunds: number | null;
     pendingAmount: number | null;
     ordersWithoutPaymentRecord: number | null;
     disputedCount: number | null;
@@ -222,20 +229,54 @@ const LIVE_PAYMENT_STATUSES = [
   "disputed",
 ];
 
+/** Bruto, reembolsos e líquido das transações pagas do período. */
 function receivedFor(
   payments: DashboardPaymentRow[] | null,
   confirmedIds: Set<string>,
-): number | null {
+): { net: number; gross: number; refunds: number } | null {
   if (!payments) return null;
-  let cents = 0;
+  let gross = 0;
+  let refunds = 0;
   for (const p of payments) {
     if (p.sandbox) continue;
     if (!confirmedIds.has(p.order_id)) continue;
     if (!PAID_STATUSES.includes(p.status)) continue;
-    cents += Number(p.amount_cents) - Number(p.refunded_cents || 0);
+    gross += Number(p.amount_cents);
+    refunds += Number(p.refunded_cents || 0);
   }
-  return round2(cents / 100);
+  return {
+    gross: round2(gross / 100),
+    refunds: round2(refunds / 100),
+    net: round2((gross - refunds) / 100),
+  };
 }
+
+/** Definições exibidas no dashboard do proprietário (sem jargão). */
+export const DASHBOARD_DEFINITIONS: { term: string; definition: string }[] = [
+  {
+    term: "Faturamento confirmado",
+    definition:
+      "Total dos pedidos que a loja já confirmou no período. Pedido aguardando confirmação e cancelado ficam fora.",
+  },
+  {
+    term: "Recebido bruto",
+    definition:
+      "Soma das transações marcadas como pagas (presencial confirmado ou provedor), antes de qualquer devolução.",
+  },
+  {
+    term: "Reembolsos",
+    definition: "Parte dessas transações já devolvida ao cliente.",
+  },
+  {
+    term: "Recebido líquido",
+    definition: "Bruto menos reembolsos: o que de fato ficou na loja dessas vendas.",
+  },
+  {
+    term: "A receber",
+    definition:
+      "Faturamento confirmado menos o recebido líquido. Pedido entregue sem registro de pagamento entra aqui — nunca é presumido pago.",
+  },
+];
 
 function periodMetrics(
   orders: DashboardOrderRow[],
@@ -243,12 +284,15 @@ function periodMetrics(
 ): PeriodMetrics {
   const confirmed = orders.filter((o) => isConfirmed(o.status));
   const revenue = round2(confirmed.reduce((s, o) => s + Number(o.total), 0));
+  const received = receivedFor(payments, new Set(confirmed.map((o) => o.id)));
   return {
     revenue,
     orders: confirmed.length,
     avgTicket: confirmed.length ? round2(revenue / confirmed.length) : 0,
     cancelledOrders: orders.filter((o) => o.status === "cancelled").length,
-    received: receivedFor(payments, new Set(confirmed.map((o) => o.id))),
+    received: received?.net ?? null,
+    receivedGross: received?.gross ?? null,
+    refunds: received?.refunds ?? null,
   };
 }
 
@@ -478,6 +522,8 @@ export function buildAdminDashboard(input: BuildDashboardInput): AdminDashboardD
     financial: {
       available: financialAvailable,
       received: current.received,
+      grossReceived: current.receivedGross,
+      refunds: current.refunds,
       pendingAmount,
       ordersWithoutPaymentRecord,
       disputedCount,
@@ -523,6 +569,8 @@ export function dashboardCsv(data: AdminDashboardData): string {
       num(data.previous.received),
       pct(data.comparison.receivedPct),
     ],
+    ["recebido_bruto", num(data.financial.grossReceived), num(data.previous.receivedGross), ""],
+    ["reembolsos", num(data.financial.refunds), num(data.previous.refunds), ""],
     ["a_receber", num(data.financial.pendingAmount), "", ""],
     ["pendentes_confirmacao", String(data.pendingConfirmation.count), "", ""],
     ["entregas_hoje", String(data.deliveriesToday.total), "", ""],

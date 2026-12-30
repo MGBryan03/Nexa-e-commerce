@@ -592,3 +592,95 @@ export function suggestSubstitutions(
 
 /** Alias com o nome que a UI costuma procurar. */
 export const substitutionSuggestions = suggestSubstitutions;
+
+/* ------------------------------------------------------------------ */
+/* Etapa 09 — salvar para depois + item pendente visível               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * "Salvar para depois" mora fora do carrinho (não entra em subtotal nem
+ * pedido), persistido por dono neste aparelho: visitante e cada conta têm
+ * sua chave, para a troca de conta A→B nunca expor/mesclar a lista de A.
+ */
+export const SAVED_FOR_LATER_KEY_PREFIX = "mercado-matos-saved-for-later";
+export const savedForLaterStorageKey = (ownerId: string | null) =>
+  `${SAVED_FOR_LATER_KEY_PREFIX}:${ownerId ?? "guest"}`;
+
+export type SavedForLaterLine = CartLine & { savedAt?: string | undefined };
+
+export function parseSavedForLater(raw: string | null): SavedForLaterLine[] {
+  if (!raw) return [];
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  const list = Array.isArray(data)
+    ? data
+    : isObj(data) && Array.isArray(data["lines"])
+      ? data["lines"]
+      : [];
+  const lines: SavedForLaterLine[] = [];
+  for (const item of list) {
+    const line = toLine(item);
+    if (!line) continue;
+    const savedAt = isObj(item) ? validIso(item["savedAt"] ?? item["saved_at"]) : null;
+    lines.push({ ...line, ...(savedAt ? { savedAt } : {}) });
+  }
+  return dedupe(lines) as SavedForLaterLine[];
+}
+
+export const serializeSavedForLater = (lines: SavedForLaterLine[]) =>
+  JSON.stringify({ v: 1, lines });
+
+/** Move a linha do carrinho para "salvos para depois" (maior qty se já houver). */
+export function saveLineForLater(
+  lines: CartLine[],
+  saved: SavedForLaterLine[],
+  key: string,
+  now: Date | number = new Date(),
+): { lines: CartLine[]; saved: SavedForLaterLine[]; moved: boolean } {
+  const line = lines.find((l) => cartLineKey(l) === key);
+  if (!line) return { lines, saved, moved: false };
+  const entry: SavedForLaterLine = { ...line, savedAt: new Date(toMs(now)).toISOString() };
+  return {
+    lines: lines.filter((l) => cartLineKey(l) !== key),
+    saved: dedupe([...saved, entry]) as SavedForLaterLine[],
+    moved: true,
+  };
+}
+
+/** Devolve a linha salva ao carrinho somando à quantidade já presente. */
+export function moveSavedLineToCart(
+  lines: CartLine[],
+  saved: SavedForLaterLine[],
+  key: string,
+): { lines: CartLine[]; saved: SavedForLaterLine[]; moved: boolean } {
+  const entry = saved.find((l) => cartLineKey(l) === key);
+  if (!entry) return { lines, saved, moved: false };
+  const { savedAt: _savedAt, ...line } = entry;
+  const existing = lines.find((l) => cartLineKey(l) === key);
+  const next = existing
+    ? lines.map((l) =>
+        cartLineKey(l) === key ? { ...l, qty: Math.min(MAX_QTY, l.qty + line.qty) } : l,
+      )
+    : [...lines, line];
+  return { lines: next, saved: saved.filter((l) => cartLineKey(l) !== key), moved: true };
+}
+
+export const removeSavedLine = (saved: SavedForLaterLine[], key: string) =>
+  saved.filter((l) => cartLineKey(l) !== key);
+
+/**
+ * Linhas ainda não confirmadas pelo catálogo (produto não hidratado e
+ * ausência não confirmada): ficam visíveis como "aguardando", fora do
+ * subtotal, em vez de sumirem por falha transitória de rede.
+ */
+export function pendingCartLines(
+  lines: CartLine[],
+  byId: (id: string) => Product | undefined,
+  isKnownMissing: (id: string) => boolean,
+): CartLine[] {
+  return lines.filter((l) => !byId(l.id) && !isKnownMissing(l.id));
+}

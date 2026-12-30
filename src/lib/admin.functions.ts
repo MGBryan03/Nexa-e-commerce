@@ -127,62 +127,110 @@ export const getAdminDashboard = createServerFn({ method: "GET" })
     const fetchFrom = previousStart < weekStart ? previousStart : weekStart;
     const today = localDateString(now);
 
+    // Agregação sem truncar: leitura paginada por range (páginas de
+    // 1000, teto do PostgREST) em vez de limit/slice de mil IDs — o
+    // topProducts e o recebido não cortam em silêncio. Teto de
+    // segurança alto continua existindo e é sinalizado na tela.
+    type PageResult<T> = { data: T[]; error: { code?: string; message?: string } | null };
+    const paged = async <T>(
+      build: () => {
+        range: (
+          from: number,
+          to: number,
+        ) => PromiseLike<{ data: T[] | null; error: PageResult<T>["error"] }>;
+      },
+      cap = DASHBOARD_ORDERS_LIMIT,
+    ): Promise<PageResult<T>> => {
+      const rows: T[] = [];
+      for (let from = 0; from < cap; from += 1000) {
+        const res = await build().range(from, Math.min(from + 999, cap - 1));
+        if (res.error) return { data: rows, error: res.error };
+        rows.push(...(res.data ?? []));
+        if (!res.data || res.data.length < 1000) break;
+      }
+      return { data: rows, error: null };
+    };
+    const loosePaged = paged as <T>(build: () => never, cap?: number) => Promise<PageResult<T>>;
+
     const [orders, products, statusRows, deliveriesToday, overdue] = await Promise.all([
-      db
-        .from("orders")
-        .select("id, status, total, created_at")
-        .gte("created_at", fetchFrom.toISOString())
-        .order("created_at", { ascending: false })
-        .limit(DASHBOARD_ORDERS_LIMIT),
-      db
-        .from("products")
-        .select("id, name, stock, min_stock")
-        .not("stock", "is", null)
-        .eq("active", true)
-        .order("stock")
-        .limit(5000),
-      db
-        .from("orders")
-        .select("status, created_at")
-        .in("status", [...ACTIVE_ORDER_STATUSES])
-        .limit(5000),
-      db
-        .from("orders")
-        .select("id, status, delivery_date")
-        .eq("delivery_date", today)
-        .neq("status", "cancelled")
-        .limit(5000),
-      db
-        .from("orders")
-        .select("id, status, delivery_date")
-        .lt("delivery_date", today)
-        .in("status", [...ACTIVE_ORDER_STATUSES])
-        .limit(5000),
+      paged(() =>
+        db
+          .from("orders")
+          .select("id, status, total, created_at")
+          .gte("created_at", fetchFrom.toISOString())
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false }),
+      ),
+      paged(() =>
+        db
+          .from("products")
+          .select("id, name, stock, min_stock")
+          .not("stock", "is", null)
+          .eq("active", true)
+          .order("stock")
+          .order("id"),
+      ),
+      paged(() =>
+        db
+          .from("orders")
+          .select("status, created_at")
+          .in("status", [...ACTIVE_ORDER_STATUSES])
+          .order("created_at")
+          .order("id"),
+      ),
+      paged(() =>
+        db
+          .from("orders")
+          .select("id, status, delivery_date")
+          .eq("delivery_date", today)
+          .neq("status", "cancelled")
+          .order("id"),
+      ),
+      paged(() =>
+        db
+          .from("orders")
+          .select("id, status, delivery_date")
+          .lt("delivery_date", today)
+          .in("status", [...ACTIVE_ORDER_STATUSES])
+          .order("id"),
+      ),
     ]);
     if (orders.error) dbFail("dashboard", orders.error, "Não foi possível carregar o resumo.");
     if (products.error)
       dbFail("dashboardStock", products.error, "Não foi possível carregar o resumo.");
-    const orderRows = orders.data ?? [];
+    const orderRows = orders.data;
 
-    // Itens da semana (topProducts legado), como antes.
+    // Itens da semana (topProducts): TODOS os pedidos da semana, em
+    // lotes de 400 IDs com paginação — sem o corte antigo de mil IDs.
     const weekIds = orderRows
       .filter((o) => o.status !== "cancelled" && new Date(o.created_at) >= weekStart)
-      .map((o) => o.id)
-      .slice(0, 1000);
-    let items: { order_id: string; product_id: string; product_name: string; quantity: number }[] =
-      [];
-    if (weekIds.length) {
-      const res = await db
-        .from("order_items")
-        .select("order_id, product_id, product_name, quantity")
-        .in("order_id", weekIds);
+      .map((o) => o.id);
+    const items: {
+      order_id: string;
+      product_id: string;
+      product_name: string;
+      quantity: number;
+    }[] = [];
+    for (let i = 0; i < weekIds.length; i += 400) {
+      const chunk = weekIds.slice(i, i + 400);
+      const res = await paged(
+        () =>
+          db
+            .from("order_items")
+            .select("order_id, product_id, product_name, quantity")
+            .in("order_id", chunk)
+            .order("order_id")
+            .order("product_id"),
+        100_000,
+      );
       if (res.error)
         console.error(
           "[admin] dashboardItems",
           res.error.code ?? "",
           redactForLog(res.error.message ?? ""),
         );
-      items = res.data ?? [];
+      items.push(...res.data);
+      if (res.error) break;
     }
 
     // Recebido × pendente: payment_transactions (0015) pode não estar
@@ -210,19 +258,32 @@ export const getAdminDashboard = createServerFn({ method: "GET" })
             in: (
               column: string,
               values: string[],
-            ) => PromiseLike<{
-              data: DashboardPaymentRow[] | null;
-              error: { code?: string; message?: string } | null;
-            }>;
+            ) => {
+              order: (column: string) => {
+                range: (
+                  from: number,
+                  to: number,
+                ) => PromiseLike<{
+                  data: DashboardPaymentRow[] | null;
+                  error: { code?: string; message?: string } | null;
+                }>;
+              };
+            };
           };
         };
       };
       const rows: DashboardPaymentRow[] = [];
       for (let i = 0; i < confirmedIds.length; i += 400) {
-        const res = await looseDb
-          .from("payment_transactions")
-          .select("order_id, status, amount_cents, refunded_cents, sandbox")
-          .in("order_id", confirmedIds.slice(i, i + 400));
+        const chunk = confirmedIds.slice(i, i + 400);
+        const res = await loosePaged<DashboardPaymentRow>(
+          (() =>
+            looseDb
+              .from("payment_transactions")
+              .select("order_id, status, amount_cents, refunded_cents, sandbox")
+              .in("order_id", chunk)
+              .order("order_id")) as never,
+          100_000,
+        );
         if (res.error) {
           if (!isMissingPaymentTableError(res.error))
             console.error(
@@ -233,7 +294,7 @@ export const getAdminDashboard = createServerFn({ method: "GET" })
           payments = null;
           break;
         }
-        rows.push(...(res.data ?? []));
+        rows.push(...res.data);
       }
       if (payments) payments = rows;
     } else {
@@ -258,11 +319,11 @@ export const getAdminDashboard = createServerFn({ method: "GET" })
       now,
       orders: orderRows,
       items,
-      products: products.data ?? [],
+      products: products.data,
       payments,
-      deliveriesToday: deliveriesToday.data ?? [],
-      overdueDeliveries: overdue.data ?? [],
-      statusRows: statusRows.data ?? [],
+      deliveriesToday: deliveriesToday.data,
+      overdueDeliveries: overdue.data,
+      statusRows: statusRows.data,
       ordersTruncated: orderRows.length >= DASHBOARD_ORDERS_LIMIT,
     });
   });
@@ -291,11 +352,71 @@ export const listAdminProducts = createServerFn({ method: "GET" })
       );
     if (s.error)
       console.error("[admin] listStores", s.error.code ?? "", redactForLog(s.error.message ?? ""));
+    // Vendidos por produto (pedidos confirmados em diante) para a
+    // fila de qualidade priorizar o que o cliente mais compra.
+    // Paginado por range/lotes; erro vira soldQtyAvailable=false e a
+    // tela ordena só por pendências, sem inventar venda.
+    const soldQty: Record<string, number> = {};
+    let soldQtyAvailable = true;
+    const confirmedIds: string[] = [];
+    for (let from = 0; ; from += 1000) {
+      const res = await context.supabase
+        .from("orders")
+        .select("id")
+        .in("status", [
+          "confirmed",
+          "preparing",
+          "ready_for_delivery",
+          "out_for_delivery",
+          "delivered",
+        ])
+        .order("id")
+        .range(from, from + 999);
+      if (res.error) {
+        soldQtyAvailable = false;
+        console.error(
+          "[admin] soldQtyOrders",
+          res.error.code ?? "",
+          redactForLog(res.error.message ?? ""),
+        );
+        break;
+      }
+      confirmedIds.push(...(res.data ?? []).map((o) => o.id));
+      if (!res.data || res.data.length < 1000) break;
+    }
+    if (soldQtyAvailable) {
+      for (let i = 0; i < confirmedIds.length && soldQtyAvailable; i += 400) {
+        const chunk = confirmedIds.slice(i, i + 400);
+        for (let from = 0; ; from += 1000) {
+          const res = await context.supabase
+            .from("order_items")
+            .select("product_id, quantity")
+            .in("order_id", chunk)
+            .order("order_id")
+            .order("product_id")
+            .range(from, from + 999);
+          if (res.error) {
+            soldQtyAvailable = false;
+            console.error(
+              "[admin] soldQtyItems",
+              res.error.code ?? "",
+              redactForLog(res.error.message ?? ""),
+            );
+            break;
+          }
+          for (const item of res.data ?? [])
+            soldQty[item.product_id] = (soldQty[item.product_id] ?? 0) + Number(item.quantity);
+          if (!res.data || res.data.length < 1000) break;
+        }
+      }
+    }
     return {
       products: p.data ?? [],
       categories: c.data ?? [],
       variants: v.data ?? [],
       stores: s.data ?? [],
+      soldQty,
+      soldQtyAvailable,
     };
   });
 
@@ -393,7 +514,11 @@ export type StoreSettingsInput = Pick<Tables<"stores">, "slug" | "name"> &
       | "address"
       | "active"
     >
-  >;
+  > & {
+    // 0036 (tipos gerados ainda sem as colunas): pausa de pedidos novos.
+    orders_paused?: boolean;
+    orders_paused_message?: string | null;
+  };
 
 export const saveProduct = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -402,6 +527,7 @@ export const saveProduct = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, "products.edit");
+    const existingVariantIds = new Set<string>();
     if (!data.isNew) {
       const { data: existing } = await context.supabase
         .from("products")
@@ -422,6 +548,7 @@ export const saveProduct = createServerFn({ method: "POST" })
             .select("id, price, old_price")
             .eq("product_id", data.product.id);
           const byId = new Map((existingVariants ?? []).map((v) => [v.id, v]));
+          for (const v of existingVariants ?? []) existingVariantIds.add(v.id);
           for (const variant of data.variants) {
             const before = byId.get(variant.id);
             if (!before) continue;
@@ -438,8 +565,12 @@ export const saveProduct = createServerFn({ method: "POST" })
         );
       }
     }
+    // Estoque único: edição genérica nunca grava `stock` (aba antiga
+    // aberta antes de uma venda não ressuscita saldo). Só produto NOVO
+    // usa stock como estoque inicial (trigger cria saldo + abertura).
+    const { stock: _ignoredStock, ...productWithoutStock } = data.product;
     const row = {
-      ...data.product,
+      ...(data.isNew ? data.product : productWithoutStock),
       ...(data.product.slug ? {} : data.isNew ? { slug: data.product.id.toLowerCase() } : {}),
       ...(data.product.images ? { image_url: data.product.images[0] ?? null } : {}),
       emoji: data.product.emoji || "🛒",
@@ -472,19 +603,39 @@ export const saveProduct = createServerFn({ method: "POST" })
         if (seen.has(variant.id)) throw new Error("Variação duplicada na lista.");
         seen.add(variant.id);
       }
-      const rows = data.variants.map((variant) =>
-        Object.fromEntries(
+      // Variação existente: edição sem `stock` (saldo único). Variação
+      // nova: stock é estoque inicial (saldo + movimento de abertura).
+      const toRow = (variant: (typeof data.variants)[number], keepStock: boolean) => {
+        const { stock: _variantStock, ...withoutStock } = variant;
+        return Object.fromEntries(
           Object.entries({
-            ...variant,
+            ...(keepStock ? variant : withoutStock),
             product_id: row.id,
             store_id: variant.store_id ?? data.product.store_id ?? null,
           }).filter(([, value]) => value !== undefined),
-        ),
-      ) as TablesInsert<"product_variants">[];
-      if (rows.length) {
+        ) as TablesInsert<"product_variants">;
+      };
+      const newVariants = data.variants.filter((v) => !existingVariantIds.has(v.id));
+      const keptVariants = data.variants.filter((v) => existingVariantIds.has(v.id));
+      if (newVariants.length) {
+        const ins = await context.supabase
+          .from("product_variants")
+          .insert(newVariants.map((v) => toRow(v, true)));
+        if (ins.error)
+          dbFail(
+            "saveProductVariants",
+            ins.error,
+            ins.error.code === "23505"
+              ? "Já existe uma variação com esse código, SKU ou EAN nesta loja."
+              : "Produto salvo, mas não foi possível salvar as variações.",
+          );
+      }
+      for (const variant of keptVariants) {
         const up = await context.supabase
           .from("product_variants")
-          .upsert(rows, { onConflict: "id" });
+          .update(toRow(variant, false))
+          .eq("id", variant.id)
+          .eq("product_id", row.id);
         if (up.error)
           dbFail(
             "saveProductVariants",
@@ -658,22 +809,42 @@ export const importAdminProducts = createServerFn({ method: "POST" })
     for (const [storeId, domains] of importDomains) {
       await assertErpAuthorityAllowsPriceEdit(context.supabase, storeId, [...domains]);
     }
-    const rows = preview.products.map(
-      (p) =>
-        Object.fromEntries(
-          Object.entries(p).filter(([, v]) => v !== undefined),
-        ) as TablesInsert<"products">,
-    );
-    const { error } = await context.supabase
-      .from("products")
-      .upsert(rows, { onConflict: "id", defaultToNull: false });
-    if (error)
-      dbFail(
-        "import_write",
-        error,
-        "Importação não realizada: verifique códigos únicos e departamentos.",
-      );
-    return { count: rows.length };
+    // CSV de cadastro: existente atualiza SEM stock (saldo único; a
+    // prévia já preserva e avisa), novo insere com estoque inicial.
+    // Separados porque upsert misto preencheria a coluna ausente.
+    const toRow = (p: (typeof preview.products)[number], keepStock: boolean) => {
+      const { stock: _csvStock, ...withoutStock } = p;
+      return Object.fromEntries(
+        Object.entries(keepStock ? p : withoutStock).filter(([, v]) => v !== undefined),
+      ) as TablesInsert<"products">;
+    };
+    const newRows = preview.products
+      .filter((p) => !existingById.has(p.id))
+      .map((p) => toRow(p, true));
+    const updateRows = preview.products
+      .filter((p) => existingById.has(p.id))
+      .map((p) => toRow(p, false));
+    if (newRows.length) {
+      const { error } = await context.supabase.from("products").insert(newRows);
+      if (error)
+        dbFail(
+          "import_write",
+          error,
+          "Importação não realizada: verifique códigos únicos e departamentos.",
+        );
+    }
+    if (updateRows.length) {
+      const { error } = await context.supabase
+        .from("products")
+        .upsert(updateRows, { onConflict: "id", defaultToNull: false });
+      if (error)
+        dbFail(
+          "import_write",
+          error,
+          "Importação não realizada: verifique códigos únicos e departamentos.",
+        );
+    }
+    return { count: preview.products.length, warnings: preview.warnings };
   });
 
 export const bulkProductStatus = createServerFn({ method: "POST" })
@@ -748,9 +919,12 @@ export const saveProductVariant = createServerFn({ method: "POST" })
         );
       }
     }
+    // Edição de variação existente nunca grava stock (saldo único);
+    // variação nova usa stock como estoque inicial.
+    const { stock: _ignoredVariantStock, ...variantWithoutStock } = data.variant;
     const row = Object.fromEntries(
       Object.entries({
-        ...data.variant,
+        ...(data.isNew ? data.variant : variantWithoutStock),
         store_id: data.variant.store_id ?? product.store_id ?? null,
       }).filter(([, value]) => value !== undefined),
     ) as TablesInsert<"product_variants">;
@@ -819,6 +993,9 @@ export const duplicateProduct = createServerFn({ method: "POST" })
       external_id: null,
       sync_version: 0,
       synced_at: null,
+      // Cópia não herda saldo: nasce com estoque desconhecido até
+      // contagem/ajuste (duplicar cadastro não duplica mercadoria).
+      stock: null,
       status: "inactive",
       active: false,
     };
@@ -855,6 +1032,7 @@ export const duplicateProduct = createServerFn({ method: "POST" })
           external_id: null,
           sync_version: 0,
           synced_at: null,
+          stock: null,
           status: "inactive",
         } as TablesInsert<"product_variants">;
       });
@@ -870,8 +1048,9 @@ export const duplicateProduct = createServerFn({ method: "POST" })
   });
 
 /**
- * Edição em lote de campos seguros (status, departamento, estoque absoluto,
- * ajuste percentual de preço). Preço percentual lê os preços atuais no
+ * Edição em lote de campos seguros (status, departamento, ajuste
+ * percentual de preço; estoque nunca — saldo único, ver schema).
+ * Preço percentual lê os preços atuais no
  * servidor e grava linha a linha arredondando a centavos; se o novo preço
  * alcançar o preço "de", a promoção é limpa. Não é atômico entre linhas.
  */
@@ -895,7 +1074,6 @@ export const bulkEditProducts = createServerFn({ method: "POST" })
       patch.status = data.status;
       patch.active = data.status === "active";
     }
-    if (data.stock !== undefined) patch.stock = data.stock;
     if (data.category_slug !== undefined) {
       const { data: category, error: categoryError } = await db
         .from("categories")

@@ -17,7 +17,7 @@ describe("Fase 37 — contrato SEO/performance/acessibilidade", () => {
 
   it("carrinho só remove linha confirmada ausente", () => {
     const cart = read("src/lib/cart.tsx");
-    expect(cart).toContain("ensureProductsByIds(lines.map");
+    expect(cart).toContain("ensureProductsByIds(ids)");
     expect(cart).toContain("isKnownMissing(l.id)");
   });
 

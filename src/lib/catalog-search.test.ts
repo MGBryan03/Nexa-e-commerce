@@ -62,6 +62,8 @@ const base: CatalogFilters = {
   available: false,
   diets: [],
   sort: "relevance",
+  page: 1,
+  pageSize: 12,
 };
 const ids = (list: Product[]) => list.map((p) => p.id);
 
@@ -365,6 +367,8 @@ describe("codec de URL", () => {
     available: true,
     diets: ["lactoseFree", "vegan"],
     sort: "popularity",
+    page: 3,
+    pageSize: 24,
   };
   it("roundtrip completo", () => {
     const search = filtersToSearch(full);
@@ -380,6 +384,8 @@ describe("codec de URL", () => {
       available: "1",
       diet: "lactoseFree,vegan",
       sort: "popularity",
+      pagina: "3",
+      tamanho: "24",
     });
     expect(parseCatalogSearch(search)).toEqual(full);
   });
@@ -418,6 +424,25 @@ describe("codec de URL", () => {
     expect(f.max).toBeUndefined();
     expect(f.offers).toBe(false);
     expect(f.available).toBe(false);
+  });
+  it("página/tamanho: padrão omitido, inválido volta ao padrão", () => {
+    expect(filtersToSearch({ ...base, page: 1, pageSize: 12 })).toEqual({});
+    expect(filtersToSearch({ ...base, page: 2, pageSize: 24 })).toEqual({
+      pagina: "2",
+      tamanho: "24",
+    });
+    expect(parseCatalogSearch({ pagina: "4", tamanho: "24" })).toMatchObject({
+      page: 4,
+      pageSize: 24,
+    });
+    expect(parseCatalogSearch({ pagina: "-2", tamanho: "20" })).toMatchObject({
+      page: 1,
+      pageSize: 12,
+    });
+    expect(parseCatalogSearch({ pagina: "abc", tamanho: "999" })).toMatchObject({
+      page: 1,
+      pageSize: 12,
+    });
   });
   it("números como number/string, vírgula decimal e min>max corrigido", () => {
     const f = parseCatalogSearch({ min: "50,50", max: 10, offers: true, available: 1 });

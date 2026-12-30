@@ -4,7 +4,11 @@ import { useServerFn } from "@tanstack/react-start";
 import { Loading } from "@/components/Loading";
 import { formatBRL } from "@/data/products";
 import { getAdminDashboard } from "@/lib/admin.functions";
-import { dashboardCsv, type DashboardDays } from "@/lib/admin-dashboard-core";
+import {
+  DASHBOARD_DEFINITIONS,
+  dashboardCsv,
+  type DashboardDays,
+} from "@/lib/admin-dashboard-core";
 
 /**
  * Fase 28 — dashboard real do /admin.
@@ -112,21 +116,63 @@ export function DashboardPanel({ onNavigate }: { onNavigate: (module: string) =>
     data.pendingConfirmation.count === 0 &&
     data.deliveriesToday.total === 0;
 
-  const stat = (label: string, value: string, extra?: React.ReactNode, module?: string) => (
-    <div className={card}>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="text-xl font-bold">{value}</p>
-      {extra ? <div className="mt-1">{extra}</div> : null}
-      {module ? (
-        <button
-          className="mt-2 text-xs font-semibold text-primary underline"
-          onClick={() => onNavigate(module)}
-        >
-          Ver detalhes
-        </button>
-      ) : null}
-    </div>
-  );
+  const stat = (label: string, value: string, extra?: React.ReactNode, module?: string) => {
+    const body = (
+      <>
+        <p className="text-xs text-muted-foreground">{label}</p>
+        <p className="text-xl font-bold">{value}</p>
+        {extra ? <div className="mt-1">{extra}</div> : null}
+        {module ? (
+          <span className="mt-2 block text-xs font-semibold text-primary underline">
+            Ver detalhes
+          </span>
+        ) : null}
+      </>
+    );
+    // Pendência clicável no cartão inteiro (alvo grande no celular).
+    return module ? (
+      <button
+        type="button"
+        className={`${card} text-left hover:bg-muted`}
+        onClick={() => onNavigate(module)}
+        aria-label={`${label}: ${value}. Abrir detalhes`}
+      >
+        {body}
+      </button>
+    ) : (
+      <div className={card}>{body}</div>
+    );
+  };
+  const pendencies: { label: string; module: string }[] = [
+    ...(data.pendingConfirmation.count > 0
+      ? [
+          {
+            label: `${data.pendingConfirmation.count} pedido(s) aguardando confirmação`,
+            module: "pedidos",
+          },
+        ]
+      : []),
+    ...(data.overdueDeliveries > 0
+      ? [{ label: `${data.overdueDeliveries} entrega(s) atrasada(s)`, module: "pedidos" }]
+      : []),
+    ...((data.financial.ordersWithoutPaymentRecord ?? 0) > 0
+      ? [
+          {
+            label: `${data.financial.ordersWithoutPaymentRecord} pedido(s) sem registro de pagamento`,
+            module: "financeiro",
+          },
+        ]
+      : []),
+    ...((data.financial.disputedCount ?? 0) > 0
+      ? [{ label: `${data.financial.disputedCount} pagamento(s) em disputa`, module: "financeiro" }]
+      : []),
+    ...(data.stock.outOfStockCount > 0
+      ? [{ label: `${data.stock.outOfStockCount} produto(s) esgotado(s)`, module: "estoque" }]
+      : []),
+    ...(data.stock.criticalCount > 0
+      ? [{ label: `${data.stock.criticalCount} produto(s) em estoque crítico`, module: "estoque" }]
+      : []),
+  ];
 
   return (
     <div className="space-y-6">
@@ -161,7 +207,23 @@ export function DashboardPanel({ onNavigate }: { onNavigate: (module: string) =>
           <Comparison pct={data.comparison.avgTicketPct} />,
         )}
         {stat(
-          "Recebido (registro real)",
+          "Recebido bruto",
+          data.financial.available && data.financial.grossReceived != null
+            ? formatBRL(data.financial.grossReceived)
+            : "Indisponível",
+          <span className="text-xs text-muted-foreground">antes das devoluções</span>,
+          "financeiro",
+        )}
+        {stat(
+          "Reembolsos",
+          data.financial.available && data.financial.refunds != null
+            ? formatBRL(data.financial.refunds)
+            : "Indisponível",
+          <span className="text-xs text-muted-foreground">já devolvido ao cliente</span>,
+          "financeiro",
+        )}
+        {stat(
+          "Recebido líquido (bruto − reembolsos)",
           data.financial.available && data.financial.received != null
             ? formatBRL(data.financial.received)
             : "Indisponível",
@@ -212,6 +274,41 @@ export function DashboardPanel({ onNavigate }: { onNavigate: (module: string) =>
           <span className="text-xs text-muted-foreground">críticos / esgotados (ativos)</span>,
           "estoque",
         )}
+      </div>
+
+      <div className={card}>
+        <h2 className="mb-2 font-semibold">Pendências do proprietário</h2>
+        {pendencies.length ? (
+          <ul className="space-y-2 text-sm">
+            {pendencies.map((p) => (
+              <li key={p.label}>
+                <button
+                  type="button"
+                  className="w-full rounded-lg border border-border p-3 text-left font-medium hover:bg-muted"
+                  onClick={() => onNavigate(p.module)}
+                >
+                  {p.label} →
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Nenhuma pendência agora: sem confirmação esperando, entrega atrasada, pagamento sem
+            registro ou estoque zerado nos registros lidos.
+          </p>
+        )}
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer font-semibold">O que cada número significa</summary>
+          <dl className="mt-2 space-y-2">
+            {DASHBOARD_DEFINITIONS.map((d) => (
+              <div key={d.term}>
+                <dt className="font-medium">{d.term}</dt>
+                <dd className="text-muted-foreground">{d.definition}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       </div>
 
       {data.alerts.length ? (

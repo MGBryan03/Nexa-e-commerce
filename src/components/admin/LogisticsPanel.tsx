@@ -30,6 +30,7 @@ import {
   type LogisticsConfig,
   type LogisticsQueueOrder,
 } from "@/lib/logistics.functions";
+import { quoteDeliveryRule } from "@/lib/ops-operation-core";
 
 /**
  * Painel de Logística (Fase 27) — aba do /admin.
@@ -267,6 +268,7 @@ export function LogisticsPanel() {
         migrationApplied={migrationApplied}
         run={run}
       />
+      <CepSimulatorSection cfg={cfg} />
       <SettingsSection cfg={cfg} run={run} />
       <SlotsSection cfg={cfg} run={run} />
       <ZonesSection cfg={cfg} run={run} />
@@ -576,6 +578,149 @@ function CouriersSection({
       >
         {form.id ? "Salvar entregador" : "Cadastrar entregador"}
       </button>
+    </section>
+  );
+}
+
+/**
+ * Etapa 10 — simulador de CEP do admin. Usa a configuração real já
+ * carregada (settings/zones/slots/closures do banco) e a MESMA regra
+ * pura do quote do checkout (quoteDeliveryRule): zona, taxa própria
+ * ou padrão, frete grátis, pedido mínimo e próximas janelas. A
+ * lotação da faixa só o pedido confirma (capacidade sob trava).
+ */
+function CepSimulatorSection({ cfg }: { cfg: LogisticsConfig }) {
+  const [cep, setCep] = useState("");
+  const [subtotal, setSubtotal] = useState("");
+  const subtotalCents = Math.round(
+    (Number(subtotal.replace(/\./g, "").replace(",", ".")) || 0) * 100,
+  );
+  const quote =
+    cep.replace(/\D/g, "").length >= 8
+      ? quoteDeliveryRule({
+          cep,
+          subtotalCents,
+          settings: {
+            minOrderCents: Math.round(cfg.settings.minOrder * 100),
+            feeCents: Math.round(cfg.settings.fee * 100),
+            freeThresholdCents:
+              cfg.settings.freeThreshold == null
+                ? null
+                : Math.round(cfg.settings.freeThreshold * 100),
+            deliveryEnabled: cfg.settings.deliveryEnabled,
+            pickupEnabled: cfg.settings.pickupEnabled,
+            minLeadMinutes: cfg.settings.minLeadMinutes,
+            maxDaysAhead: cfg.settings.maxDaysAhead,
+          },
+          zones: cfg.zones.map((z) => ({
+            name: z.name,
+            cepStart: z.cepStart,
+            cepEnd: z.cepEnd,
+            feeOverrideCents: z.feeOverride == null ? null : Math.round(z.feeOverride * 100),
+            active: z.active,
+          })),
+          slots: cfg.slots,
+          closures: cfg.closures,
+        })
+      : null;
+  return (
+    <section className={card} aria-label="Simulador de CEP">
+      <h2 className="mb-1 text-lg font-bold">Simulador de CEP (cotação do checkout)</h2>
+      <p className="mb-3 text-sm text-muted-foreground">
+        Mesma regra que o cliente vê na revisão: região ativa, taxa da região ou padrão, frete
+        grátis, pedido mínimo e janelas. Não cria pedido nem reserva faixa.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <label className="text-sm">
+          CEP
+          <input
+            className={`${input} block w-40`}
+            inputMode="numeric"
+            placeholder="00000-000"
+            value={cep}
+            onChange={(e) => setCep(e.target.value)}
+            aria-label="CEP para simular"
+          />
+        </label>
+        <label className="text-sm">
+          Subtotal de mercadoria (R$)
+          <input
+            className={`${input} block w-44`}
+            inputMode="decimal"
+            placeholder="Ex.: 80,00"
+            value={subtotal}
+            onChange={(e) => setSubtotal(e.target.value)}
+            aria-label="Subtotal para simular"
+          />
+        </label>
+      </div>
+      {quote && (
+        <div className="mt-3 space-y-1 text-sm" role="status">
+          {!quote.validCep ? (
+            <p className="text-destructive">CEP inválido (8 números, não repetidos).</p>
+          ) : !quote.deliveryEnabled ? (
+            <p className="text-destructive">
+              Entrega desativada na configuração — o checkout recusa entrega neste CEP.
+            </p>
+          ) : !quote.served ? (
+            <p className="text-destructive">
+              Fora da área: nenhuma região ativa cobre este CEP. O checkout recusa a entrega
+              {quote.pickupEnabled ? "; retirada continua possível" : ""}.
+            </p>
+          ) : (
+            <>
+              <p>
+                <strong>{quote.zoneName ?? "Região atendida"}</strong> (CEP {quote.zoneRange}) ·
+                taxa{" "}
+                {quote.freeShipping ? (
+                  <>
+                    grátis neste subtotal (taxa seria {formatBRL((quote.baseFeeCents ?? 0) / 100)})
+                  </>
+                ) : (
+                  <>
+                    {formatBRL((quote.feeCents ?? 0) / 100)} (
+                    {quote.feeSource === "zone" ? "taxa própria da região" : "taxa padrão"})
+                  </>
+                )}
+              </p>
+              <p>
+                Pedido mínimo {formatBRL((quote.minOrderCents ?? 0) / 100)}
+                {quote.belowMinimum ? (
+                  <>
+                    {" "}
+                    —{" "}
+                    <span className="font-semibold text-destructive">
+                      faltam {formatBRL(quote.missingForMinimumCents / 100)}
+                    </span>
+                  </>
+                ) : (
+                  " — atingido neste subtotal"
+                )}
+                {quote.freeThresholdCents != null && !quote.freeShipping && (
+                  <>
+                    {" "}
+                    · frete grátis a partir de {formatBRL(
+                      quote.freeThresholdCents / 100,
+                    )} (faltam {formatBRL((quote.missingForFreeCents ?? 0) / 100)})
+                  </>
+                )}
+              </p>
+              <p>
+                Próximas janelas:{" "}
+                {quote.nextWindows.length
+                  ? quote.nextWindows
+                      .map((w) => `${w.day.split("-").reverse().join("/")} ${w.label}`)
+                      .join(" · ")
+                  : "nenhuma janela aberta na regra (dias/faixas/bloqueios)"}
+                <span className="text-muted-foreground">
+                  {" "}
+                  — lotação da faixa é confirmada no pedido.
+                </span>
+              </p>
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }

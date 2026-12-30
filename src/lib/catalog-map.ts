@@ -153,7 +153,11 @@ export function mapStoreBranding(
     | "contact_whatsapp"
     | "contact_email"
     | "address"
-  >,
+  > & {
+    // 0036 (tipos gerados ainda sem as colunas).
+    orders_paused?: boolean | null;
+    orders_paused_message?: string | null;
+  },
 ): StoreBranding {
   return {
     id: r.id,
@@ -164,5 +168,7 @@ export function mapStoreBranding(
     ...(r.contact_whatsapp ? { contactWhatsapp: r.contact_whatsapp } : {}),
     ...(r.contact_email ? { contactEmail: r.contact_email } : {}),
     ...(r.address ? { address: r.address } : {}),
+    ...(r.orders_paused ? { ordersPaused: true } : {}),
+    ...(r.orders_paused_message ? { ordersPausedMessage: r.orders_paused_message } : {}),
   };
 }
