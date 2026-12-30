@@ -28,6 +28,7 @@ const EXPECTED_ORDER = [
   "integracoes",
   "funcionarios-permissoes",
   "logs-auditoria",
+  "saas-superadmin",
   "configuracoes",
 ];
 
@@ -140,6 +141,7 @@ describe("registry de módulos do admin", () => {
       integracoes: "integrations.view",
       "funcionarios-permissoes": "employees.view",
       "logs-auditoria": "audit.view",
+      "saas-superadmin": "settings.administer",
       configuracoes: "settings.view",
     };
     for (const m of ADMIN_MODULES) {

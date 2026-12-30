@@ -11,6 +11,7 @@ import {
   BarChart3,
   Bell,
   Boxes,
+  Building2,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -66,6 +67,7 @@ const MODULE_ICONS: Record<AdminModuleKey, LucideIcon> = {
   integracoes: Plug,
   "funcionarios-permissoes": UserCog,
   "logs-auditoria": ScrollText,
+  "saas-superadmin": Building2,
   configuracoes: Settings,
 };
 

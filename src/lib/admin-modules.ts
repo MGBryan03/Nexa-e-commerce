@@ -34,7 +34,8 @@ export type AdminModuleKey =
   | "integracoes"
   | "funcionarios-permissoes"
   | "logs-auditoria"
-  | "configuracoes";
+  | "configuracoes"
+  | "saas-superadmin";
 
 /** Painéis reais existentes. Produtos e Departamentos compartilham o mesmo. */
 export type AdminPanelId =
@@ -53,7 +54,8 @@ export type AdminPanelId =
   | "audit"
   | "assistant"
   | "bi"
-  | "config";
+  | "config"
+  | "saas";
 
 export interface AdminModuleDef {
   key: AdminModuleKey;
@@ -188,6 +190,16 @@ export const ADMIN_MODULES: readonly AdminModuleDef[] = [
     available: true,
     panel: "audit",
     requiredPermission: "audit.view",
+  },
+  {
+    // Fase 39: superadmin da plataforma. A navegação exige
+    // settings.administer (proprietário/administrador), mas quem
+    // impõe é o servidor: saas.functions exige is_platform_admin.
+    key: "saas-superadmin",
+    label: "SaaS (superadmin)",
+    available: true,
+    panel: "saas",
+    requiredPermission: "settings.administer",
   },
   {
     key: "configuracoes",

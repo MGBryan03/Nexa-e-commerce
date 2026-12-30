@@ -276,3 +276,11 @@
 - [x] LGPD: privacy_requests assistida, consent_events append-only, export_my_data curado, retenção configurável + purge dry-run, política/termos rascunho validação jurídica
 - [x] /healthz, redactForLog, .env.example/gitignore; backup/monitor não declarados sem evidência
 - [x] 0030 descartável cadeia completa + aplicada gslydyfzyzukxkpjzhxx smoke real
+
+# Fase 39 — SaaS multi-tenant: estrutura SaaS aditiva 0031 aplicada + auditoria (operação multi-empresa NÃO ativada)
+> Contrato/auditoria em `docs/FASE39-SAAS-MULTITENANT.md`. Não reverte a loja única nem autoriza produção multi-empresa.
+- [x] Auditoria por grep das migrations 0000–0030 + src: 100 tabelas, 20 com `store_id` (19 nullable, só `store_members` NOT NULL), 79 sem + `stores`; singletons globais (entrega/fidelidade/assistente/retenção), RBAC/funcionários/CRM/busca sem loja, nenhuma FK composta
+- [x] RLS/RPC/storage/jobs/integrações auditados: autorização é `has_role(admin)`/RBAC global, `is_store_member` não protege tabela comercial, NULL = visível/vale p/ todas, bucket único sem prefixo por loja, pg_cron ausente, pagamento/ERP seguem desativados
+- [x] Limites honestos registrados: queries vitrine/admin sem filtro de loja, cache/SW/localStorage sem tenant, branding `stores` desconectado (slug `nexxa-ecommerce` × `mercado-matos` da 0028; fonte real é `src/config/store.ts`), receitas estáticas no código
+- [x] Plano incremental expand→contract (Etapas 0–6) com backup/restore provado, validação cross-tenant e rollback por flag/deploy; custos a avaliar sem número inventado (cópia × banco compartilhado × projeto por tenant)
+- [ ] Decidir modelo (Etapa 0) e aprovar cada etapa separadamente; produção multi-tenant só com aprovação explícita — até lá outro mercado = cópia em deploy/banco próprios

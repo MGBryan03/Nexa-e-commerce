@@ -32,6 +32,7 @@ const PromotionsPanel = lazyPanel(
 );
 const StockPanel = lazyPanel(() => import("@/components/admin/StockPanel"), "StockPanel");
 const RbacPanel = lazyPanel(() => import("@/components/admin/RbacPanel"), "RbacPanel");
+const SaasPanel = lazyPanel(() => import("@/components/admin/SaasPanel"), "SaasPanel");
 const AuditPanel = lazyPanel(() => import("@/components/admin/RbacPanel"), "AuditPanel");
 import { AcceptInviteForm } from "@/components/admin/RbacPanel";
 import { Header } from "@/components/Header";
@@ -194,6 +195,8 @@ function AdminModulePanel({
           <AssistantInsightsPanel />
         </div>
       );
+    case "saas-superadmin":
+      return <SaasPanel />;
     case "configuracoes":
       return <ConfigPanel onNavigate={onNavigate} />;
     case "visao-geral":
