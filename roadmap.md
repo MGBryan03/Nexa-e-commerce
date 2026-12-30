@@ -268,3 +268,11 @@
 - [x] Performance: painéis admin lazy (825k→25k chunk inicial), gaveta/PWA/toasts lazy (Header 343k→21k, home 433k→360k), srcset só do padrão real da mídia, hero fetchPriority; LCP/INP/CLS não medidos (sem ferramenta real neste ambiente)
 - [x] WCAG 2.2 AA: skip link, landmarks/breadcrumb aria-current, contraste dark #ff5252/#171717 5,62:1 (claro #e00202/branco 5,03:1), foco 3px+forced-colors, reduced motion, th scope, labels de busca, alvos 44px
 - [x] 0029 descartável cadeia completa + idempotente e aplicada gslydyfzyzukxkpjzhxx (210 ativos, contagens somam 210, 6 índices, facetas 88/0/3)
+
+# Fase 38 — Hardening, LGPD e infraestrutura (entregue, migration 0030 aplicada)
+> Contrato/relatório em `docs/FASE38-HARDENING-LGPD.md`.
+- [x] Auditoria auth/RLS/app/secrets/LGPD com riscos por gravidade; correções: revogação remove admin legado, reserva só equipe TTL30, JSON-LD escapado, rate limit IP confiável fail-closed, cupom limitado, getCatalog interno, RPCs anon revogadas, headers CSP/HSTS, senha 10+, aceite termos versionado
+- [x] MFA TOTP + revogar outras sessões na conta; enforcement AAL2 pendente até contas totais enrolarem/trocarem senhas transitórias
+- [x] LGPD: privacy_requests assistida, consent_events append-only, export_my_data curado, retenção configurável + purge dry-run, política/termos rascunho validação jurídica
+- [x] /healthz, redactForLog, .env.example/gitignore; backup/monitor não declarados sem evidência
+- [x] 0030 descartável cadeia completa + aplicada gslydyfzyzukxkpjzhxx smoke real

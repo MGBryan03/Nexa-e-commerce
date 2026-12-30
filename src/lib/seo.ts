@@ -77,7 +77,10 @@ export function seoHead(input: SeoInput) {
 
 export const jsonLdScript = (data: Record<string, unknown>) => ({
   type: "application/ld+json",
-  children: JSON.stringify(data),
+  children: JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026"),
 });
 
 /** Organization + GroceryStore só com contato real configurado. */

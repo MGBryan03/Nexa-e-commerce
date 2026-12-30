@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { authErrorMessage } from "@/lib/account";
+import { passwordProblem } from "@/lib/security-core";
 
 export const Route = createFileRoute("/reset-password")({
   head: () =>
@@ -41,7 +42,8 @@ function ResetPasswordPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (password.length < 6) return setError("A senha deve ter pelo menos 6 caracteres.");
+    const pw = passwordProblem(password);
+    if (pw) return setError(pw);
     if (password !== confirm) return setError("As senhas não conferem.");
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password });

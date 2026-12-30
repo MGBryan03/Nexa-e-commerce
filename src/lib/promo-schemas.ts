@@ -372,7 +372,16 @@ const bannerShowcaseBase = {
     .optional(),
   /** media_assets.id (Fase 18), quando a imagem veio da Central de Mídia. */
   image_media_id: uuid.nullable().optional(),
-  link_url: z.string().trim().max(1000).nullable().optional(),
+  link_url: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine(
+      (v) => (v.startsWith("/") && !v.startsWith("//")) || v.startsWith("https://"),
+      "Link deve ser caminho interno ou https://",
+    )
+    .nullable()
+    .optional(),
   sort_order: z.number().int().min(0).max(100_000).default(0),
   active: z.boolean().default(true),
   starts_at: isoDateTime.nullable().optional(),

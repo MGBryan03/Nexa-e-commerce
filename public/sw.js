@@ -47,7 +47,7 @@ self.addEventListener("fetch", (e) => {
 /* Push: só chega aqui com inscrição real (VAPID) criada pelo cliente. */
 self.addEventListener("push", (e) => {
   let data = {}; try { data = e.data ? e.data.json() : {}; } catch { data = { title: "Novidade da loja", body: e.data ? e.data.text() : "" }; }
-  const url = typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/";
+  const url = typeof data.url === "string" && data.url.startsWith("/") && !data.url.startsWith("//") && !data.url.includes("\\") ? data.url : "/";
   e.waitUntil(self.registration.showNotification(String(data.title || "Novidade da loja").slice(0, 80), {
     body: String(data.body || "").slice(0, 180), icon: "/icons/icon-192.png", badge: "/icons/icon-96.png", data: { url },
   }));

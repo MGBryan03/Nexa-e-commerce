@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { parseOrThrow } from "@/lib/admin-schemas";
 import { publicDb } from "@/lib/catalog.functions";
+import { checkCheckoutRateLimit, requestIpMaterial } from "@/lib/checkout.functions";
 import {
   evaluatePromotions,
   type Promotion,
@@ -434,6 +435,16 @@ export const validateCoupon = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<ValidateCouponResult> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const couponCode = normalizeCouponCode(data.couponCode) ?? "";
+    // Fase 38: anti-enumeração de cupom (20/10min por IP confiável).
+    const rl = await checkCheckoutRateLimit(
+      supabaseAdmin,
+      "quote",
+      `coupon:${requestIpMaterial()}`,
+      20,
+      600,
+    );
+    if (!rl.allowed)
+      return { ok: false, error: "coupon_unavailable", message: COUPON_UNAVAILABLE_MESSAGE };
     const fail = (error: string): ValidateCouponResult => ({
       ok: false,
       error,

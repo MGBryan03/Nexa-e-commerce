@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { authErrorMessage } from "@/lib/account";
+import { passwordProblem } from "@/lib/security-core";
 import { Logo } from "@/components/Logo";
 
 type Mode = "login" | "signup" | "forgot";
@@ -21,6 +22,7 @@ export function AuthForms() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
+  const [accepted, setAccepted] = useState(false);
 
   const go = (m: Mode) => {
     setMode(m);
@@ -38,14 +40,21 @@ export function AuthForms() {
         if (error) return setError(authErrorMessage(error));
         toast.success(`Bem-vindo de volta à loja ${STORE_NAME}!`);
       } else if (mode === "signup") {
+        if (!accepted)
+          return setError("Aceite os termos e a política de privacidade para criar a conta.");
         if (name.trim().length < 2) return setError("Informe seu nome.");
-        if (password.length < 6) return setError("A senha deve ter pelo menos 6 caracteres.");
+        const pw = passwordProblem(password);
+        if (pw) return setError(pw);
         const { error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
           options: {
             emailRedirectTo: `${window.location.origin}/conta`,
-            data: { full_name: name.trim() },
+            data: {
+              full_name: name.trim(),
+              terms_version: "2026-12-29",
+              privacy_version: "2026-12-29",
+            },
           },
         });
         if (error) return setError(authErrorMessage(error));
@@ -135,11 +144,15 @@ export function AuthForms() {
               <input
                 type="password"
                 required
-                minLength={6}
+                minLength={10}
                 autoComplete={mode === "signup" ? "new-password" : "current-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={mode === "signup" ? "Crie uma senha (mín. 6 caracteres)" : "Sua senha"}
+                placeholder={
+                  mode === "signup"
+                    ? "Crie uma senha (mín. 10 caracteres, letras e números)"
+                    : "Sua senha"
+                }
                 aria-label="Senha"
                 className={input}
               />
@@ -148,6 +161,27 @@ export function AuthForms() {
               <p role="alert" className="animate-mm-in text-sm font-medium text-destructive">
                 {error}
               </p>
+            )}
+            {mode === "signup" && (
+              <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={accepted}
+                  onChange={(e) => setAccepted(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  Li e aceito os{" "}
+                  <a className="font-semibold text-primary underline" href="/sobre#termos">
+                    termos de uso
+                  </a>{" "}
+                  e a{" "}
+                  <a className="font-semibold text-primary underline" href="/sobre#privacidade">
+                    política de privacidade
+                  </a>{" "}
+                  (versão 2026-12-29).
+                </span>
+              </label>
             )}
             <button disabled={busy} className={primaryBtn}>
               {busy

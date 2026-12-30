@@ -60,7 +60,8 @@ export function publicDb() {
   return db;
 }
 
-export const getCatalog = createServerFn({ method: "GET" }).handler(async (): Promise<Catalog> => {
+// Fase 38: função interna do servidor (assistente), NÃO endpoint público.
+export async function getCatalog(): Promise<Catalog> {
   const db = publicDb();
   // Data local da loja (place_order usa America/Sao_Paulo): UTC faria o
   // fechamento de hoje sumir da config entre 21h e 24h BRT.
@@ -212,7 +213,7 @@ export const getCatalog = createServerFn({ method: "GET" }).handler(async (): Pr
     ...(delivery ? { delivery } : {}),
     ...(store ? { store } : {}),
   };
-});
+}
 
 /** Vagas restantes por dia/faixa (só contagens). */
 export const getSlotAvailability = createServerFn({ method: "GET" })

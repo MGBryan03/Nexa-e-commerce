@@ -1,0 +1,237 @@
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+
+// Fase 38 — segurança da conta (MFA TOTP do Supabase Auth, revogação de
+// outras sessões) e direitos LGPD (exportar dados, solicitar exclusão/
+// correção). Nada aqui promete conformidade legal automática.
+const btn =
+  "inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-dark disabled:opacity-60";
+const ghost =
+  "inline-flex h-10 items-center justify-center rounded-lg border border-input px-4 text-sm font-semibold hover:bg-accent disabled:opacity-60";
+const input =
+  "mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:border-primary";
+
+type Factor = { id: string; status: string; friendly_name?: string };
+
+export function SecurityPrivacy({ userId, email }: { userId: string; email: string }) {
+  const [factors, setFactors] = useState<Factor[]>([]);
+  const [enroll, setEnroll] = useState<{ id: string; qr: string; secret: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [requestType, setRequestType] = useState("export");
+  const [detail, setDetail] = useState("");
+
+  const loadFactors = async () => {
+    const { data } = await supabase.auth.mfa.listFactors();
+    setFactors((data?.totp ?? []) as Factor[]);
+  };
+  useEffect(() => {
+    void loadFactors();
+  }, []);
+
+  const startEnroll = async () => {
+    setBusy(true);
+    const { data, error } = await supabase.auth.mfa.enroll({
+      factorType: "totp",
+      friendlyName: "Mercado Matos",
+    });
+    setBusy(false);
+    if (error || !data) {
+      toast.error("Não foi possível iniciar o MFA. Tente novamente.");
+      return;
+    }
+    setEnroll({ id: data.id, qr: data.totp.qr_code, secret: data.totp.secret });
+  };
+
+  const verify = async () => {
+    if (!enroll) return;
+    setBusy(true);
+    const ch = await supabase.auth.mfa.challenge({ factorId: enroll.id });
+    if (ch.error || !ch.data) {
+      setBusy(false);
+      toast.error("Código não aceito. Confira o aplicativo autenticador.");
+      return;
+    }
+    const { error } = await supabase.auth.mfa.verify({
+      factorId: enroll.id,
+      challengeId: ch.data.id,
+      code: code.trim(),
+    });
+    setBusy(false);
+    if (error) {
+      toast.error("Código não aceito. Confira o aplicativo autenticador.");
+      return;
+    }
+    setEnroll(null);
+    setCode("");
+    toast.success("MFA ativado nesta conta.");
+    void loadFactors();
+  };
+
+  const removeFactor = async (id: string) => {
+    if (!window.confirm("Remover o MFA desta conta?")) return;
+    const { error } = await supabase.auth.mfa.unenroll({ factorId: id });
+    if (error) {
+      toast.error("Não foi possível remover o MFA.");
+      return;
+    }
+    toast.success("MFA removido.");
+    void loadFactors();
+  };
+
+  const revokeOthers = async () => {
+    if (!window.confirm("Encerrar as sessões em outros aparelhos?")) return;
+    const { error } = await supabase.auth.signOut({ scope: "others" });
+    if (error) {
+      toast.error("Não foi possível encerrar as outras sessões.");
+      return;
+    }
+    toast.success("Outras sessões encerradas.");
+  };
+
+  const exportData = async () => {
+    setBusy(true);
+    try {
+      // RPC curada no servidor: sem hashes, notas internas ou custo.
+      const { data, error } = await (
+        supabase as never as {
+          rpc: (fn: string) => Promise<{ data: unknown; error: unknown }>;
+        }
+      ).rpc("export_my_data");
+      if (error || !data) throw new Error("export_failed");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "meus-dados-mercado-matos.json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast.success("Arquivo com seus dados gerado.");
+    } catch {
+      toast.error("Não foi possível exportar agora.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendRequest = async () => {
+    setBusy(true);
+    const { error } = await (
+      supabase as never as {
+        from: (t: string) => {
+          insert: (v: Record<string, unknown>) => Promise<{ error: unknown }>;
+        };
+      }
+    )
+      .from("privacy_requests")
+      .insert({
+        user_id: userId,
+        request_type: requestType,
+        detail: detail.trim().slice(0, 1000) || null,
+      });
+    setBusy(false);
+    if (error) {
+      toast.error("Não foi possível registrar a solicitação.");
+      return;
+    }
+    setDetail("");
+    toast.success("Solicitação registrada. A loja responde pelo canal cadastrado.");
+  };
+
+  const verified = factors.filter((f) => f.status === "verified");
+
+  return (
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-border bg-card p-6">
+        <h2 className="font-bold text-foreground">Segurança da conta</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Autenticação em duas etapas (aplicativo autenticador) e sessões. Administradores devem
+          manter o MFA ativo.
+        </p>
+        {verified.length > 0 ? (
+          <ul className="mt-4 space-y-2 text-sm">
+            {verified.map((f) => (
+              <li key={f.id} className="flex items-center justify-between gap-3">
+                <span>MFA ativo{f.friendly_name ? ` — ${f.friendly_name}` : ""}</span>
+                <button className={ghost} onClick={() => void removeFactor(f.id)}>
+                  Remover
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : enroll ? (
+          <div className="mt-4 space-y-3">
+            <p className="text-sm">
+              Escaneie o QR no aplicativo autenticador e confirme com o código de 6 dígitos.
+            </p>
+            <img src={enroll.qr} alt="QR para ativar MFA" className="size-44 rounded-lg border" />
+            <p className="break-all text-xs text-muted-foreground">
+              Sem câmera? Chave manual: {enroll.secret}
+            </p>
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              inputMode="numeric"
+              placeholder="Código de 6 dígitos"
+              aria-label="Código MFA"
+              className={input}
+            />
+            <button
+              className={btn}
+              disabled={busy || code.length !== 6}
+              onClick={() => void verify()}
+            >
+              Confirmar MFA
+            </button>
+          </div>
+        ) : (
+          <button className={`${btn} mt-4`} disabled={busy} onClick={() => void startEnroll()}>
+            Ativar MFA
+          </button>
+        )}
+        <div className="mt-4">
+          <button className={ghost} onClick={() => void revokeOthers()}>
+            Encerrar sessões em outros aparelhos
+          </button>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-6">
+        <h2 className="font-bold text-foreground">Meus dados (LGPD)</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Exporte uma cópia dos seus dados ou solicite correção/exclusão. Registros comerciais que a
+          loja precisa conservar por obrigação legal/fiscal podem ser mantidos pelo prazo aplicável;
+          a resposta detalha o que foi feito.
+        </p>
+        <button className={`${btn} mt-4`} disabled={busy} onClick={() => void exportData()}>
+          Exportar meus dados (JSON)
+        </button>
+        <div className="mt-5 grid gap-3 sm:grid-cols-[180px_1fr_auto]">
+          <select
+            value={requestType}
+            onChange={(e) => setRequestType(e.target.value)}
+            aria-label="Tipo de solicitação"
+            className={input}
+          >
+            <option value="access">Acesso</option>
+            <option value="correction">Correção</option>
+            <option value="export">Exportação</option>
+            <option value="deletion">Exclusão</option>
+            <option value="consent_revoke">Revogar consentimento</option>
+          </select>
+          <input
+            value={detail}
+            maxLength={1000}
+            onChange={(e) => setDetail(e.target.value)}
+            placeholder="Detalhe (opcional)"
+            aria-label="Detalhe da solicitação"
+            className={input}
+          />
+          <button className={btn} disabled={busy} onClick={() => void sendRequest()}>
+            Solicitar
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

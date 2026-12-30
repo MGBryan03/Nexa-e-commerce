@@ -52,19 +52,40 @@ function SobrePage() {
 
         <section id="privacidade" className="scroll-mt-40">
           <h2 className="text-xl font-bold text-primary">Política de privacidade</h2>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Os dados informados são usados apenas para processar e entregar o seu pedido na{" "}
-            {STORE_NAME}. Não compartilhamos suas informações com terceiros para fins de
-            publicidade.
-          </p>
+          <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+            <p>
+              Coletamos os dados necessários para conta, pedido, entrega, pagamento na entrega,
+              atendimento e segurança (nome, contato, endereços, itens e histórico de compras).
+              Comunicações de marketing só são enviadas com seu consentimento por canal, que pode
+              ser revogado a qualquer momento na sua conta; mensagens do pedido são transacionais.
+            </p>
+            <p>
+              Usamos armazenamento local essencial para carrinho, listas, despensa e preferências
+              neste aparelho. Registros comerciais/fiscais são conservados pelo prazo exigido; dados
+              operacionais temporários são expurgados conforme a retenção configurada.
+            </p>
+            <p>
+              Na área Minha conta você pode corrigir dados, exportar uma cópia e solicitar acesso,
+              correção, exclusão ou revogação de consentimento. Texto em revisão para validação
+              jurídica e aprovação do estabelecimento — versão 2026-12-29.
+            </p>
+          </div>
         </section>
 
         <section id="termos" className="scroll-mt-40">
           <h2 className="text-xl font-bold text-primary">Termos de uso</h2>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Preços e disponibilidade podem variar conforme o estoque das lojas. A confirmação final
-            do pedido é feita pelo atendimento da {STORE_NAME}.
-          </p>
+          <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+            <p>
+              Preços e disponibilidade são confirmados no fechamento do pedido; se algo mudar,
+              pedimos sua nova confirmação antes de concluir. Produtos por peso têm valor final
+              conforme o peso separado, com aprovação quando houver diferença.
+            </p>
+            <p>
+              Pagamento online não está ativo: o pagamento é na entrega ou retirada, pelos meios
+              informados no checkout. Texto em revisão para validação jurídica e aprovação do
+              estabelecimento — versão 2026-12-29.
+            </p>
+          </div>
         </section>
       </main>
       <Footer />

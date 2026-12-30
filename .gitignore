@@ -30,3 +30,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Segredos locais (Fase 38): nunca versionar credenciais reais
+.env
+.env.*
+!.env.example

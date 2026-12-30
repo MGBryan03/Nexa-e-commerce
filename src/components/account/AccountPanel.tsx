@@ -24,6 +24,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Subscriptions } from "./Subscriptions";
 import { Loyalty } from "./Loyalty";
 import { Notifications } from "./Notifications";
+import { SecurityPrivacy } from "./SecurityPrivacy";
 
 const input =
   "mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:border-primary aria-[invalid=true]:border-destructive";
@@ -57,6 +58,7 @@ export function AccountPanel({ user }: { user: User }) {
           <TabsTrigger value="recorrencias">Recorrências</TabsTrigger>
           <TabsTrigger value="pontos">Pontos</TabsTrigger>
           <TabsTrigger value="notificacoes">Notificações</TabsTrigger>
+          <TabsTrigger value="seguranca">Segurança e dados</TabsTrigger>
         </TabsList>
         <TabsContent value="dados" className="space-y-6">
           <ProfileCard userId={user.id} />
@@ -70,6 +72,9 @@ export function AccountPanel({ user }: { user: User }) {
         </TabsContent>
         <TabsContent value="notificacoes">
           <Notifications userId={user.id} />
+        </TabsContent>
+        <TabsContent value="seguranca">
+          <SecurityPrivacy userId={user.id} email={user.email ?? ""} />
         </TabsContent>
       </Tabs>
     </div>

@@ -346,13 +346,11 @@ export async function resolveCheckoutUserId(db: {
 
 /** Material da chave antiabuso: IP do proxy (só entra no hash, nunca gravado). */
 export function requestIpMaterial(): string {
-  const forwarded = getRequestHeader("x-forwarded-for");
-  const ip =
-    getRequestHeader("cf-connecting-ip") ??
-    forwarded?.split(",")[0]?.trim() ??
-    getRequestHeader("x-real-ip") ??
-    "unknown";
-  return ip;
+  // Fase 38: só o header da plataforma (Cloudflare) é confiável;
+  // x-forwarded-for/x-real-ip são forjáveis fora dela e rotacionariam
+  // a chave do rate limit. Sem ele, todos caem no balde "unknown"
+  // (limite global, nunca bypass).
+  return getRequestHeader("cf-connecting-ip") ?? "unknown";
 }
 
 export type CheckoutRateAction =
@@ -383,10 +381,10 @@ export async function checkCheckoutRateLimit(
     _window_seconds: windowSeconds,
   });
   if (error || !data) {
-    if (error && !isMissingCheckoutMigrationError(error)) {
-      console.error("[checkout] rate limit", error.code, error.message);
-    }
-    return { allowed: true, migrationApplied: false };
+    // Fase 38: fail-closed — migration 0014 aplicada e provada; erro do
+    // antiabuso não libera pedido em massa.
+    if (error) console.error("[checkout] rate limit", error.code, error.message);
+    return { allowed: false, migrationApplied: false, retryAfterSeconds: 60 };
   }
   const r = data as Record<string, unknown>;
   return {

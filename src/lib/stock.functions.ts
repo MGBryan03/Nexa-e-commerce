@@ -1489,6 +1489,10 @@ export const reserveStock = createServerFn({ method: "POST" })
     // requireSupabaseAuth já exige token válido; sem user id não há dono
     // para vincular a reserva, então não reserva.
     if (!context.userId) throw new Error("Faça login para reservar o estoque do checkout.");
+    // Fase 38: endpoint sem uso na UI; reserva direta é operação de
+    // funcionário — cliente comum não pode travar o estoque da loja.
+    if (!(await isAdmin(context.supabase, context.userId)))
+      throw new Error("Reserva direta de estoque é restrita à equipe da loja.");
     const ttlMinutes =
       data.ttl_minutes ?? (data.ttl_seconds ? Math.max(1, Math.ceil(data.ttl_seconds / 60)) : null);
     // Sem checkout_key do cliente, a reserva ainda nasce vinculada ao

@@ -1089,7 +1089,8 @@ export const getReconciliationReport = createServerFn({ method: "GET" })
   });
 
 const csvCell = (value: string | number | null | undefined): string => {
-  const text = value == null ? "" : String(value);
+  const raw = value == null ? "" : String(value);
+  const text = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw; // anti-fórmula (Fase 38)
   return /[",\n;]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 

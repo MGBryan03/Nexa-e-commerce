@@ -513,7 +513,7 @@ export const reserveStockSchema = z
       .min(MIN_RESERVATION_TTL_SECONDS, "Reserva mínima: 1 minuto.")
       .max(MAX_RESERVATION_TTL_SECONDS, "Reserva máxima: 24 horas.")
       .optional(),
-    ttl_minutes: z.number().int().min(1).max(10080).optional(),
+    ttl_minutes: z.number().int().min(1).max(30).optional(),
     idempotency_key: idempotencyKey,
   })
   .strict()
