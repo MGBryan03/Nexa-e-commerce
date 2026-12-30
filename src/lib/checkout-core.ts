@@ -840,3 +840,86 @@ export function abandonmentEligibility(input: AbandonmentInput): AbandonmentElig
 /** Atalho booleano de `abandonmentEligibility`. */
 export const isAbandonmentReminderEligible = (input: AbandonmentInput) =>
   abandonmentEligibility(input).eligible;
+
+/* ------------------------------------------------------------------ */
+/* price_changed do servidor: expected -> current por linha            */
+/* ------------------------------------------------------------------ */
+
+/** Problem de preço devolvido pelo placeOrder (centavos, por unidade/pacote). */
+export type ServerPriceChange = {
+  productId: string;
+  variantId?: string | undefined;
+  expectedUnitPriceCents: number;
+  currentUnitPriceCents: number;
+};
+
+/** Extrai só os problems `price_changed` bem-formados da resposta do servidor. */
+export function serverPriceChanges(
+  problems:
+    | readonly {
+        product_id: string;
+        variant_id?: string | undefined;
+        reason: string;
+        expected_unit_price_cents?: number | undefined;
+        current_unit_price_cents?: number | undefined;
+      }[]
+    | null
+    | undefined,
+): ServerPriceChange[] {
+  const out: ServerPriceChange[] = [];
+  for (const p of problems ?? []) {
+    if (p.reason !== "price_changed") continue;
+    if (
+      typeof p.expected_unit_price_cents !== "number" ||
+      typeof p.current_unit_price_cents !== "number" ||
+      !Number.isFinite(p.expected_unit_price_cents) ||
+      !Number.isFinite(p.current_unit_price_cents)
+    )
+      continue;
+    out.push({
+      productId: p.product_id,
+      ...(p.variant_id ? { variantId: p.variant_id } : {}),
+      expectedUnitPriceCents: Math.round(p.expected_unit_price_cents),
+      currentUnitPriceCents: Math.round(p.current_unit_price_cents),
+    });
+  }
+  return out;
+}
+
+export type PriceChangeLine = ServerPriceChange & {
+  /** Unidades cobradas na linha (peso = 1 pacote). */
+  qty: number;
+  /** Delta da linha em centavos: (current - expected) * qty. */
+  deltaCents: number;
+};
+
+/**
+ * Casa os problems do servidor com as linhas atuais do carrinho e calcula o
+ * ajuste do subtotal. Problem de linha que saiu do carrinho é ignorado (não
+ * ajusta total de item que não está mais no pedido); linha repetida conta uma
+ * vez por problem, como o servidor precificou.
+ */
+export function priceChangeAdjustment(
+  changes: readonly ServerPriceChange[],
+  lines: readonly {
+    productId: string;
+    variantId?: string | undefined;
+    qty: number;
+    saleMode?: string | undefined;
+  }[],
+): { lines: PriceChangeLine[]; deltaCents: number } {
+  const out: PriceChangeLine[] = [];
+  let deltaCents = 0;
+  for (const change of changes) {
+    const line = lines.find(
+      (l) => l.productId === change.productId && (l.variantId ?? undefined) === change.variantId,
+    );
+    if (!line) continue;
+    const qty = line.saleMode === "weight" ? 1 : Math.max(0, Math.floor(line.qty));
+    if (qty === 0) continue;
+    const delta = (change.currentUnitPriceCents - change.expectedUnitPriceCents) * qty;
+    deltaCents += delta;
+    out.push({ ...change, qty, deltaCents: delta });
+  }
+  return { lines: out, deltaCents };
+}

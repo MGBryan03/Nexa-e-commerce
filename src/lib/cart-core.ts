@@ -388,6 +388,20 @@ export function removeCartLines(
   };
 }
 
+/**
+ * Limpeza pós-pedido seletiva: remove SÓ as linhas que entraram no pedido
+ * (chaves de `cartLineKey`). Item esgotado que a UI prometeu manter no
+ * carrinho — e qualquer linha adicionada depois — continua. Puro/testável.
+ */
+export function removeOrderedCartLines(
+  lines: CartLine[],
+  orderedKeys: Iterable<string>,
+): CartLine[] {
+  const keys = new Set(orderedKeys);
+  if (!keys.size) return lines;
+  return lines.filter((l) => !keys.has(cartLineKey(l)));
+}
+
 export const isUndoRemoveAvailable = (
   lastRemoved: LastRemovedCart | null | undefined,
   now: Date | number = new Date(),

@@ -377,11 +377,13 @@ export function Subscriptions({ userId }: { userId: string }) {
         const product = byId(item.productId);
         const available = item.available && !!product && recurrenceAvailability(product) === "ok";
         if (available && product) {
-          cart.add(product, {
+          const addedQty = cart.add(product, {
             qty: item.quantity,
             ...(item.variantId ? { variantId: item.variantId } : {}),
+            silent: true,
           });
-          added.push(product.name);
+          if (addedQty > 0) added.push(product.name);
+          else skipped.push(item.name ?? product.name);
         } else {
           skipped.push(item.name ?? product?.name ?? "Produto indisponível");
         }

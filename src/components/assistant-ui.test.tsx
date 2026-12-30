@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   getAssistantStatus: vi.fn(),
   requestAssistantPlan: vi.fn(),
   getAssistantAdminInsights: vi.fn(),
-  add: vi.fn(),
+  add: vi.fn((_product: unknown, opts?: { qty?: number }) => opts?.qty ?? 1),
   setDrawerOpen: vi.fn(),
   createList: vi.fn(),
 }));

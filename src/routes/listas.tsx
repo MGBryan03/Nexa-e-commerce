@@ -396,8 +396,12 @@ function ListCard({ list, api }: { list: ShoppingList; api: ListsApi }) {
         continue;
       }
       const qty = p.stock == null ? i.quantity : Math.min(i.quantity, p.stock);
-      add(p, { qty });
-      rep.added.push(qty < i.quantity ? `${name} (${qty} de ${i.quantity}, estoque)` : name);
+      const addedQty = add(p, { qty, silent: true });
+      if (addedQty > 0)
+        rep.added.push(
+          addedQty < i.quantity ? `${name} (${addedQty} de ${i.quantity}, estoque)` : name,
+        );
+      else rep.skipped.push({ name, reason: "limite do carrinho/estoque" });
     }
     return rep;
   };

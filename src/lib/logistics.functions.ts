@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -126,7 +127,7 @@ const RPC_ERROR_MESSAGES: Record<string, string> = {
 };
 
 function fail(where: string, error: DbError, fallback: string): never {
-  console.error(`[logistics] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[logistics] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   if (isMissingLogisticsMigrationError(error)) throw new Error(LOGISTICS_MIGRATION_MESSAGE);
   const message = error.message ?? "";
   for (const [code, text] of Object.entries(RPC_ERROR_MESSAGES))

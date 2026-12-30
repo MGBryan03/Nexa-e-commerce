@@ -4,6 +4,7 @@ import {
   evaluatePromotions,
   percentOfCents,
   promoStatus,
+  promotionGateReason,
   type PromoLine,
   type Promotion,
 } from "./promo-core";
@@ -602,5 +603,40 @@ describe("belowCostWarning", () => {
     expect(belowCostWarning(1100, 1000)).toBe(false);
     expect(belowCostWarning(500, 0)).toBe(false);
     expect(belowCostWarning(Number.NaN, 1000)).toBe(false);
+  });
+});
+
+describe("promotionGateReason (vitrine)", () => {
+  it("dia da semana e horário no timezone da promoção", () => {
+    // NOW = terça 12:00 em São Paulo.
+    expect(promotionGateReason(promo({ weekdays: [2] }), { now: NOW })).toBeNull();
+    expect(promotionGateReason(promo({ weekdays: [1] }), { now: NOW })).toBe("weekday_not_allowed");
+    expect(promotionGateReason(promo({ startTime: "13:00", endTime: "18:00" }), { now: NOW })).toBe(
+      "outside_hours",
+    );
+    expect(
+      promotionGateReason(promo({ startTime: "08:00", endTime: "18:00" }), { now: NOW }),
+    ).toBeNull();
+  });
+
+  it("limite de uso e audiência", () => {
+    expect(promotionGateReason(promo({ usageLimit: 10 }), { now: NOW, usage: { total: 10 } })).toBe(
+      "usage_limit_reached",
+    );
+    expect(
+      promotionGateReason(promo({ perCustomerLimit: 2 }), { now: NOW, usage: { customer: 2 } }),
+    ).toBe("per_customer_limit_reached");
+    expect(
+      promotionGateReason(promo({ audience: "specific_customer", customerIds: ["u1"] }), {
+        now: NOW,
+        customerId: "u2",
+      }),
+    ).toBe("customer_not_eligible");
+    expect(
+      promotionGateReason(promo({ audience: "first_purchase" }), {
+        now: NOW,
+        isFirstPurchase: false,
+      }),
+    ).toBe("not_first_purchase");
   });
 });

@@ -10,7 +10,6 @@ import { getCatalogFacets } from "@/lib/catalog.functions";
 import { useQuery } from "@tanstack/react-query";
 import {
   SORTS,
-  applyFilters,
   didYouMean,
   filtersToSearch,
   hasActiveFilters,
@@ -77,9 +76,8 @@ export function CatalogResults({
   onChange: (f: CatalogFilters) => void;
   onExit: () => void;
 }) {
-  const { products, categories, ready } = useCatalog();
+  const { products, categories } = useCatalog();
   const searchPage = useServerFn(searchCatalogPage);
-  const [shown, setShown] = useState(PAGE_SIZE);
   const [panel, setPanel] = useState(false);
   const set = (patch: Partial<CatalogFilters>) => onChange({ ...filters, ...patch });
 
@@ -110,14 +108,9 @@ export function CatalogResults({
   });
 
   const firstPage = serverQuery.data?.pages[0];
-  // Fase 37: página "fallback" também é página real paginada do servidor
-  // (PostgREST); só erro de rede cai para o cache local já hidratado.
-  const useLocal = serverQuery.isError;
-  const localList = useMemo(
-    () => (useLocal ? applyFilters(products, filters, categories) : []),
-    [useLocal, products, filters, categories],
-  );
-  useEffect(() => setShown(PAGE_SIZE), [filters]);
+  // Erro da busca (RPC e fallback) NÃO vira "0 resultados" nem grade local
+  // disfarçada: a UI mostra a falha com botão de tentar de novo.
+  const searchFailed = serverQuery.isError && !serverQuery.data;
 
   const serverProducts = useMemo(() => {
     const seen = new Set<string>();
@@ -126,10 +119,10 @@ export function CatalogResults({
       .filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true)));
   }, [serverQuery.data]);
 
-  const total = useLocal ? localList.length : (firstPage?.total ?? 0);
-  const visible = useLocal ? localList.slice(0, shown) : serverProducts;
-  const loading = !useLocal && serverQuery.isPending;
-  const hasMore = useLocal ? shown < localList.length : !!serverQuery.hasNextPage;
+  const total = firstPage?.total ?? 0;
+  const visible = serverProducts;
+  const loading = serverQuery.isPending;
+  const hasMore = !!serverQuery.hasNextPage;
 
   // Facetas vêm do servidor (Fase 37), sem carregar o catálogo inteiro;
   // enquanto carregam, usa o que já está no cache local.
@@ -363,7 +356,11 @@ export function CatalogResults({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-foreground">
-            {loading || (useLocal && !ready) ? "Carregando produtos..." : `${total} produto(s)`}
+            {loading
+              ? "Carregando produtos..."
+              : searchFailed
+                ? "Busca indisponível"
+                : `${total} produto(s)`}
             {q && <> para “{q}”</>}
           </h1>
           <button
@@ -431,8 +428,28 @@ export function CatalogResults({
         </aside>
 
         <div>
-          {loading || (useLocal && !ready) ? (
+          {loading ? (
             <ProductGridSkeleton count={10} />
+          ) : searchFailed ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-dashed border-border bg-card p-8 text-center"
+            >
+              <p className="font-semibold text-foreground">
+                Não conseguimos buscar os produtos agora.
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Isso não quer dizer que não há produtos — foi uma falha de conexão/servidor.
+              </p>
+              <button
+                type="button"
+                disabled={serverQuery.isFetching}
+                onClick={() => void serverQuery.refetch()}
+                className="mt-5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary-dark disabled:opacity-60"
+              >
+                {serverQuery.isFetching ? "Tentando…" : "Tentar de novo"}
+              </button>
+            </div>
           ) : total === 0 ? (
             <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center">
               <p className="font-semibold text-foreground">Nenhum produto encontrado.</p>
@@ -499,6 +516,18 @@ export function CatalogResults({
                   <ProductCard key={p.id} product={p} />
                 ))}
               </div>
+              {serverQuery.isError && (
+                <p role="alert" className="mt-4 text-center text-sm text-destructive">
+                  Falha ao carregar mais produtos.{" "}
+                  <button
+                    type="button"
+                    className="font-semibold underline"
+                    onClick={() => void serverQuery.fetchNextPage()}
+                  >
+                    Tentar de novo
+                  </button>
+                </p>
+              )}
               <div className="mt-8 text-center">
                 <p role="status" className="text-xs text-muted-foreground">
                   Mostrando {visible.length} de {total}
@@ -508,9 +537,7 @@ export function CatalogResults({
                     type="button"
                     disabled={serverQuery.isFetchingNextPage}
                     aria-busy={serverQuery.isFetchingNextPage}
-                    onClick={() =>
-                      useLocal ? setShown((n) => n + PAGE_SIZE) : void serverQuery.fetchNextPage()
-                    }
+                    onClick={() => void serverQuery.fetchNextPage()}
                     className="mt-2 rounded-lg border border-primary px-5 py-2 text-sm font-semibold text-primary hover:bg-accent disabled:cursor-wait disabled:opacity-60"
                   >
                     {serverQuery.isFetchingNextPage ? "Carregando…" : "Carregar mais produtos"}

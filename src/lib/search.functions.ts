@@ -16,7 +16,9 @@
  *   ordem estável por `id` (documentado, não é ranking disfarçado);
  * - `popularity` ausente nos produtos (sem dado, não zero inventado).
  */
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
+import { getRequestHeader } from "@tanstack/react-start/server";
 import type { Product } from "@/data/products";
 import { mapCatalogProduct, type CatalogProductRow } from "@/lib/catalog-map";
 import { PRODUCT_SELECT_FASE17, PRODUCT_SELECT_LEGACY, publicDb } from "@/lib/catalog.functions";
@@ -106,16 +108,18 @@ async function fallbackPage(
   };
   let result = await runWithLegacyFallback(pageOffset(input.page, input.pageSize));
   if (result.error) {
-    console.error("searchCatalogPage fallback", result.error);
-    return { products: [], total: 0, page: 1 };
+    // Erro do fallback NÃO é "0 resultados": propaga para a UI mostrar
+    // falha + tentar de novo, em vez de fingir catálogo vazio.
+    console.error("searchCatalogPage fallback", redactForLog(result.error));
+    throw new Error("Busca indisponível no momento. Tente novamente.");
   }
   const total = result.count ?? 0;
   const page = clampPage(input.page, total, input.pageSize);
   if (page !== input.page && total > 0) {
     result = await runWithLegacyFallback(pageOffset(page, input.pageSize));
     if (result.error) {
-      console.error("searchCatalogPage fallback clamp", result.error);
-      return { products: [], total, page };
+      console.error("searchCatalogPage fallback clamp", redactForLog(result.error));
+      throw new Error("Busca indisponível no momento. Tente novamente.");
     }
   }
   return {
@@ -125,10 +129,36 @@ async function fallbackPage(
   };
 }
 
+/**
+ * Rate-limit leve da busca pública: reusa o `AssistantRateLimiter`
+ * (janela deslizante em memória por isolate). O RPC persistente
+ * `checkout_rate_limit` NÃO é reutilizável aqui sem migration: a CHECK de
+ * `checkout_attempts.action` só aceita ações do checkout. Limite generoso
+ * (autocomplete com debounce + paginação) só para conter scraping em
+ * rajada; sem `cf-connecting-ip` confiável não há chave por cliente e a
+ * busca não é bloqueada (balde global derrubaria a loja inteira).
+ */
+const SEARCH_RATE_LIMIT = 300;
+const SEARCH_RATE_WINDOW_MS = 60_000;
+let searchLimiter: { allow: (key: string) => boolean } | null = null;
+
+async function assertSearchRateLimit(): Promise<void> {
+  const ip = getRequestHeader("cf-connecting-ip");
+  if (!ip) return;
+  if (!searchLimiter) {
+    const { AssistantRateLimiter } = await import("@/lib/assistant-core");
+    searchLimiter = new AssistantRateLimiter(SEARCH_RATE_LIMIT, SEARCH_RATE_WINDOW_MS);
+  }
+  // Chave é só o IP em memória do isolate; nada é gravado nem logado.
+  if (!searchLimiter.allow(ip))
+    throw new Error("Muitas buscas em pouco tempo. Aguarde um instante e tente de novo.");
+}
+
 /** Busca paginada do catálogo (ver cabeçalho: RPC, com fallback pré-migration). */
 export const searchCatalogPage = createServerFn({ method: "GET" })
   .inputValidator((d: SearchPageInput) => validateSearchPageInput(d))
   .handler(async ({ data: input }): Promise<SearchPageResult> => {
+    await assertSearchRateLimit();
     const db = publicDb();
     const rpcPage = async (page: number) =>
       db.rpc("search_products", {
@@ -206,16 +236,16 @@ export const searchCatalogPage = createServerFn({ method: "GET" })
               source: "rpc",
             };
           }
-          console.error("search_products clamp", last.error);
+          console.error("search_products clamp", redactForLog(last.error));
         } else {
-          console.error("search_products probe", probe.error);
+          console.error("search_products probe", redactForLog(probe.error));
         }
       } else {
         // RPC ausente (migration 0010 pendente) ou erro: fallback paginado.
-        console.error("search_products", error);
+        console.error("search_products", redactForLog(error));
       }
     } catch (e) {
-      console.error("search_products", e);
+      console.error("search_products", redactForLog(e));
     }
     const fallback = await fallbackPage(db, input);
     return { pageSize: input.pageSize, ...fallback, source: "fallback" };
@@ -227,7 +257,7 @@ export const getPopularSearches = createServerFn({ method: "GET" }).handler(
     try {
       const { data: rows, error } = await publicDb().rpc("popular_search_terms", { _limit: 8 });
       if (error || !rows) {
-        console.error("popular_search_terms", error);
+        console.error("popular_search_terms", redactForLog(error));
         return { terms: [], source: "none" };
       }
       return {
@@ -235,7 +265,7 @@ export const getPopularSearches = createServerFn({ method: "GET" }).handler(
         source: "rpc",
       };
     } catch (e) {
-      console.error("popular_search_terms", e);
+      console.error("popular_search_terms", redactForLog(e));
       return { terms: [], source: "none" };
     }
   },
@@ -251,12 +281,12 @@ export const recordSearchTerm = createServerFn({ method: "POST" })
         _term: data.term,
       });
       if (error) {
-        console.error("record_search_term", error);
+        console.error("record_search_term", redactForLog(error));
         return { recorded: false };
       }
       return { recorded: recorded === true };
     } catch (e) {
-      console.error("record_search_term", e);
+      console.error("record_search_term", redactForLog(e));
       return { recorded: false };
     }
   });

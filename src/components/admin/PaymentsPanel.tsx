@@ -225,7 +225,9 @@ export function PaymentsPanel() {
 
   const confirmPresencial = useMutation({
     mutationFn: async (tx: PaymentTransactionRow) =>
-      (await callConfirm({ data: { transaction_id: tx.id, amount_cents: tx.amount_cents } })) as {
+      // Schema é .strict() e o valor vem do pedido no servidor:
+      // enviar amount_cents aqui fazia a confirmação falhar sempre.
+      (await callConfirm({ data: { transaction_id: tx.id, method: tx.method } })) as {
         message: string;
       },
     onSuccess: (r) => done(r.message),
@@ -237,6 +239,12 @@ export function PaymentsPanel() {
   const [refundAmount, setRefundAmount] = useState("");
   const [refundReason, setRefundReason] = useState("customer_request");
   const [refundNote, setRefundNote] = useState("");
+  // Chave única por tentativa de reembolso: determinística
+  // (tx+valor+motivo) bloquearia um segundo reembolso legítimo igual
+  // ao primeiro. Nova chave a cada abertura do formulário e após
+  // cada registro concluído; retry da MESMA tentativa reaproveita.
+  const [refundKey, setRefundKey] = useState("");
+  const newRefundKey = () => `refund-request:${crypto.randomUUID()}`;
   const requestRefundMut = useMutation({
     mutationFn: async () => {
       if (!refundFor) throw new Error("Selecione a transação do reembolso.");
@@ -249,12 +257,13 @@ export function PaymentsPanel() {
           amount_cents: amount,
           reason: refundReason,
           ...(refundNote.trim() ? { note: refundNote.trim() } : {}),
-          idempotency_key: `refund-request:${refundFor.id}:${amount}:${refundReason}`,
+          idempotency_key: refundKey || newRefundKey(),
         },
       })) as { message: string };
     },
     onSuccess: (r) => {
       done(r.message);
+      setRefundKey(newRefundKey());
       setRefundFor(null);
       setRefundAmount("");
       setRefundReason("customer_request");
@@ -532,7 +541,14 @@ export function PaymentsPanel() {
                               className={btn2}
                               onClick={() => {
                                 setRefundFor(tx);
-                                setRefundAmount(String(tx.amount_cents / 100).replace(".", ","));
+                                setRefundKey(newRefundKey());
+                                // Saldo ainda não estornado, não o valor cheio:
+                                // reembolso parcial anterior já saiu da transação.
+                                const remaining = Math.max(
+                                  0,
+                                  tx.amount_cents - (tx.refunded_cents ?? 0),
+                                );
+                                setRefundAmount(String(remaining / 100).replace(".", ","));
                               }}
                             >
                               Solicitar reembolso
@@ -551,6 +567,11 @@ export function PaymentsPanel() {
           <div className="mt-4 rounded-md border border-border p-3">
             <h4 className="mb-1 text-sm font-semibold">
               Solicitar reembolso — transação {shortId(refundFor.id)} ({brl(refundFor.amount_cents)}
+              {(refundFor.refunded_cents ?? 0) > 0
+                ? `, já devolvido ${brl(refundFor.refunded_cents)}, saldo ${brl(
+                    Math.max(0, refundFor.amount_cents - refundFor.refunded_cents),
+                  )}`
+                : ""}
               )
             </h4>
             <p className="mb-3 text-xs text-muted-foreground">

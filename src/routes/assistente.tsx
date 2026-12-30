@@ -395,14 +395,22 @@ export function AssistentePage() {
         }
         // Quantidade do plano é em kg (preço por kg); o carrinho conta
         // incrementos de peso — converte para o peso estimado equivalente.
-        add(product, {
-          saleMode,
-          qty: Math.max(1, Math.round((item.quantity * 1000) / cfg.stepGrams)),
-        });
+        if (
+          add(product, {
+            saleMode,
+            qty: Math.max(1, Math.round((item.quantity * 1000) / cfg.stepGrams)),
+            silent: true,
+          }) > 0
+        )
+          added.push(item.name);
+        else skipped.push(`${item.name} (limite do carrinho/estoque)`);
+      } else if (
+        add(product, { saleMode, qty: Math.max(1, Math.floor(item.quantity)), silent: true }) > 0
+      ) {
+        added.push(item.name);
       } else {
-        add(product, { saleMode, qty: Math.max(1, Math.floor(item.quantity)) });
+        skipped.push(`${item.name} (limite do carrinho/estoque)`);
       }
-      added.push(item.name);
     }
     setConfirmingCart(false);
     setCartReport({ added, skipped });

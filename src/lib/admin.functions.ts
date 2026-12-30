@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { redactForLog } from "@/lib/security-core";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables, TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
@@ -44,7 +45,7 @@ function dbFail(
   error: { code?: string; message?: string },
   userMessage: string,
 ): never {
-  console.error(`[admin] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[admin] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   throw new Error(userMessage);
 }
 
@@ -176,7 +177,11 @@ export const getAdminDashboard = createServerFn({ method: "GET" })
         .select("order_id, product_id, product_name, quantity")
         .in("order_id", weekIds);
       if (res.error)
-        console.error("[admin] dashboardItems", res.error.code ?? "", res.error.message ?? "");
+        console.error(
+          "[admin] dashboardItems",
+          res.error.code ?? "",
+          redactForLog(res.error.message ?? ""),
+        );
       items = res.data ?? [];
     }
 
@@ -223,7 +228,7 @@ export const getAdminDashboard = createServerFn({ method: "GET" })
             console.error(
               "[admin] dashboardPayments",
               res.error.code ?? "",
-              res.error.message ?? "",
+              redactForLog(res.error.message ?? ""),
             );
           payments = null;
           break;
@@ -278,8 +283,14 @@ export const listAdminProducts = createServerFn({ method: "GET" })
       context.supabase.from("product_variants").select("*").order("name").limit(10000),
       context.supabase.from("stores").select("*").order("name"),
     ]);
-    if (v.error) console.error("[admin] listVariants", v.error.code ?? "", v.error.message ?? "");
-    if (s.error) console.error("[admin] listStores", s.error.code ?? "", s.error.message ?? "");
+    if (v.error)
+      console.error(
+        "[admin] listVariants",
+        v.error.code ?? "",
+        redactForLog(v.error.message ?? ""),
+      );
+    if (s.error)
+      console.error("[admin] listStores", s.error.code ?? "", redactForLog(s.error.message ?? ""));
     return {
       products: p.data ?? [],
       categories: c.data ?? [],
@@ -976,7 +987,13 @@ export const saveStoreSettings = createServerFn({ method: "POST" })
     return saved;
   });
 
-/** Registra peso real separado; fora da tolerância exige aprovação explícita. */
+/**
+ * Registra peso real separado. Sem `approved` (fluxo do painel de
+ * separação), diferença de preço fica pendente de aprovação DO
+ * CLIENTE na RPC — o operador nunca aprova pelo cliente aqui.
+ * `approval_required` (retorno ok=false ou exceção, conforme a RPC)
+ * é estado pendente, não erro: devolvido como status "pending".
+ */
 export const registerActualWeight = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { item_id: string; actual_grams: number; approved?: boolean | null }) =>
@@ -992,6 +1009,23 @@ export const registerActualWeight = createServerFn({ method: "POST" })
         _approved: data.approved ?? null,
       },
     );
-    if (error) dbFail("actualWeight", error, "Não foi possível registrar o peso real.");
+    if (error) {
+      const message = error.message ?? "";
+      if (message.includes("approval_required") || message.includes("weight_approval_pending"))
+        return { ok: false, error: "approval_required", status: "pending" };
+      if (message.includes("forbidden"))
+        dbFail("actualWeight", error, "Acesso restrito a administradores.");
+      if (message.includes("invalid_weight"))
+        dbFail("actualWeight", error, "Peso real inválido: informe as gramas separadas.");
+      if (message.includes("weight_registration_closed"))
+        dbFail(
+          "actualWeight",
+          error,
+          "Peso real não pode mais ser registrado neste estado do pedido (conferido ou já pago).",
+        );
+      if (message.includes("weight_item_not_found"))
+        dbFail("actualWeight", error, "Item de peso não encontrado neste pedido.");
+      dbFail("actualWeight", error, "Não foi possível registrar o peso real.");
+    }
     return result;
   });

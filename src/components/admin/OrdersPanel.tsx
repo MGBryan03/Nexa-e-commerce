@@ -31,6 +31,9 @@ import {
   OPS_PRIORITY_LABEL,
   PICKING_STATUS_LABEL,
 } from "@/lib/order-ops-schemas";
+import { registerActualWeight } from "@/lib/admin.functions";
+import { manualConfirmPresencial } from "@/lib/payment.functions";
+import { adminDecideCancellationRequest } from "@/lib/my-orders.functions";
 
 /**
  * Painel de Operação de Pedidos (Fase 25) — aba do /admin.
@@ -68,6 +71,38 @@ const methodLabel = (m: string | null) =>
 const paymentStatusLabel = (s: string | null) =>
   s ? ((OPS_PAYMENT_STATUS_LABEL as Record<string, string>)[s] ?? s) : "—";
 
+/** Métodos presenciais confirmáveis manualmente (espelha payment.functions). */
+const PRESENCIAL_METHODS = ["cash", "card_on_delivery", "pix"] as const;
+const isPresencialMethod = (
+  m: string | null | undefined,
+): m is (typeof PRESENCIAL_METHODS)[number] =>
+  !!m && (PRESENCIAL_METHODS as readonly string[]).includes(m);
+
+const SUB_STATUS_LABEL: Record<string, string> = {
+  pending: "Aguardando decisão",
+  approved: "Aprovada — falta aplicar/remover",
+  rejected: "Recusada",
+  applied: "Aplicada",
+  removed: "Item removido",
+};
+const SUB_PREFERENCE_LABEL: Record<string, string> = {
+  contact_me: "Cliente quer ser consultado",
+  replace_similar: "Cliente aceita similar",
+  remove_item: "Cliente pediu remover o item",
+};
+/** Diferença em centavos com sinal e leitura financeira p/ o operador. */
+const diffText = (cents: number | null | undefined): string => {
+  if (cents === null || cents === undefined) return "diferença de preço indisponível";
+  if (cents === 0) return "sem diferença de preço";
+  return cents > 0
+    ? `diferença de +${formatBRL(cents / 100)} (cliente paga a mais)`
+    : `diferença de −${formatBRL(Math.abs(cents) / 100)} (valor a devolver/abater do cliente)`;
+};
+const parseBRLToCents = (raw: string): number | null => {
+  const value = Number(raw.replace(/\./g, "").replace(",", "."));
+  return Number.isFinite(value) && value >= 0 ? Math.round(value * 100) : null;
+};
+
 /**
  * Transições oferecidas na UI (o servidor/RPC decide de verdade).
  * Estado desconhecido (core divergiu): oferece os demais estados de
@@ -91,7 +126,7 @@ const NEXT_OPS: Record<string, string[]> = {
   delivered: [],
   cancelled: [],
 };
-function nextOpsStatuses(current: string, fulfillment?: string | null): string[] {
+export function nextOpsStatuses(current: string, fulfillment?: string | null): string[] {
   const known = NEXT_OPS[current];
   const all = Object.keys(OPS_LABEL as Record<string, string>);
   const candidates = known ?? all.filter((s) => s !== current);
@@ -99,9 +134,12 @@ function nextOpsStatuses(current: string, fulfillment?: string | null): string[]
     (s) =>
       all.includes(s) &&
       s !== current &&
-      // ready: retirada entrega no balcão; entrega sai p/ rua (guarda do core).
-      !(current === "ready" && fulfillment === "pickup" && s === "out_for_delivery") &&
-      !(current === "ready" && fulfillment === "delivery" && s === "delivered"),
+      // Entrega (legado sem fulfillment também é entrega): saída e
+      // entrega NÃO são transição direta daqui — exigem atribuição
+      // de entregador e prova na aba Logística. Retirada entrega no
+      // balcão normalmente, mas nunca "sai para entrega".
+      !(fulfillment !== "pickup" && (s === "out_for_delivery" || s === "delivered")) &&
+      !(fulfillment === "pickup" && s === "out_for_delivery"),
   );
 }
 
@@ -189,6 +227,11 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
   const callDecideSub = useServerFn(decideSubstitution) as unknown as ServerCall;
   const callAssign = useServerFn(assignOrder) as unknown as ServerCall;
   const callNote = useServerFn(saveInternalNote) as unknown as ServerCall;
+  const callWeight = useServerFn(registerActualWeight) as unknown as ServerCall;
+  const callConfirmPresencial = useServerFn(manualConfirmPresencial) as unknown as ServerCall;
+  const callDecideCancellation = useServerFn(
+    adminDecideCancellationRequest,
+  ) as unknown as ServerCall;
 
   const filterData = useMemo(() => {
     const data: Record<string, unknown> = { limit: 200, offset: 0 };
@@ -272,11 +315,14 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
     await qc.invalidateQueries({ queryKey: ["ops-order"] });
   };
 
-  async function run(action: () => Promise<unknown>, okText: string) {
+  async function run(
+    action: () => Promise<unknown>,
+    okText: string | ((result: unknown) => string),
+  ) {
     setBusy(true);
     try {
-      await action();
-      setNotice({ kind: "ok", text: okText });
+      const result = await action();
+      setNotice({ kind: "ok", text: typeof okText === "function" ? okText(result) : okText });
       await invalidate();
     } catch (e) {
       setNotice({ kind: "err", text: errText(e) });
@@ -298,6 +344,10 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
   const [noteText, setNoteText] = useState("");
   const [transitionReason, setTransitionReason] = useState("");
   const [barcode, setBarcode] = useState("");
+  const [payMethod, setPayMethod] = useState<string>("cash");
+  const [receivedAmount, setReceivedAmount] = useState("");
+  const [changeFor, setChangeFor] = useState("");
+  const [cancelReason, setCancelReason] = useState<Record<string, string>>({});
   const [highlightItem, setHighlightItem] = useState<string | null>(null);
   const detailIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -305,6 +355,12 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
     detailIdRef.current = detail.order.id;
     setNoteText(detail.internal_note);
     setTransitionReason("");
+    setPayMethod(
+      isPresencialMethod(detail.order.payment_method) ? detail.order.payment_method : "cash",
+    );
+    setReceivedAmount("");
+    setChangeFor("");
+    setCancelReason({});
     setExpandedSub(null);
     setHighlightItem(null);
     setPicked(
@@ -317,9 +373,10 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
                 ? item.quantity
                 : (item.picking?.picked_quantity ?? item.quantity),
             ),
-            grams: String(
-              item.picking?.picked_grams ?? item.actual_grams ?? item.estimated_grams ?? "",
-            ),
+            // Peso real é medido na balança: nunca pré-preencher com a
+            // estimativa, senão "confirmar" registraria a estimativa
+            // como se fosse o peso separado.
+            grams: String(item.picking?.picked_grams ?? item.actual_grams ?? ""),
             notes: item.picking?.notes ?? "",
           },
         ]),
@@ -336,35 +393,88 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
     return [...groups.entries()];
   }, [detail]);
 
+  const paidPayment = detail?.payments.find(
+    (p) => p.status === "paid" || p.status === "partially_refunded",
+  );
+  const orderIsPaid = !!paidPayment || detail?.order.payment_status === "paid";
+  const presencialOrder =
+    !detail?.order.payment_method || isPresencialMethod(detail.order.payment_method);
+
   function confirmItem(item: OpsOrderDetail["items"][number], ean?: string) {
     if (!detail) return;
     const local = picked[item.id];
     const qty = Number(local?.qty ?? item.quantity);
-    const grams = local?.grams ? Number(local.grams) : undefined;
-    const status =
-      item.sale_mode === "weight"
-        ? grams && grams > 0
-          ? "picked"
-          : "partial"
-        : qty >= item.quantity
-          ? "picked"
-          : qty > 0
-            ? "partial"
-            : "pending";
+    const gramsRaw = local?.grams ? Number(local.grams) : undefined;
+    const grams =
+      gramsRaw !== undefined && Number.isFinite(gramsRaw) ? Math.round(gramsRaw) : undefined;
+    const pickingData = {
+      order_id: detail.order.id,
+      order_item_id: item.id,
+      ...(local?.notes ? { notes: local.notes } : {}),
+      ...(ean ? { ean } : {}),
+      ...(item.picking?.version ? { expected_version: item.picking.version } : {}),
+    };
+
+    if (item.sale_mode === "weight") {
+      if (!grams || grams <= 0) {
+        setNotice({
+          kind: "err",
+          text: `Informe o peso real separado (em gramas) de "${item.product_name}" antes de confirmar — a estimativa não é o peso da balança.`,
+        });
+        return;
+      }
+      const estimatedTotal = item.estimated_grams ? item.estimated_grams * item.quantity : null;
+      void run(
+        async () => {
+          // Separação primeiro (gramas ≠ estimativa não rejeita: o
+          // servidor marca o item separado e a diferença segue p/
+          // aprovação), depois o peso real SEM approved — quem aprova
+          // diferença de preço é o cliente, nunca o operador por ele.
+          await callPicking({
+            data: {
+              ...pickingData,
+              status: "picked",
+              picked_quantity: item.quantity,
+              picked_grams: grams,
+            },
+          });
+          try {
+            return await callWeight({ data: { item_id: item.id, actual_grams: grams } });
+          } catch (e) {
+            throw new Error(
+              `Item separado, mas o peso real não foi registrado: ${errText(e)} Confira as gramas e confirme de novo.`,
+            );
+          }
+        },
+        (result) => {
+          const row = (result ?? {}) as Record<string, unknown>;
+          const pending =
+            row["status"] === "pending" ||
+            row["error"] === "approval_required" ||
+            row["ok"] === false;
+          const diffGrams = estimatedTotal !== null ? grams - estimatedTotal : null;
+          if (pending)
+            return `Peso real de "${item.product_name}" registrado: ${grams} g${
+              diffGrams !== null && diffGrams !== 0
+                ? ` (${diffGrams > 0 ? "+" : ""}${diffGrams} g vs. estimativa)`
+                : ""
+            }. Diferença de preço aguardando aprovação do cliente — o pedido não avança p/ conferência até ele decidir.`;
+          return `Item "${item.product_name}" confirmado com ${grams} g reais${
+            diffGrams === 0 ? " (igual à estimativa, sem diferença de preço)" : ""
+          }.`;
+        },
+      );
+      return;
+    }
+
+    const status = qty >= item.quantity ? "picked" : qty > 0 ? "partial" : "pending";
     void run(
       () =>
         callPicking({
           data: {
-            order_id: detail.order.id,
-            order_item_id: item.id,
+            ...pickingData,
             status,
             picked_quantity: Number.isFinite(qty) ? qty : item.quantity,
-            ...(grams !== undefined && Number.isFinite(grams)
-              ? { picked_grams: Math.round(grams) }
-              : {}),
-            ...(local?.notes ? { notes: local.notes } : {}),
-            ...(ean ? { ean } : {}),
-            ...(item.picking?.version ? { expected_version: item.picking.version } : {}),
           },
         }),
       `Item "${item.product_name}" confirmado na separação.`,
@@ -374,6 +484,7 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
   function markUnavailable(item: OpsOrderDetail["items"][number]) {
     if (!detail) return;
     setExpandedSub(item.id);
+    const removeOnly = detail.order.substitution_preference === "remove_item";
     void run(
       () =>
         callPicking({
@@ -384,7 +495,62 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
             picked_quantity: 0,
           },
         }),
-      `Item "${item.product_name}" marcado como indisponível. Escolha um substituto abaixo.`,
+      removeOnly
+        ? `Item "${item.product_name}" marcado como indisponível. O cliente pediu remover o item que faltar — solicite a remoção abaixo (sem substituto).`
+        : `Item "${item.product_name}" marcado como indisponível. Escolha um substituto abaixo.`,
+    );
+  }
+
+  type OpsSubstitution = OpsOrderDetail["substitutions"][number];
+  function decideSub(
+    sub: OpsSubstitution,
+    decision: "approved" | "rejected" | "applied" | "removed",
+    approvedAction?: "substitute" | "removal",
+  ) {
+    // Fonte da decisão: remoção remove_item e fechamento de approved
+    // do cliente são decisão do cliente; aplicar similar é da loja.
+    const source =
+      decision === "removed" && sub.preference === "remove_item"
+        ? "customer"
+        : (decision === "applied" || decision === "removed") && sub.decision_source === "customer"
+          ? "customer"
+          : customerDecided[sub.id]
+            ? "customer"
+            : "admin";
+    void run(
+      () =>
+        callDecideSub({
+          data: {
+            substitution_id: sub.id,
+            decision,
+            decision_source: source,
+            ...(decision === "approved" && approvedAction
+              ? { approved_action: approvedAction }
+              : {}),
+            financial_approved: !!financialApproved[sub.id],
+          },
+        }),
+      (result) => {
+        const row = (result ?? {}) as Record<string, unknown>;
+        const diff =
+          typeof row["price_diff_cents"] === "number"
+            ? row["price_diff_cents"]
+            : sub.price_diff_cents;
+        const financial = row["financial_action_required"] === true;
+        const label =
+          decision === "applied"
+            ? "Substituição aplicada (total/estoque ajustados no servidor)"
+            : decision === "removed"
+              ? "Item removido (total/estoque ajustados no servidor)"
+              : decision === "approved"
+                ? "Aprovada — agora aplique ou remova p/ fechar"
+                : "Substituição recusada";
+        return `${label}: ${diffText(diff)}.${
+          financial
+            ? " Ação financeira necessária: acerte a diferença com o cliente (cobrar/devolver) e registre no pagamento/reembolso."
+            : ""
+        }`;
+      },
     );
   }
 
@@ -1002,6 +1168,258 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
                   ))}
                 </span>
               </div>
+              {detail.order.fulfillment_type !== "pickup" &&
+                ["ready", "ready_for_delivery", "out_for_delivery"].includes(
+                  detail.order.operational_status,
+                ) && (
+                  <p className="rounded-lg border border-border p-2 text-sm">
+                    Pedido de <strong>entrega</strong>: saída para entrega e confirmação de entregue
+                    não são feitas aqui — atribua o entregador e registre a prova na aba{" "}
+                    <strong>Logística</strong>. (Retirada continua entregando no balcão por esta
+                    tela.)
+                  </p>
+                )}
+
+              <div className="rounded-lg border border-border p-3">
+                <h4 className="mb-2 font-semibold">Pagamento</h4>
+                {!detail.payments_available ? (
+                  <p className="text-sm text-muted-foreground">
+                    Transações indisponíveis (migration de pagamentos não aplicada): não é possível
+                    confirmar recebimento por aqui.
+                  </p>
+                ) : paidPayment ? (
+                  <p className="text-sm">
+                    <strong>Recebimento confirmado:</strong> {methodLabel(paidPayment.method)} ·{" "}
+                    {formatBRL(paidPayment.amount_cents / 100)} ·{" "}
+                    {paymentStatusLabel(paidPayment.status)}
+                    {paidPayment.paid_at ? ` em ${when(paidPayment.paid_at)}` : ""}
+                    {paidPayment.refunded_cents > 0
+                      ? ` · já devolvido ${formatBRL(paidPayment.refunded_cents / 100)}`
+                      : ""}
+                    {paidPayment.change_for_cents
+                      ? ` · troco para ${formatBRL(paidPayment.change_for_cents / 100)}`
+                      : ""}
+                  </p>
+                ) : !presencialOrder ? (
+                  <p className="text-sm text-muted-foreground">
+                    Método online ({methodLabel(detail.order.payment_method)}): sem provedor
+                    conectado, não há confirmação manual — pagamento online só é confirmado pelo
+                    provedor.
+                  </p>
+                ) : detail.order.operational_status === "cancelled" ? (
+                  <p className="text-sm text-muted-foreground">
+                    Pedido cancelado sem transação paga: nada a receber.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="text-sm">
+                      Método presencial
+                      <select
+                        className={`${input} block`}
+                        value={payMethod}
+                        onChange={(e) => setPayMethod(e.target.value)}
+                        aria-label="Método presencial do recebimento"
+                      >
+                        {PRESENCIAL_METHODS.map((m) => (
+                          <option key={m} value={m}>
+                            {methodLabel(m)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-sm">
+                      Valor recebido (R$, opcional)
+                      <input
+                        className={`${input} block w-36`}
+                        inputMode="decimal"
+                        value={receivedAmount}
+                        onChange={(e) => setReceivedAmount(e.target.value)}
+                        placeholder={formatBRL(detail.order.total)}
+                        aria-label="Valor recebido em reais"
+                      />
+                    </label>
+                    {payMethod === "cash" && (
+                      <label className="text-sm">
+                        Troco para (R$, opcional)
+                        <input
+                          className={`${input} block w-36`}
+                          inputMode="decimal"
+                          value={changeFor}
+                          onChange={(e) => setChangeFor(e.target.value)}
+                          placeholder="ex.: 100,00"
+                          aria-label="Troco para quanto em reais"
+                        />
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      className={btn}
+                      disabled={busy}
+                      onClick={() => {
+                        const received = receivedAmount.trim()
+                          ? parseBRLToCents(receivedAmount)
+                          : null;
+                        const change =
+                          payMethod === "cash" && changeFor.trim()
+                            ? parseBRLToCents(changeFor)
+                            : null;
+                        if (receivedAmount.trim() && received === null) {
+                          setNotice({ kind: "err", text: "Valor recebido inválido." });
+                          return;
+                        }
+                        if (changeFor.trim() && payMethod === "cash" && change === null) {
+                          setNotice({ kind: "err", text: "Valor de troco inválido." });
+                          return;
+                        }
+                        if (
+                          !window.confirm(
+                            `Confirmar recebimento de ${formatBRL(detail.order.total)} (${methodLabel(payMethod)}) do pedido #${detail.order.order_number}? Fica registrado em auditoria.`,
+                          )
+                        )
+                          return;
+                        void run(
+                          () =>
+                            callConfirmPresencial({
+                              data: {
+                                order_id: detail.order.id,
+                                method: payMethod,
+                                ...(received !== null ? { received_amount_cents: received } : {}),
+                                ...(change !== null ? { change_for_cents: change } : {}),
+                              },
+                            }),
+                          (result) => {
+                            const row = (result ?? {}) as Record<string, unknown>;
+                            return typeof row["message"] === "string"
+                              ? `${row["message"]} Financeiro do pedido atualizado abaixo.`
+                              : "Recebimento presencial confirmado.";
+                          },
+                        );
+                      }}
+                    >
+                      Confirmar recebimento
+                    </button>
+                    <span className="text-xs text-muted-foreground">
+                      Total do pedido: {formatBRL(detail.order.total)}
+                      {detail.payments.length > 0
+                        ? ` · transação atual: ${paymentStatusLabel(detail.payments[0]?.status ?? null)}`
+                        : " · sem transação registrada ainda"}
+                    </span>
+                  </div>
+                )}
+                {detail.payments.length > 1 && (
+                  <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                    {detail.payments.map((p) => (
+                      <li key={p.id}>
+                        {when(p.created_at)} · {methodLabel(p.method)} ·{" "}
+                        {paymentStatusLabel(p.status)} · {formatBRL(p.amount_cents / 100)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {detail.cancellation_requests_available &&
+                detail.cancellation_requests.length > 0 && (
+                  <div className="rounded-lg border border-border p-3">
+                    <h4 className="mb-2 font-semibold">Solicitações de cancelamento do cliente</h4>
+                    <ul className="space-y-2 text-sm">
+                      {detail.cancellation_requests.map((req) => (
+                        <li key={req.id} className="rounded-lg border border-border p-2">
+                          <strong>
+                            {req.status === "pending"
+                              ? "Aguardando a loja decidir"
+                              : req.status === "approved"
+                                ? "Cancelamento aprovado"
+                                : "Cancelamento recusado"}
+                          </strong>{" "}
+                          · {when(req.created_at)}
+                          {req.reason ? ` · motivo do cliente: ${req.reason}` : ""}
+                          {req.decision_reason ? ` · decisão: ${req.decision_reason}` : ""}
+                          {req.status === "pending" && orderIsPaid && (
+                            <span className="block text-xs font-semibold">
+                              Pedido já pago: aprovar cancela o pedido, mas exige reembolso do valor
+                              pago ao cliente (registre na aba Pagamentos).
+                            </span>
+                          )}
+                          {req.status === "pending" && (
+                            <span className="mt-1 flex flex-wrap items-end gap-2">
+                              <button
+                                type="button"
+                                className={btn}
+                                disabled={busy}
+                                onClick={() => {
+                                  if (
+                                    !window.confirm(
+                                      `Aprovar o cancelamento do pedido #${detail.order.order_number}?${
+                                        orderIsPaid
+                                          ? " O pedido está pago e exigirá reembolso."
+                                          : ""
+                                      }`,
+                                    )
+                                  )
+                                    return;
+                                  void run(
+                                    async () => {
+                                      const result = (await callDecideCancellation({
+                                        data: { request_id: req.id, decision: "approved" },
+                                      })) as Record<string, unknown>;
+                                      if (result["ok"] === false)
+                                        throw new Error(
+                                          typeof result["message"] === "string"
+                                            ? result["message"]
+                                            : "Não foi possível aprovar o cancelamento.",
+                                        );
+                                      return result;
+                                    },
+                                    `Cancelamento aprovado.${orderIsPaid ? " Registre o reembolso do valor pago na aba Pagamentos." : ""}`,
+                                  );
+                                }}
+                              >
+                                Aprovar cancelamento
+                              </button>
+                              <label className="text-sm">
+                                Motivo da recusa (o cliente lê)
+                                <input
+                                  className={`${input} block w-64`}
+                                  value={cancelReason[req.id] ?? ""}
+                                  onChange={(e) =>
+                                    setCancelReason((s) => ({ ...s, [req.id]: e.target.value }))
+                                  }
+                                  placeholder="ex.: pedido já saiu para entrega"
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                className={btn2}
+                                disabled={busy || !cancelReason[req.id]?.trim()}
+                                onClick={() =>
+                                  void run(async () => {
+                                    const result = (await callDecideCancellation({
+                                      data: {
+                                        request_id: req.id,
+                                        decision: "rejected",
+                                        reason: cancelReason[req.id]?.trim(),
+                                      },
+                                    })) as Record<string, unknown>;
+                                    if (result["ok"] === false)
+                                      throw new Error(
+                                        typeof result["message"] === "string"
+                                          ? result["message"]
+                                          : "Não foi possível recusar o cancelamento.",
+                                      );
+                                    return result;
+                                  }, "Cancelamento recusado; o cliente vê o motivo.")
+                                }
+                              >
+                                Recusar cancelamento
+                              </button>
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
               <div className="flex flex-wrap items-end gap-2">
                 <label className="text-sm">
@@ -1098,33 +1516,43 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
                                   </span>
                                   {expandedSub === item.id && (
                                     <span className="mt-2 block space-y-1">
-                                      <select
-                                        className={input}
-                                        value={subChoice[item.id] ?? ""}
-                                        onChange={(e) =>
-                                          setSubChoice((s) => ({
-                                            ...s,
-                                            [item.id]: e.target.value,
-                                          }))
-                                        }
-                                        aria-label="Produto substituto"
-                                      >
-                                        <option value="">Substituto da mesma categoria…</option>
-                                        {suggestions.map((s) => (
-                                          <option key={s.product_id} value={s.product_id}>
-                                            {s.name} — {formatBRL(s.price)}
-                                            {s.stock !== null ? ` (estoque ${s.stock})` : ""}
-                                          </option>
-                                        ))}
-                                      </select>
-                                      {suggestions.length === 0 && (
+                                      {detail.order.substitution_preference === "remove_item" ? (
                                         <span className="block text-muted-foreground">
-                                          Sem alternativa ativa com estoque nesta categoria.
+                                          O cliente pediu remover o item que faltar — sem
+                                          substituto. Solicite a remoção; depois confirme em
+                                          Substituições com “Remover item”.
                                         </span>
+                                      ) : (
+                                        <>
+                                          <select
+                                            className={input}
+                                            value={subChoice[item.id] ?? ""}
+                                            onChange={(e) =>
+                                              setSubChoice((s) => ({
+                                                ...s,
+                                                [item.id]: e.target.value,
+                                              }))
+                                            }
+                                            aria-label="Produto substituto"
+                                          >
+                                            <option value="">Substituto da mesma categoria…</option>
+                                            {suggestions.map((s) => (
+                                              <option key={s.product_id} value={s.product_id}>
+                                                {s.name} — {formatBRL(s.price)}
+                                                {s.stock !== null ? ` (estoque ${s.stock})` : ""}
+                                              </option>
+                                            ))}
+                                          </select>
+                                          {suggestions.length === 0 && (
+                                            <span className="block text-muted-foreground">
+                                              Sem alternativa ativa com estoque nesta categoria.
+                                            </span>
+                                          )}
+                                        </>
                                       )}
                                       <input
                                         className={input}
-                                        placeholder="Motivo da substituição"
+                                        placeholder="Motivo da substituição/remoção"
                                         value={subReason[item.id] ?? ""}
                                         onChange={(e) =>
                                           setSubReason((s) => ({
@@ -1136,7 +1564,11 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
                                       <button
                                         type="button"
                                         className={btn2}
-                                        disabled={busy || !subChoice[item.id]}
+                                        disabled={
+                                          busy ||
+                                          (detail.order.substitution_preference !== "remove_item" &&
+                                            !subChoice[item.id])
+                                        }
                                         onClick={() =>
                                           void run(
                                             () =>
@@ -1144,17 +1576,33 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
                                                 data: {
                                                   order_id: detail.order.id,
                                                   order_item_id: item.id,
-                                                  substitute_product_id: subChoice[item.id],
+                                                  substitute_product_id:
+                                                    detail.order.substitution_preference ===
+                                                    "remove_item"
+                                                      ? null
+                                                      : subChoice[item.id],
                                                   ...(subReason[item.id]?.trim()
                                                     ? { reason: subReason[item.id]?.trim() }
                                                     : {}),
                                                 },
                                               }),
-                                            "Substituição solicitada.",
+                                            (result) => {
+                                              const row = (result ?? {}) as Record<string, unknown>;
+                                              const diff =
+                                                typeof row["price_diff_cents"] === "number"
+                                                  ? row["price_diff_cents"]
+                                                  : null;
+                                              return detail.order.substitution_preference ===
+                                                "remove_item"
+                                                ? `Remoção solicitada (${diffText(diff)}). Confirme em Substituições com “Remover item” p/ ajustar total/estoque.`
+                                                : `Substituição solicitada (${diffText(diff)}).`;
+                                            },
                                           )
                                         }
                                       >
-                                        Solicitar substituição
+                                        {detail.order.substitution_preference === "remove_item"
+                                          ? "Solicitar remoção do item"
+                                          : "Solicitar substituição"}
                                       </button>
                                     </span>
                                   )}
@@ -1181,21 +1629,34 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
                                     aria-label="Quantidade separada"
                                   />
                                   {item.sale_mode === "weight" && (
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      step="1"
-                                      className={`${input} mt-1 w-24`}
-                                      value={local.grams}
-                                      onChange={(e) =>
-                                        setPicked((p) => ({
-                                          ...p,
-                                          [item.id]: { ...local, grams: e.target.value },
-                                        }))
-                                      }
-                                      placeholder="peso (g)"
-                                      aria-label="Peso separado em gramas"
-                                    />
+                                    <>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="1"
+                                        className={`${input} mt-1 w-24`}
+                                        value={local.grams}
+                                        onChange={(e) =>
+                                          setPicked((p) => ({
+                                            ...p,
+                                            [item.id]: { ...local, grams: e.target.value },
+                                          }))
+                                        }
+                                        placeholder="peso real (g)"
+                                        aria-label="Peso real separado em gramas"
+                                      />
+                                      {item.estimated_grams ? (
+                                        <span className="mt-1 block text-xs text-muted-foreground">
+                                          Estimativa: {item.estimated_grams * item.quantity} g.
+                                          {local.grams &&
+                                          Number(local.grams) > 0 &&
+                                          Number(local.grams) !==
+                                            item.estimated_grams * item.quantity
+                                            ? ` Real ${Number(local.grams)} g: diferença de preço exige aprovação do cliente (tolerância zero) — confirmar registra e aguarda ele.`
+                                            : " Peso diferente muda o preço e exige aprovação do cliente."}
+                                        </span>
+                                      ) : null}
+                                    </>
                                   )}
                                 </td>
                                 <td className={td}>{item.stock ?? "—"}</td>
@@ -1224,6 +1685,26 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
                                         item.picking.status
                                       ] ?? item.picking.status)
                                     : "A separar"}
+                                  {item.sale_mode === "weight" &&
+                                    item.weight_approval_status === "pending" && (
+                                      <span className="block text-xs font-semibold">
+                                        Peso {item.actual_grams ?? "—"} g aguardando aprovação do
+                                        cliente
+                                      </span>
+                                    )}
+                                  {item.sale_mode === "weight" &&
+                                    item.weight_approval_status === "approved" && (
+                                      <span className="block text-xs text-muted-foreground">
+                                        Peso aprovado: {item.actual_grams ?? "—"} g
+                                      </span>
+                                    )}
+                                  {item.sale_mode === "weight" &&
+                                    item.weight_approval_status === "rejected" && (
+                                      <span className="block text-xs font-semibold">
+                                        Cliente recusou o peso {item.actual_grams ?? "—"} g —
+                                        resolva por substituição/remoção
+                                      </span>
+                                    )}
                                 </td>
                                 <td className={td}>
                                   <span className="flex flex-wrap gap-1">
@@ -1268,95 +1749,190 @@ export function OrdersPanel({ initialOrderId }: OrdersPanelProps = {}) {
                     </p>
                   ) : (
                     <ul className="space-y-2 text-sm">
-                      {detail.substitutions.map((sub) => (
-                        <li key={sub.id} className="rounded-lg border border-border p-2">
-                          {detail.items.find((i) => i.id === sub.order_item_id)?.product_name ??
-                            "Item"}{" "}
-                          → {sub.substitute_name ?? sub.substitute_product_id ?? "—"} · {sub.status}
-                          {sub.reason ? ` · ${sub.reason}` : ""}
-                          <br />
-                          <span className="text-muted-foreground">
-                            {when(sub.created_at)}
-                            {sub.decided_at ? ` · decidida ${when(sub.decided_at)}` : ""}
-                          </span>
-                          {sub.status === "pending" && (
-                            <span className="ml-2 inline-flex flex-wrap items-center gap-2">
-                              <label className="inline-flex items-center gap-1 text-xs">
-                                <input
-                                  type="checkbox"
-                                  checked={!!customerDecided[sub.id]}
-                                  onChange={(e) =>
-                                    setCustomerDecided((s) => ({
-                                      ...s,
-                                      [sub.id]: e.target.checked,
-                                    }))
-                                  }
-                                />
-                                Cliente autorizou
-                              </label>
-                              <label className="inline-flex items-center gap-1 text-xs">
-                                <input
-                                  type="checkbox"
-                                  checked={!!financialApproved[sub.id]}
-                                  onChange={(e) =>
-                                    setFinancialApproved((s) => ({
-                                      ...s,
-                                      [sub.id]: e.target.checked,
-                                    }))
-                                  }
-                                />
-                                Diferença financeira aprovada
-                              </label>
-                              <button
-                                type="button"
-                                className={btn2}
-                                disabled={busy}
-                                onClick={() =>
-                                  void run(
-                                    () =>
-                                      callDecideSub({
-                                        data: {
-                                          substitution_id: sub.id,
-                                          decision: "approved",
-                                          decision_source: customerDecided[sub.id]
-                                            ? "customer"
-                                            : "admin",
-                                          approved_action: "substitute",
-                                          financial_approved: !!financialApproved[sub.id],
-                                        },
-                                      }),
-                                    "Substituição aprovada.",
-                                  )
-                                }
-                              >
-                                Aprovar
-                              </button>
-                              <button
-                                type="button"
-                                className={btn2}
-                                disabled={busy}
-                                onClick={() =>
-                                  void run(
-                                    () =>
-                                      callDecideSub({
-                                        data: {
-                                          substitution_id: sub.id,
-                                          decision: "rejected",
-                                          decision_source: customerDecided[sub.id]
-                                            ? "customer"
-                                            : "admin",
-                                        },
-                                      }),
-                                    "Substituição recusada.",
-                                  )
-                                }
-                              >
-                                Recusar
-                              </button>
+                      {detail.substitutions.map((sub) => {
+                        const diff = sub.price_diff_cents;
+                        const needsFinancial = diff !== null && diff !== 0;
+                        const open = sub.status === "pending" || sub.status === "approved";
+                        return (
+                          <li key={sub.id} className="rounded-lg border border-border p-2">
+                            {detail.items.find((i) => i.id === sub.order_item_id)?.product_name ??
+                              "Item"}{" "}
+                            →{" "}
+                            {sub.substitute_name ??
+                              (sub.preference === "remove_item" || !sub.substitute_product_id
+                                ? "remover item (sem substituto)"
+                                : sub.substitute_product_id)}{" "}
+                            · <strong>{SUB_STATUS_LABEL[sub.status] ?? sub.status}</strong>
+                            {sub.reason ? ` · ${sub.reason}` : ""}
+                            <br />
+                            <span className="text-muted-foreground">
+                              {sub.preference
+                                ? `${SUB_PREFERENCE_LABEL[sub.preference] ?? sub.preference} · `
+                                : ""}
+                              {diffText(diff)}
+                              {sub.approved_action
+                                ? ` · aprovado: ${sub.approved_action === "removal" ? "remoção" : "substituição"}`
+                                : ""}
+                              <br />
+                              {when(sub.created_at)}
+                              {sub.decided_at ? ` · decidida ${when(sub.decided_at)}` : ""}
                             </span>
-                          )}
-                        </li>
-                      ))}
+                            {needsFinancial && open && (
+                              <span className="block text-xs font-semibold">
+                                Diferença financeira: aplicar/remover exige marcar a aprovação
+                                financeira abaixo e acertar a diferença com o cliente
+                                (cobrar/devolver) — nunca é ajuste silencioso.
+                              </span>
+                            )}
+                            {needsFinancial &&
+                              (sub.status === "applied" || sub.status === "removed") && (
+                                <span className="block text-xs font-semibold">
+                                  Ação financeira necessária: {diffText(diff)} — registre a
+                                  cobrança/devolução no pagamento/reembolso.
+                                </span>
+                              )}
+                            {open && (
+                              <span className="mt-1 flex flex-wrap items-center gap-2">
+                                {sub.status === "pending" && sub.preference !== "remove_item" && (
+                                  <label className="inline-flex items-center gap-1 text-xs">
+                                    <input
+                                      type="checkbox"
+                                      checked={!!customerDecided[sub.id]}
+                                      onChange={(e) =>
+                                        setCustomerDecided((s) => ({
+                                          ...s,
+                                          [sub.id]: e.target.checked,
+                                        }))
+                                      }
+                                    />
+                                    Cliente autorizou
+                                  </label>
+                                )}
+                                {needsFinancial && (
+                                  <label className="inline-flex items-center gap-1 text-xs">
+                                    <input
+                                      type="checkbox"
+                                      checked={!!financialApproved[sub.id]}
+                                      onChange={(e) =>
+                                        setFinancialApproved((s) => ({
+                                          ...s,
+                                          [sub.id]: e.target.checked,
+                                        }))
+                                      }
+                                    />
+                                    Diferença financeira aprovada
+                                  </label>
+                                )}
+                                {sub.status === "pending" && sub.preference === "remove_item" && (
+                                  <button
+                                    type="button"
+                                    className={btn}
+                                    disabled={
+                                      busy || (needsFinancial && !financialApproved[sub.id])
+                                    }
+                                    onClick={() => decideSub(sub, "removed")}
+                                  >
+                                    Remover item
+                                  </button>
+                                )}
+                                {sub.status === "pending" &&
+                                  sub.preference === "replace_similar" && (
+                                    <button
+                                      type="button"
+                                      className={btn}
+                                      disabled={
+                                        busy || (needsFinancial && !financialApproved[sub.id])
+                                      }
+                                      onClick={() => decideSub(sub, "applied")}
+                                    >
+                                      Aplicar substituição
+                                    </button>
+                                  )}
+                                {sub.status === "pending" && sub.preference !== "remove_item" && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className={btn2}
+                                      disabled={busy}
+                                      onClick={() =>
+                                        decideSub(
+                                          sub,
+                                          "approved",
+                                          sub.substitute_product_id ? "substitute" : "removal",
+                                        )
+                                      }
+                                    >
+                                      Aprovar
+                                    </button>
+                                    {sub.substitute_product_id && (
+                                      <button
+                                        type="button"
+                                        className={btn2}
+                                        disabled={busy}
+                                        onClick={() => decideSub(sub, "approved", "removal")}
+                                      >
+                                        Aprovar remoção
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                                {sub.status === "approved" && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className={btn}
+                                      disabled={
+                                        busy ||
+                                        sub.approved_action === "removal" ||
+                                        (needsFinancial && !financialApproved[sub.id])
+                                      }
+                                      title={
+                                        sub.approved_action === "removal"
+                                          ? "O cliente aprovou a remoção, não a substituição"
+                                          : undefined
+                                      }
+                                      onClick={() => decideSub(sub, "applied")}
+                                    >
+                                      Aplicar substituição
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={btn}
+                                      disabled={
+                                        busy ||
+                                        sub.approved_action === "substitute" ||
+                                        (needsFinancial && !financialApproved[sub.id])
+                                      }
+                                      title={
+                                        sub.approved_action === "substitute"
+                                          ? "O cliente aprovou a substituição, não a remoção"
+                                          : undefined
+                                      }
+                                      onClick={() => decideSub(sub, "removed")}
+                                    >
+                                      Remover item
+                                    </button>
+                                    <span className="text-xs text-muted-foreground">
+                                      Aprovada não fecha o pedido: aplique ou remova p/ ajustar
+                                      total/estoque.
+                                    </span>
+                                  </>
+                                )}
+                                {sub.status === "pending" && (
+                                  <button
+                                    type="button"
+                                    className={btn2}
+                                    disabled={busy}
+                                    onClick={() => decideSub(sub, "rejected")}
+                                  >
+                                    Recusar
+                                  </button>
+                                )}
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>

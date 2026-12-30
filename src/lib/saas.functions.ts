@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Json } from "@/integrations/supabase/types";
@@ -218,7 +219,7 @@ async function fetchPaged(build: () => LooseQuery, maxRows: number): Promise<Pag
 }
 
 function dbFail(where: string, error: DbError, userMessage: string): never {
-  console.error(`[saas] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[saas] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   if (isMissingSaasMigrationError(error)) throw new Error(SAAS_MIGRATION_MESSAGE);
   const message = error.message ?? "";
   if (message.includes("forbidden"))
@@ -250,7 +251,11 @@ async function assertPlatformAdmin(db: unknown, userId: string): Promise<void> {
   if (!rpc.error && rpc.data === false)
     throw new Error("Acesso restrito ao superadmin da plataforma.");
   if (rpc.error && rpc.error.code !== "PGRST202" && rpc.error.code !== "42883") {
-    console.error("[saas] is_platform_admin", rpc.error.code ?? "", rpc.error.message ?? "");
+    console.error(
+      "[saas] is_platform_admin",
+      rpc.error.code ?? "",
+      redactForLog(rpc.error.message ?? ""),
+    );
     throw new Error("Acesso restrito ao superadmin da plataforma.");
   }
   const row = await loose(db)

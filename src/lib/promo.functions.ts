@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -10,6 +11,7 @@ import { publicDb } from "@/lib/catalog.functions";
 import { checkCheckoutRateLimit, requestIpMaterial } from "@/lib/checkout.functions";
 import {
   evaluatePromotions,
+  promotionGateReason,
   type Promotion,
   type PromoLine,
   type PromoUsage,
@@ -83,7 +85,7 @@ interface LooseResult<T = unknown> {
   count?: number | null;
 }
 interface LooseQuery<T = unknown> extends PromiseLike<LooseResult<T>> {
-  select(columns?: string, options?: { count?: "exact" }): LooseQuery<T>;
+  select(columns?: string, options?: { count?: "exact"; head?: boolean }): LooseQuery<T>;
   insert(rows: Record<string, Json> | Record<string, Json>[]): LooseQuery<T>;
   update(patch: Record<string, Json>): LooseQuery<T>;
   delete(): LooseQuery<T>;
@@ -206,7 +208,7 @@ async function adminDb(): Promise<Db> {
 }
 
 function dbFail(where: string, error: DbError, userMessage: string): never {
-  console.error(`[promo] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[promo] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   if (isMissingPromoMigrationError(error)) throw new Error(PROMO_MIGRATION_MESSAGE);
   if (error.code === "23505") {
     throw new Error("Já existe uma promoção com este cupom nesta loja.");
@@ -312,6 +314,21 @@ async function loadTargets(
   return byPromotion;
 }
 
+/**
+ * Contagem agregada filtrada (count exato, head): o banco conta, nenhuma
+ * linha de resgate/pedido trafega. Null = erro (quem chama decide falhar
+ * fechado em vez de prometer desconto sem conferir o limite).
+ */
+async function countExact(
+  db: unknown,
+  table: string,
+  apply: (q: LooseQuery) => LooseQuery,
+): Promise<{ count: number | null; error: DbError | null }> {
+  const q = apply(loose(db).from(table).select("id", { count: "exact", head: true }));
+  const { count, error } = await q;
+  return { count: error ? null : (count ?? 0), error };
+}
+
 function inWindow(row: { starts_at: string | null; ends_at: string | null }, now: Date): boolean {
   if (row.starts_at && Date.parse(row.starts_at) > now.getTime()) return false;
   if (row.ends_at && Date.parse(row.ends_at) < now.getTime()) return false;
@@ -351,7 +368,140 @@ export const getActivePromotions = createServerFn({ method: "GET" })
       dbFail("getActivePromotions", promotions.error, "Promoções indisponíveis no momento.");
     }
     const now = new Date();
-    const rows = (promotions.data ?? []).filter((row) => inWindow(row, now));
+    const candidates = (promotions.data ?? []).filter((row) => inWindow(row, now));
+
+    // Elegibilidade completa da vitrine: badge não promete desconto que o
+    // cliente não pode usar agora. Janela de dias/horário no timezone da
+    // promoção (promo-core), audiência e limites de uso conferidos com
+    // contagem agregada (count exato, só nas promoções com limite — sem
+    // N+1 pesado nem baixar resgates). Visitante sem conta ainda pode ser
+    // primeira compra / estar abaixo do limite por cliente: essas ficam,
+    // com a condição exibida; já cliente específico só aparece para ele.
+    let userId: string | null = null;
+    const auth = getRequestHeader("authorization");
+    if (auth?.startsWith("Bearer ")) {
+      const { data: u } = await db.auth.getUser(auth.slice(7));
+      userId = u.user?.id ?? null;
+    }
+    const isFirstPurchasePromo = (row: PromotionRow) =>
+      row.audience === "first_purchase" || row.type === "first_purchase";
+    const needsAdmin = candidates.some(
+      (row) =>
+        row.audience === "specific_customer" ||
+        row.usage_limit_total != null ||
+        (!!userId && (isFirstPurchasePromo(row) || row.usage_limit_per_customer != null)),
+    );
+    const admin = needsAdmin ? await adminDb().catch(() => null) : null;
+
+    // customer_id nunca vai na leitura pública: confere no servidor, sem devolver.
+    const specificCustomer = new Map<string, string | null>();
+    const specificIds = candidates
+      .filter((row) => row.audience === "specific_customer")
+      .map((row) => row.id);
+    if (admin && specificIds.length) {
+      const { data: specificRows, error: specificError } = await loose(admin)
+        .from<{ id: string; customer_id: string | null }[]>("promotions")
+        .select("id, customer_id")
+        .in("id", specificIds)
+        .limit(500);
+      if (specificError)
+        console.error(
+          "[promo] getActivePromotions customer",
+          specificError.code,
+          redactForLog(specificError.message),
+        );
+      for (const r of specificRows ?? []) specificCustomer.set(r.id, r.customer_id);
+    }
+
+    // Primeira compra de cliente logado: 1 contagem filtrada de pedidos.
+    let hasPriorOrder: boolean | null = null;
+    if (admin && userId && candidates.some(isFirstPurchasePromo)) {
+      const { count, error } = await countExact(admin, "orders", (q) =>
+        q.eq("user_id", userId as string).neq("status", "cancelled"),
+      );
+      if (error)
+        console.error(
+          "[promo] getActivePromotions prior orders",
+          error.code,
+          redactForLog(error.message),
+        );
+      hasPriorOrder = count == null ? null : count > 0;
+    }
+
+    // Limites de uso: count exato por promoção limitada, em paralelo.
+    const usageById = new Map<string, { total?: number; customer?: number }>();
+    const limited = candidates.filter(
+      (row) => row.usage_limit_total != null || (userId && row.usage_limit_per_customer != null),
+    );
+    if (limited.length) {
+      await Promise.all(
+        limited.map(async (row) => {
+          const usage: { total?: number; customer?: number } = {};
+          if (!admin) {
+            // Sem conferir o limite, não promete: marca como esgotado.
+            if (row.usage_limit_total != null) usage.total = row.usage_limit_total;
+            if (userId && row.usage_limit_per_customer != null)
+              usage.customer = row.usage_limit_per_customer;
+            usageById.set(row.id, usage);
+            return;
+          }
+          if (row.usage_limit_total != null) {
+            const { count, error } = await countExact(admin, "promotion_redemptions", (q) =>
+              q.eq("promotion_id", row.id).eq("status", "redeemed"),
+            );
+            if (error)
+              console.error(
+                "[promo] getActivePromotions usage",
+                error.code,
+                redactForLog(error.message),
+              );
+            usage.total = count ?? row.usage_limit_total;
+          }
+          if (userId && row.usage_limit_per_customer != null) {
+            const { count, error } = await countExact(admin, "promotion_redemptions", (q) =>
+              q
+                .eq("promotion_id", row.id)
+                .eq("status", "redeemed")
+                .eq("customer_id", userId as string),
+            );
+            if (error)
+              console.error(
+                "[promo] getActivePromotions usage customer",
+                error.code,
+                redactForLog(error.message),
+              );
+            usage.customer = count ?? row.usage_limit_per_customer;
+          }
+          usageById.set(row.id, usage);
+        }),
+      );
+    }
+
+    const rows = candidates.filter((row) => {
+      if (row.audience === "specific_customer") {
+        if (!userId || specificCustomer.get(row.id) !== userId) return false;
+      }
+      if (isFirstPurchasePromo(row) && userId && hasPriorOrder !== false) return false;
+      // Janela completa + limites pelo motor puro (audiência já tratada
+      // acima; pedido mínimo é do carrinho e fica como condição exibida).
+      const core = promotionRowToCore(row, []);
+      const gate = promotionGateReason(
+        {
+          ...core,
+          audience: "all",
+          type:
+            core.type === "first_purchase" || core.type === "customer_coupon"
+              ? "percent"
+              : core.type,
+          customerIds: undefined,
+        },
+        { now, usage: usageById.get(row.id) },
+      );
+      return gate === null;
+    });
+    const filteredOutIds = new Set(
+      candidates.filter((row) => !rows.some((r) => r.id === row.id)).map((row) => row.id),
+    );
     const targets = await loadTargets(
       db,
       rows.map((row) => row.id),
@@ -380,9 +530,11 @@ export const getActivePromotions = createServerFn({ method: "GET" })
         targets: targets.get(row.id) ?? [],
         core: promotionRowToCore(row, targets.get(row.id) ?? []),
       })),
-      banners: ((banners.data ?? []) as PromotionBannerRow[]).filter((row) => inWindow(row, now)),
-      showcases: ((showcases.data ?? []) as PromotionShowcaseRow[]).filter((row) =>
-        inWindow(row, now),
+      banners: ((banners.data ?? []) as PromotionBannerRow[]).filter(
+        (row) => inWindow(row, now) && !(row.promotion_id && filteredOutIds.has(row.promotion_id)),
+      ),
+      showcases: ((showcases.data ?? []) as PromotionShowcaseRow[]).filter(
+        (row) => inWindow(row, now) && !(row.promotion_id && filteredOutIds.has(row.promotion_id)),
       ),
     };
   });
@@ -501,7 +653,11 @@ export const validateCoupon = createServerFn({ method: "POST" })
       .in("id", productIds)
       .limit(500);
     if (productsError) {
-      console.error("[promo] validateCoupon products", productsError.code, productsError.message);
+      console.error(
+        "[promo] validateCoupon products",
+        productsError.code,
+        redactForLog(productsError.message),
+      );
       return fail("coupon_unavailable");
     }
     const products = new Map((productRows ?? []).map((p) => [p.id, p]));
@@ -518,7 +674,11 @@ export const validateCoupon = createServerFn({ method: "POST" })
         .in("id", variantIds)
         .limit(500);
       if (variantsError) {
-        console.error("[promo] validateCoupon variants", variantsError.code, variantsError.message);
+        console.error(
+          "[promo] validateCoupon variants",
+          variantsError.code,
+          redactForLog(variantsError.message),
+        );
         return fail("coupon_unavailable");
       }
       for (const v of variantRows ?? []) {
@@ -583,7 +743,7 @@ export const validateCoupon = createServerFn({ method: "POST" })
       console.error(
         "[promo] validateCoupon promotions",
         promotions.error.code,
-        promotions.error.message,
+        redactForLog(promotions.error.message),
       );
       return fail("coupon_unavailable");
     }
@@ -606,55 +766,80 @@ export const validateCoupon = createServerFn({ method: "POST" })
       rows.map((row) => row.id),
     );
 
-    // Uso atual + primeira compra (contagem é do servidor, motor é puro).
+    // Uso atual + primeira compra: contagem agregada filtrada (count
+    // exato, head) só nas promoções com limite / primeira compra — nada de
+    // baixar até 10 mil resgates/pedidos sem filtro para contar no cliente.
     const usage: Record<string, PromoUsage> = {};
-    const { data: redemptionRows, error: redemptionsError } = await loose(supabaseAdmin)
-      .from<PromotionRedemptionRow[]>("promotion_redemptions")
-      .select("promotion_id, customer_id, customer_phone, status")
-      .in(
-        "promotion_id",
-        rows.map((row) => row.id),
-      )
-      .eq("status", "redeemed")
-      .limit(10000);
-    if (redemptionsError && !isMissingPromoMigrationError(redemptionsError)) {
-      console.error(
-        "[promo] validateCoupon redemptions",
-        redemptionsError.code,
-        redemptionsError.message,
-      );
-      return fail("coupon_unavailable");
-    }
-    for (const r of redemptionRows ?? []) {
-      const entry = usage[r.promotion_id] ?? { total: 0, customer: 0 };
-      entry.total = (entry.total ?? 0) + 1;
-      if (
-        (userId && r.customer_id === userId) ||
-        (phoneDigits && r.customer_phone === phoneDigits)
-      ) {
-        entry.customer = (entry.customer ?? 0) + 1;
-      }
-      usage[r.promotion_id] = entry;
-    }
+    const identityOr = [
+      ...(userId ? [`customer_id.eq.${userId}`] : []),
+      ...(phoneDigits ? [`customer_phone.eq.${phoneDigits}`] : []),
+    ].join(",");
+    const limitedRows = rows.filter(
+      (row) =>
+        row.usage_limit_total != null ||
+        (row.usage_limit_per_customer != null && (userId || phoneDigits)),
+    );
+    let usageFailed = false;
+    await Promise.all(
+      limitedRows.map(async (row) => {
+        const entry: PromoUsage = {};
+        if (row.usage_limit_total != null) {
+          const { count, error } = await countExact(supabaseAdmin, "promotion_redemptions", (q) =>
+            q.eq("promotion_id", row.id).eq("status", "redeemed"),
+          );
+          if (error && !isMissingPromoMigrationError(error)) {
+            console.error(
+              "[promo] validateCoupon redemptions",
+              error.code,
+              redactForLog(error.message),
+            );
+            usageFailed = true;
+          }
+          entry.total = count ?? 0;
+        }
+        if (row.usage_limit_per_customer != null && identityOr) {
+          const { count, error } = await countExact(supabaseAdmin, "promotion_redemptions", (q) =>
+            q.eq("promotion_id", row.id).eq("status", "redeemed").or(identityOr),
+          );
+          if (error && !isMissingPromoMigrationError(error)) {
+            console.error(
+              "[promo] validateCoupon redemptions customer",
+              error.code,
+              redactForLog(error.message),
+            );
+            usageFailed = true;
+          }
+          entry.customer = count ?? 0;
+        }
+        usage[row.id] = entry;
+      }),
+    );
+    if (usageFailed) return fail("coupon_unavailable");
 
     let isFirstPurchase = false;
-    if (userId || phoneDigits) {
-      const { data: priorOrders, error: priorError } = await loose(supabaseAdmin)
-        .from<{ id: string; user_id: string | null; customer_phone: string; status: string }[]>(
-          "orders",
-        )
-        .select("id, user_id, customer_phone, status")
-        .neq("status", "cancelled")
-        .limit(10000);
-      if (priorError) {
-        console.error("[promo] validateCoupon prior orders", priorError.code, priorError.message);
+    const needsFirstPurchase = rows.some(
+      (row) => row.audience === "first_purchase" || row.type === "first_purchase",
+    );
+    if (needsFirstPurchase && (userId || phoneDigits)) {
+      // Telefone do pedido pode estar formatado ("(11) 9..."): ilike com os
+      // dígitos separados por % casa qualquer formatação, filtrado no banco.
+      const phonePattern = phoneDigits ? `%${phoneDigits.split("").join("%")}%` : null;
+      const priorOr = [
+        ...(userId ? [`user_id.eq.${userId}`] : []),
+        ...(phonePattern ? [`customer_phone.ilike.${phonePattern}`] : []),
+      ].join(",");
+      const { count, error } = await countExact(supabaseAdmin, "orders", (q) =>
+        q.neq("status", "cancelled").or(priorOr),
+      );
+      if (error) {
+        console.error(
+          "[promo] validateCoupon prior orders",
+          error.code,
+          redactForLog(error.message),
+        );
         return fail("coupon_unavailable");
       }
-      isFirstPurchase = !(priorOrders ?? []).some(
-        (o) =>
-          (userId && o.user_id === userId) ||
-          (phoneDigits && o.customer_phone.replace(/\D/g, "") === phoneDigits),
-      );
+      isFirstPurchase = (count ?? 0) === 0;
     }
 
     // Frete pelo servidor quando há CEP (mesma regra do place_order);

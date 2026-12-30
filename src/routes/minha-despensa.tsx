@@ -416,8 +416,9 @@ function DespensaPage() {
       if (!p) skipped.push(`${item.name} — fora do catálogo`);
       else if (!isAvailable(p)) skipped.push(`${item.name} — esgotado no momento`);
       else {
-        add(p, { qty: Math.max(1, Math.min(99, Math.ceil(item.qty))) });
-        added.push(item.name);
+        if (add(p, { qty: Math.max(1, Math.min(99, Math.ceil(item.qty))), silent: true }) > 0)
+          added.push(item.name);
+        else skipped.push(`${item.name} — limite do carrinho/estoque`);
       }
     }
     setCartReport({ added, skipped });
@@ -581,14 +582,16 @@ function DespensaPage() {
         skipped.push(l.item.name);
         continue;
       }
-      add(p, { qty: l.item.qty });
-      n++;
+      if (add(p, { qty: l.item.qty, silent: true }) > 0) n++;
+      else skipped.push(l.item.name);
     }
     setReview(null);
     setCartReport({ added: [], skipped });
-    toast.success(`${n} produto(s) adicionados ao carrinho.`, {
-      action: { label: "Ver carrinho", onClick: () => setDrawerOpen(true) },
-    });
+    if (n > 0)
+      toast.success(`${n} produto(s) adicionados ao carrinho.`, {
+        action: { label: "Ver carrinho", onClick: () => setDrawerOpen(true) },
+      });
+    else toast.error("Nenhum item da recompra pôde ser adicionado agora.");
   };
 
   const setReviewQty = (id: string, qty: number) =>

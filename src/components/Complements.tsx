@@ -1,4 +1,5 @@
 import { Plus } from "lucide-react";
+import { toast } from "sonner";
 import { ProductImage } from "@/components/ProductImage";
 import { formatBRL, type Product } from "@/data/products";
 import { getSaleMode, getWeightConfig } from "@/lib/product-sale";
@@ -20,7 +21,11 @@ export function Complements({
         {items.length > 1 && (
           <button
             type="button"
-            onClick={() => items.forEach((item) => add(item))}
+            onClick={() => {
+              const added = items.filter((item) => add(item, { silent: true }) > 0).length;
+              if (added > 0) toast.success(`${added} produto(s) adicionados ao carrinho.`);
+              else toast.error("Nenhum item pôde ser adicionado agora.");
+            }}
             className="text-xs font-semibold text-primary hover:underline"
           >
             Adicionar todos

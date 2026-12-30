@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
@@ -346,7 +347,7 @@ async function consumeDatabaseQuota(
     });
     if (error || !data || typeof data !== "object") {
       if (error && !["42883", "PGRST202"].includes(error.code ?? ""))
-        console.error("[assistant] quota", error.code, error.message);
+        console.error("[assistant] quota", error.code, redactForLog(error.message));
       return { allowed: true, remaining: null, source: "memory" };
     }
     const row = data as Record<string, unknown>;
@@ -356,7 +357,7 @@ async function consumeDatabaseQuota(
       source: "database",
     };
   } catch (e) {
-    console.error("[assistant] quota", e instanceof Error ? e.message : "erro");
+    console.error("[assistant] quota", redactForLog(e instanceof Error ? e.message : "erro"));
     return { allowed: true, remaining: null, source: "memory" };
   }
 }
@@ -450,7 +451,7 @@ export const getAssistantAdminInsights = createServerFn({ method: "GET" })
       : "none";
     try {
       const { data: best, error } = await publicDb().rpc("best_sellers", { _limit: 24 });
-      if (error) console.error("[assistant] best_sellers", error.code, error.message);
+      if (error) console.error("[assistant] best_sellers", error.code, redactForLog(error.message));
       else if (best?.length) {
         salesByProductId = Object.fromEntries(
           best.map((row) => [row.product_id, Number(row.quantity)]),
@@ -458,7 +459,10 @@ export const getAssistantAdminInsights = createServerFn({ method: "GET" })
         aggregatesSource = "best_sellers";
       }
     } catch (e) {
-      console.error("[assistant] best_sellers", e instanceof Error ? e.message : "erro");
+      console.error(
+        "[assistant] best_sellers",
+        redactForLog(e instanceof Error ? e.message : "erro"),
+      );
     }
 
     const insights = buildAdminInsights(catalog.products, {

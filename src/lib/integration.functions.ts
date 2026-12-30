@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -189,7 +190,7 @@ const RPC_ERROR_LABELS: Record<string, string> = {
 };
 
 function dbFail(where: string, error: DbError, userMessage: string): never {
-  console.error(`[integration] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[integration] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   if (isMissingIntegrationMigrationError(error)) throw new Error(INTEGRATION_MIGRATION_MESSAGE);
   const label = error.message ? RPC_ERROR_LABELS[error.message.trim()] : undefined;
   if (label) throw new Error(label);

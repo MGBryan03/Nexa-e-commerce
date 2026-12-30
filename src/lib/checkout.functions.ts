@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
@@ -426,7 +427,7 @@ export async function checkCheckoutRateLimit(
   if (error || !data) {
     // Fase 38: fail-closed — migration 0014 aplicada e provada; erro do
     // antiabuso não libera pedido em massa.
-    if (error) console.error("[checkout] rate limit", error.code, error.message);
+    if (error) console.error("[checkout] rate limit", error.code, redactForLog(error.message));
     return { allowed: false, migrationApplied: false, retryAfterSeconds: 60 };
   }
   const r = data as Record<string, unknown>;
@@ -475,7 +476,7 @@ export async function recalculateCheckoutPrices(
     .in("id", productIds)
     .limit(500);
   if (productsError) {
-    console.error("[checkout] products", productsError.code, productsError.message);
+    console.error("[checkout] products", productsError.code, redactForLog(productsError.message));
     return { lines: [], problems: [], dbError: true };
   }
   const products = new Map((productRows ?? []).map((p) => [p.id, p]));
@@ -490,7 +491,7 @@ export async function recalculateCheckoutPrices(
       .in("id", variantIds)
       .limit(500);
     if (variantsError) {
-      console.error("[checkout] variants", variantsError.code, variantsError.message);
+      console.error("[checkout] variants", variantsError.code, redactForLog(variantsError.message));
       return { lines: [], problems: [], dbError: true };
     }
     for (const v of variantRows ?? []) {
@@ -792,7 +793,7 @@ export const guestOrderLookup = createServerFn({ method: "POST" })
           message: CHECKOUT_MIGRATION_MESSAGE,
         };
       }
-      console.error("[checkout] guest lookup", error.code, error.message);
+      console.error("[checkout] guest lookup", error.code, redactForLog(error.message));
       return { ok: false, error: "not_found" };
     }
     if (!res) return { ok: false, error: "not_found" };
@@ -906,7 +907,7 @@ export const saveAbandonedCart = createServerFn({ method: "POST" })
           message: CHECKOUT_MIGRATION_MESSAGE,
         };
       }
-      console.error("[checkout] abandoned upsert", error?.code, error?.message);
+      console.error("[checkout] abandoned upsert", error?.code, redactForLog(error?.message));
       return { ok: false, error: "unavailable" };
     }
     const r = res as Record<string, unknown>;
@@ -966,7 +967,7 @@ export const recoverAbandonedCart = createServerFn({ method: "POST" })
           message: CHECKOUT_MIGRATION_MESSAGE,
         };
       }
-      console.error("[checkout] abandoned recover", error.code, error.message);
+      console.error("[checkout] abandoned recover", error.code, redactForLog(error.message));
       return { ok: false, error: "not_found" };
     }
     if (!res) return { ok: false, error: "not_found" };

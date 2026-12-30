@@ -18,6 +18,7 @@ manual do dia a dia.
 
 - [`AJUSTE-MERCADO-MATOS-LOJA-UNICA.md`](AJUSTE-MERCADO-MATOS-LOJA-UNICA.md)
   — loja única, não white-label; acessos totais; outro mercado = cópia.
+- [`AUDITORIA-FINAL-HOMOLOGACAO.md`](AUDITORIA-FINAL-HOMOLOGACAO.md)
 - [`AUDITORIA-REGRESSAO-GLOBAL.md`](AUDITORIA-REGRESSAO-GLOBAL.md)
   — regressão 29–30/12/2026, migration `0033`, executado × estático.
 - [`AUDITORIA-FASE39-POS-IMPLEMENTACAO.md`](AUDITORIA-FASE39-POS-IMPLEMENTACAO.md)

@@ -1,4 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
+import { redactForLog } from "@/lib/security-core";
+import { z } from "zod";
 import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -8,22 +10,18 @@ import { ORDER_STATUSES, nextStatuses } from "@/lib/admin";
 import { OPS_LABEL, legacyToOps, type OpsStatus } from "@/lib/order-ops-core";
 import {
   assignOrderSchema,
-  decideSubstitutionSchema,
   getOpsOrderSchema,
   listAssigneesSchema,
   listOpsOrdersSchema,
-  requestSubstitutionSchema,
   saveInternalNoteSchema,
   transitionOpsOrderSchema,
   updatePickingSchema,
   type AssignOrderInput,
-  type DecideSubstitutionInput,
   type GetOpsOrderInput,
   type ListAssigneesInput,
   type ListOpsOrdersInput,
   type OpsPriority,
   type PickingStatus,
-  type RequestSubstitutionInput,
   type SaveInternalNoteInput,
   type SubstitutionStatus,
   type TransitionOpsOrderInput,
@@ -121,7 +119,7 @@ export function isMissingOpsMigrationError(error: DbError | null | undefined): b
 }
 
 function dbFail(where: string, error: DbError, userMessage: string): never {
-  console.error(`[order-ops] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[order-ops] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   if (isMissingOpsMigrationError(error)) throw new Error(OPS_MIGRATION_MESSAGE);
   if (error.code === "23505") throw new Error("Registro duplicado para este pedido/item.");
   if (error.code === "23503")
@@ -188,7 +186,7 @@ const RPC_ERROR_MESSAGES: Record<string, string> = {
 };
 
 function rpcFail(where: string, error: DbError, fallback: string): never {
-  console.error(`[order-ops] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[order-ops] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   if (isMissingOpsMigrationError(error)) throw new Error(OPS_MIGRATION_MESSAGE);
   const message = error.message ?? "";
   for (const [code, text] of Object.entries(RPC_ERROR_MESSAGES))
@@ -284,8 +282,42 @@ export interface OpsSubstitutionView {
   original_product_id: string | null;
   substitute_product_id: string | null;
   substitute_name: string | null;
+  /** pending | approved | rejected | applied | removed (0016). */
   status: SubstitutionStatus | string;
   reason: string | null;
+  created_at: string | null;
+  decided_at: string | null;
+  /** Preferência do cliente congelada na solicitação. */
+  preference: string | null;
+  /** O que foi aprovado: substitute | removal (null antes de aprovar). */
+  approved_action: string | null;
+  decision_source: string | null;
+  /** Diferença de preço em centavos (substituto − original; remoção < 0). */
+  price_diff_cents: number | null;
+  requires_financial_approval: boolean;
+  financial_approved_at: string | null;
+  substitute_qty: number | null;
+  original_qty: number | null;
+}
+
+export interface OpsPaymentView {
+  id: string;
+  method: string;
+  status: string;
+  amount_cents: number;
+  refunded_cents: number;
+  change_for_cents: number | null;
+  paid_at: string | null;
+  created_at: string | null;
+}
+
+export interface OpsCancellationRequestView {
+  id: string;
+  status: string; // pending | approved | rejected
+  reason: string | null;
+  request_source: string | null;
+  decision_source: string | null;
+  decision_reason: string | null;
   created_at: string | null;
   decided_at: string | null;
 }
@@ -324,6 +356,12 @@ export interface OpsOrderDetail {
   };
   items: OpsOrderItemView[];
   substitutions: OpsSubstitutionView[];
+  /** Transações do pedido (0015), mais recentes primeiro. */
+  payments: OpsPaymentView[];
+  payments_available: boolean;
+  /** Solicitações de cancelamento do cliente (0017). */
+  cancellation_requests: OpsCancellationRequestView[];
+  cancellation_requests_available: boolean;
   events: OpsEventView[];
   internal_note: string;
   /** Alternativas reais da mesma categoria, por item. */
@@ -663,7 +701,16 @@ export const getOpsOrder = createServerFn({ method: "GET" })
     if (orderError) dbFail("getOpsOrder", orderError, "Não foi possível carregar o pedido.");
     if (!orderRow) throw new Error("Pedido não encontrado.");
 
-    const [itemsRes, noteRes, picking, substitutions, events, payments] = await Promise.all([
+    const [
+      itemsRes,
+      noteRes,
+      picking,
+      substitutions,
+      events,
+      payments,
+      paymentRows,
+      cancellationRequests,
+    ] = await Promise.all([
       loose(db)
         .from<Row[]>("order_items")
         .select(
@@ -695,6 +742,22 @@ export const getOpsOrder = createServerFn({ method: "GET" })
         data.id,
       ),
       latestPaymentStatus(db, [data.id]),
+      // Transações do pedido p/ o painel decidir presencial/reembolso
+      // sem inventar estado: tabela ausente (0015) = available false.
+      (async (): Promise<{ rows: Row[]; available: boolean }> => {
+        const { data: rows, error } = await loose(db)
+          .from<Row[]>("payment_transactions")
+          .select(
+            "id, method, status, amount_cents, refunded_cents, change_for_cents, paid_at, created_at",
+          )
+          .eq("order_id", data.id)
+          .order("created_at", { ascending: false })
+          .limit(50);
+        if (!error) return { rows: rows ?? [], available: true };
+        if (isMissingOpsMigrationError(error)) return { rows: [], available: false };
+        dbFail("getOpsOrderPayments", error, "Não foi possível carregar os pagamentos do pedido.");
+      })(),
+      selectOptionalTable(db, ["order_cancellation_requests"], "*", data.id),
     ]);
     if (itemsRes.error)
       dbFail("getOpsOrderItems", itemsRes.error, "Não foi possível carregar os itens do pedido.");
@@ -868,7 +931,38 @@ export const getOpsOrder = createServerFn({ method: "GET" })
         reason: str(s["reason"]) ?? str(s["note"]),
         created_at: str(s["requested_at"]) ?? str(s["created_at"]),
         decided_at: str(s["decided_at"]),
+        preference: str(s["preference"]),
+        approved_action: str(s["approved_action"]),
+        decision_source: str(s["decision_source"]),
+        price_diff_cents: num(s["price_diff_cents"]),
+        requires_financial_approval:
+          s["requires_financial_approval"] === true || (num(s["price_diff_cents"]) ?? 0) !== 0,
+        financial_approved_at: str(s["financial_approved_at"]),
+        substitute_qty: num(s["substitute_qty"]),
+        original_qty: num(s["original_qty"]),
       })),
+      payments: paymentRows.rows.map((p) => ({
+        id: String(p["id"]),
+        method: str(p["method"]) ?? "",
+        status: str(p["status"]) ?? "",
+        amount_cents: num(p["amount_cents"]) ?? 0,
+        refunded_cents: num(p["refunded_cents"]) ?? 0,
+        change_for_cents: num(p["change_for_cents"]),
+        paid_at: str(p["paid_at"]),
+        created_at: str(p["created_at"]),
+      })),
+      payments_available: paymentRows.available,
+      cancellation_requests: cancellationRequests.rows.map((c) => ({
+        id: String(c["id"]),
+        status: str(c["status"]) ?? "pending",
+        reason: str(c["reason"]),
+        request_source: str(c["request_source"]),
+        decision_source: str(c["decision_source"]),
+        decision_reason: str(c["decision_reason"]),
+        created_at: str(c["created_at"]),
+        decided_at: str(c["decided_at"]),
+      })),
+      cancellation_requests_available: cancellationRequests.available,
       events: events.rows.map((e) => ({
         id: String(e["id"] ?? ""),
         event_type: str(e["event_type"]) ?? str(e["type"]) ?? str(e["event"]) ?? "evento",
@@ -1012,8 +1106,26 @@ export const updatePicking = createServerFn({ method: "POST" })
         .maybeSingle();
       expectedVersion = num(row?.["version"]) ?? 1;
     }
-    const pickedQty =
+    let pickedQty =
       data.picked_grams !== undefined ? data.picked_grams / 1000 : (data.picked_quantity ?? 0);
+    // Item de peso: gramas reais diferentes da estimativa NÃO são erro
+    // de separação (a RPC rejeitaria picked > requested). O item foi
+    // separado no peso real — registrado via registerActualWeight, com
+    // aprovação do cliente se o preço mudar — então a separação marca
+    // a quantidade pedida como separada e a diferença de peso/preço
+    // segue o fluxo de aprovação, nunca um picked_qty acima do pedido.
+    if (data.picked_grams !== undefined && data.picked_grams > 0 && data.status !== "unavailable") {
+      const { data: itemRow } = await loose(db)
+        .from<Row>("order_items")
+        .select("sale_mode, estimated_grams, quantity")
+        .eq("id", data.order_item_id)
+        .maybeSingle();
+      if (itemRow && str(itemRow["sale_mode"]) === "weight") {
+        const estimated = num(itemRow["estimated_grams"]);
+        const packs = num(itemRow["quantity"]) ?? 1;
+        if (estimated !== null && estimated > 0) pickedQty = (estimated * packs) / 1000;
+      }
+    }
     const { data: result, error } = await loose(db).rpc("admin_update_picking", {
       _order_id: data.order_id,
       _item_id: data.order_item_id,
@@ -1032,20 +1144,64 @@ export const updatePicking = createServerFn({ method: "POST" })
     };
   });
 
+/**
+ * Schemas locais estendidos (o vocabulário completo da RPC 0016):
+ * - solicitar sem substituto é o fluxo remove_item (a RPC recusa
+ *   substituto nesse caso e exige nos demais);
+ * - decidir inclui applied/removed, o passo que fecha uma
+ *   substituição já approved — sem ele o pedido trava em approved.
+ * O restante da validação espelha order-ops-schemas (.strict()).
+ */
+const requestSubstitutionInputSchema = z
+  .object({
+    order_id: z.string().uuid("Identificador inválido."),
+    order_item_id: z.string().uuid("Identificador inválido."),
+    substitute_product_id: z.string().uuid("Identificador inválido.").nullable().optional(),
+    reason: z
+      .string()
+      .trim()
+      .max(500)
+      .optional()
+      .transform((v) => (v ? v : undefined)),
+  })
+  .strict();
+type RequestSubstitutionPanelInput = z.input<typeof requestSubstitutionInputSchema>;
+
+const decideSubstitutionInputSchema = z
+  .object({
+    substitution_id: z.string().uuid("Identificador inválido."),
+    decision: z.enum(["approved", "rejected", "applied", "removed"]),
+    reason: z
+      .string()
+      .trim()
+      .max(500)
+      .optional()
+      .transform((v) => (v ? v : undefined)),
+    decision_source: z.enum(["customer", "admin"]).optional(),
+    approved_action: z.enum(["substitute", "removal"]).optional(),
+    financial_approved: z.boolean().optional(),
+  })
+  .strict();
+type DecideSubstitutionPanelInput = z.input<typeof decideSubstitutionInputSchema>;
+
 export const requestSubstitution = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: RequestSubstitutionInput) => parseOrThrow(requestSubstitutionSchema, d))
+  .inputValidator((d: RequestSubstitutionPanelInput) =>
+    parseOrThrow(requestSubstitutionInputSchema, d),
+  )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
     await assertPermission(db, context.userId, "orders.edit");
     // RPC admin_request_substitution(_order_id,_item_id,
     // _substitute_product_id,_substitute_variant_id,_substitute_qty,
-    // _reason,_idempotency_key,_preference). Qty/variante/preferência
-    // NULL = falta do item / preferência do checkout, decididos lá.
+    // _reason,_idempotency_key,_preference). Substituto NULL = fluxo
+    // remove_item da preferência do cliente (a RPC valida); qty/
+    // variante/preferência NULL = falta do item / preferência do
+    // checkout, decididos lá.
     const { data: result, error } = await loose(db).rpc("admin_request_substitution", {
       _order_id: data.order_id,
       _item_id: data.order_item_id,
-      _substitute_product_id: data.substitute_product_id,
+      _substitute_product_id: data.substitute_product_id ?? null,
       _substitute_variant_id: null,
       _substitute_qty: null,
       _reason: data.reason ?? "Item indisponível/curto na separação.",
@@ -1057,6 +1213,8 @@ export const requestSubstitution = createServerFn({ method: "POST" })
     return {
       ok: true as const,
       id: typeof row["substitution_id"] === "string" ? row["substitution_id"] : null,
+      status: typeof row["status"] === "string" ? row["status"] : null,
+      preference: typeof row["preference"] === "string" ? row["preference"] : null,
       price_diff_cents:
         typeof row["price_diff_cents"] === "number" ? row["price_diff_cents"] : null,
       requires_financial_approval: row["requires_financial_approval"] === true,
@@ -1065,14 +1223,18 @@ export const requestSubstitution = createServerFn({ method: "POST" })
 
 export const decideSubstitution = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: DecideSubstitutionInput) => parseOrThrow(decideSubstitutionSchema, d))
+  .inputValidator((d: DecideSubstitutionPanelInput) =>
+    parseOrThrow(decideSubstitutionInputSchema, d),
+  )
   .handler(async ({ data, context }) => {
     const db = context.supabase;
     await assertPermission(db, context.userId, "orders.edit");
     // RPC admin_decide_substitution(_substitution_id,_decision,
     // _decision_source,_approved_action,_financial_approved,_reason).
-    // A preferência do cliente manda lá dentro (contact_me exige fonte
-    // customer p/ aprovar; diff <> 0 exige aprovação financeira).
+    // Decisões: approved/rejected (decisão) e applied/removed (fecha
+    // uma approved ajustando total/estoque na RPC). A preferência do
+    // cliente manda lá dentro (contact_me exige fonte customer p/
+    // aprovar; diff <> 0 exige aprovação financeira).
     const { data: result, error } = await loose(db).rpc("admin_decide_substitution", {
       _substitution_id: data.substitution_id,
       _decision: data.decision,
@@ -1087,7 +1249,11 @@ export const decideSubstitution = createServerFn({ method: "POST" })
     return {
       ok: true as const,
       status: typeof row["status"] === "string" ? row["status"] : data.decision,
+      price_diff_cents:
+        typeof row["price_diff_cents"] === "number" ? row["price_diff_cents"] : null,
+      requires_financial_approval: row["requires_financial_approval"] === true,
       financial_action_required: row["financial_action_required"] === true,
+      total_changed: row["total_changed"] === true,
     };
   });
 

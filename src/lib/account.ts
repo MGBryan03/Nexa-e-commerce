@@ -121,25 +121,73 @@ export async function createAddress(userId: string, a: AddressInput, makeDefault
 }
 
 export async function updateAddress(id: string, a: AddressInput) {
-  const { error } = await supabase.from("addresses").update(clean(a)).eq("id", id);
+  // .select() confere linhas afetadas: update que não atinge nada (id de
+  // outro dono/inexistente, RLS) não pode virar toast de sucesso.
+  const { data, error } = await supabase
+    .from("addresses")
+    .update(clean(a))
+    .eq("id", id)
+    .select("id");
   if (error) throw error;
+  if (!data?.length) throw new Error("Endereço não encontrado para atualizar.");
 }
 
 export async function deleteAddress(id: string) {
-  const { error } = await supabase.from("addresses").delete().eq("id", id);
+  const { data, error } = await supabase.from("addresses").delete().eq("id", id).select("id");
   if (error) throw error;
+  if (!data?.length) throw new Error("Endereço não encontrado para remover.");
 }
 
 export async function setDefaultAddress(userId: string, id: string) {
-  // Só pode haver um endereço principal por cliente (regra garantida também no banco).
+  // Só pode haver um principal por cliente (índice único parcial no banco).
+  // PostgREST não expressa `is_default = (id = X)` num update só e não há
+  // RPC para isso — sem migration, atomicidade total é impossível aqui.
+  // Mitigação: (1) confirma que o alvo existe e é do cliente ANTES de
+  // desligar o principal atual; (2) confere linhas afetadas nos dois
+  // updates; (3) se ligar o novo falhar, tenta restaurar o anterior.
+  const { data: target, error: targetError } = await supabase
+    .from("addresses")
+    .select("id, is_default")
+    .eq("id", id)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (targetError) throw targetError;
+  if (!target) throw new Error("Endereço não encontrado para definir como principal.");
+  if (target.is_default) return;
+
+  const { data: previous } = await supabase
+    .from("addresses")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("is_default", true)
+    .maybeSingle();
+
   const off = await supabase
     .from("addresses")
     .update({ is_default: false })
     .eq("user_id", userId)
-    .eq("is_default", true);
+    .eq("is_default", true)
+    .select("id");
   if (off.error) throw off.error;
-  const on = await supabase.from("addresses").update({ is_default: true }).eq("id", id);
-  if (on.error) throw on.error;
+
+  const on = await supabase
+    .from("addresses")
+    .update({ is_default: true })
+    .eq("id", id)
+    .eq("user_id", userId)
+    .select("id");
+  if (on.error || !on.data?.length) {
+    // Restaura o principal anterior (best effort) para não ficar sem nenhum.
+    if (previous?.id) {
+      await supabase
+        .from("addresses")
+        .update({ is_default: true })
+        .eq("id", previous.id)
+        .eq("user_id", userId);
+    }
+    if (on.error) throw on.error;
+    throw new Error("Não foi possível definir o endereço principal.");
+  }
 }
 
 /** Preenche rua/bairro/cidade/UF pelo CEP (serviço público ViaCEP). Retorna null se não encontrar. */

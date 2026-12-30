@@ -9,7 +9,9 @@ import {
   parseSavedCart,
   parseStoredCart,
   reconcile,
+  cartLineKey,
   removeCartLines,
+  removeOrderedCartLines,
   restoreRemovedCart,
   serializeCart,
   serializeSavedCart,
@@ -399,5 +401,21 @@ describe("Fase 23 — merge visitante/autenticado com variação e peso", () => 
     expect(m.find((l) => l.variantId === "11-250")?.qty).toBe(1);
     // Peso: maior quantidade vence, sem somar os dois aparelhos.
     expect(m.find((l) => l.saleMode === "weight")?.qty).toBe(5);
+  });
+});
+
+describe("removeOrderedCartLines (pós-pedido seletivo)", () => {
+  it("remove só as linhas pedidas e mantém indisponível/outras", () => {
+    const lines = [
+      { id: "1", qty: 2 },
+      { id: "2", qty: 1 },
+      { id: "3", qty: 1, variantId: "v1" },
+    ];
+    const kept = removeOrderedCartLines(lines, [
+      cartLineKey({ id: "1" }),
+      cartLineKey({ id: "3", variantId: "v1" }),
+    ]);
+    expect(kept).toEqual([{ id: "2", qty: 1 }]);
+    expect(removeOrderedCartLines(lines, [])).toBe(lines);
   });
 });

@@ -41,7 +41,7 @@ export const Route = createFileRoute("/carrinho")({
 });
 
 function CarrinhoPage() {
-  const { items, unavailable, setQty, add, subtotal, clear } = useCart();
+  const { items, unavailable, setQty, add, subtotal, clearOrdered } = useCart();
   const removeWithUndo = useRemoveWithUndo();
   const [sent, setSent] = useState<PlacedOrder | null>(null);
   const [fulfillment, setFulfillment] = useState<Fulfillment>("delivery");
@@ -50,21 +50,29 @@ function CarrinhoPage() {
 
   const clearWithUndo = () => {
     const snapshot = items;
-    clear();
-    toast("Carrinho limpo", {
-      duration: 6000,
-      action: {
-        label: "Desfazer",
-        onClick: () =>
-          snapshot.forEach((i) =>
-            add(i.product, {
-              ...(i.variantId ? { variantId: i.variantId } : {}),
-              saleMode: i.saleMode,
-              qty: i.qty,
-            }),
-          ),
+    // Indisponíveis ficam: o desfazer não conseguiria readicioná-los.
+    clearOrdered(
+      items.map((i) =>
+        cartLineKey({ id: i.product.id, variantId: i.variantId, saleMode: i.saleMode }),
+      ),
+    );
+    toast(
+      unavailable.length ? "Itens disponíveis removidos (esgotados mantidos)" : "Carrinho limpo",
+      {
+        duration: 6000,
+        action: {
+          label: "Desfazer",
+          onClick: () =>
+            snapshot.forEach((i) =>
+              add(i.product, {
+                ...(i.variantId ? { variantId: i.variantId } : {}),
+                saleMode: i.saleMode,
+                qty: i.qty,
+              }),
+            ),
+        },
       },
-    });
+    );
   };
   const total = subtotal + delivery;
   const coupon = useCouponEstimate();

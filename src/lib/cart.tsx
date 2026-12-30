@@ -25,6 +25,7 @@ import {
   parseSavedCart,
   reconcile,
   removeCartLines,
+  removeOrderedCartLines,
   restoreRemovedCart,
   serializeCart,
   suggestSubstitutions,
@@ -71,11 +72,24 @@ type CartCtx = {
   removedCount: number;
   dismissRemoved: () => void;
   acknowledgePrices: () => void;
-  /** qty = unidades, ou incrementos de peso no modo "weight" (padrão: 1). */
-  add: (p: Product, opts?: { variantId?: string; saleMode?: SaleMode; qty?: number }) => void;
+  /**
+   * qty = unidades, ou incrementos de peso no modo "weight" (padrão: 1).
+   * Retorna a quantidade EFETIVAMENTE adicionada (0 = esgotado/no teto) —
+   * recompra/lote conta só o que entrou. `silent` suprime os toasts por
+   * item para quem mostra um resumo agregado.
+   */
+  add: (
+    p: Product,
+    opts?: { variantId?: string; saleMode?: SaleMode; qty?: number; silent?: boolean },
+  ) => number;
   remove: (id: string, variantId?: string, saleMode?: SaleMode) => void;
   setQty: (id: string, qty: number, variantId?: string, saleMode?: SaleMode) => void;
   clear: () => void;
+  /**
+   * Pós-pedido: remove só as linhas pedidas (chaves `cartLineKey`),
+   * mantendo indisponíveis que a UI prometeu guardar. Limpa o cupom usado.
+   */
+  clearOrdered: (orderedKeys: Iterable<string>) => void;
   count: number;
   subtotal: number;
   /** Economia do oldPrice real já embutida no subtotal (Fase 23). */
@@ -283,25 +297,24 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(t);
   }, [view, userId, ready, retry, byId, lines]);
 
-  const viewRef = useRef(view);
-  viewRef.current = view;
-
   const add = useCallback(
-    (p: Product, opts?: { variantId?: string; saleMode?: SaleMode; qty?: number }) => {
+    (
+      p: Product,
+      opts?: { variantId?: string; saleMode?: SaleMode; qty?: number; silent?: boolean },
+    ): number => {
       const saleMode = opts?.saleMode ?? getSaleMode(p);
       // Adição rápida sem escolha (complementos/busca/despensa): 1ª variação disponível.
       const variant = opts?.variantId ? findVariant(p, opts.variantId) : defaultVariant(p);
       const variantId = variant?.id;
       if (p.stock === 0 || (variant && !isVariantAvailable(variant))) {
-        toast.error(`${p.name}${variant ? ` (${variant.name})` : ""} está esgotado.`);
-        return;
+        if (!opts?.silent)
+          toast.error(`${p.name}${variant ? ` (${variant.name})` : ""} está esgotado.`);
+        return 0;
       }
       const key = cartLineKey({ id: p.id, variantId, saleMode });
-      const inCart =
-        viewRef.current.items.find(
-          (i) =>
-            cartLineKey({ id: i.product.id, variantId: i.variantId, saleMode: i.saleMode }) === key,
-        )?.qty ?? 0;
+      // linesRef (não a view): lote/recompra chama add em sequência sem
+      // render entre chamadas; a view estaria velha e contaria errado.
+      const inCart = linesRef.current.find((l) => cartLineKey(l) === key)?.qty ?? 0;
       const cfg = saleMode === "weight" ? getWeightConfig(p, variant) : null;
       const limit = cfg
         ? Math.min(maxWeightQty(cfg) ?? MAX_QTY, MAX_QTY)
@@ -310,21 +323,22 @@ export function CartProvider({ children }: { children: ReactNode }) {
       // Primeira adição por peso respeita o peso mínimo cadastrado.
       const increment = cfg && inCart === 0 ? Math.max(wanted, minWeightQty(cfg)) : wanted;
       if (inCart >= limit) {
-        toast.warning(
-          cfg
-            ? `O máximo de ${p.name} por pedido é ${formatGrams(limit * cfg.stepGrams)}.`
-            : `Temos só ${limit} unidade(s) de ${p.name} no momento.`,
-        );
-        return;
+        if (!opts?.silent)
+          toast.warning(
+            cfg
+              ? `O máximo de ${p.name} por pedido é ${formatGrams(limit * cfg.stepGrams)}.`
+              : `Temos só ${limit} unidade(s) de ${p.name} no momento.`,
+          );
+        return 0;
       }
       registerProducts([p]);
       const seenPrice = effectiveUnitPrice(p, { variantId, saleMode });
       const nextQty = Math.min(inCart + increment, limit);
       const estimatedGrams = cfg ? nextQty * cfg.stepGrams : undefined;
-      setLines((cur) => {
-        const found = cur.find((l) => cartLineKey(l) === key);
-        if (found)
-          return cur.map((l) =>
+      const cur = linesRef.current;
+      const found = cur.find((l) => cartLineKey(l) === key);
+      const nextLines = found
+        ? cur.map((l) =>
             cartLineKey(l) === key
               ? {
                   ...l,
@@ -333,25 +347,28 @@ export function CartProvider({ children }: { children: ReactNode }) {
                   ...(estimatedGrams ? { estimatedGrams } : {}),
                 }
               : l,
-          );
-        return [
-          ...cur,
-          {
-            id: p.id,
-            qty: Math.min(increment, limit),
-            seenPrice,
-            ...(variantId ? { variantId } : {}),
-            ...(saleMode === "weight" ? { saleMode } : {}),
-            ...(estimatedGrams ? { estimatedGrams } : {}),
-          },
-        ];
-      });
-      toast.success(
-        cfg
-          ? `${p.name}: ≈${formatGrams(Math.min(inCart + increment, limit) * cfg.stepGrams)} (peso estimado) no carrinho`
-          : `${p.name}${variant ? ` (${variant.name})` : ""} adicionado ao carrinho`,
-        { duration: 1500 },
-      );
+          )
+        : [
+            ...cur,
+            {
+              id: p.id,
+              qty: Math.min(increment, limit),
+              seenPrice,
+              ...(variantId ? { variantId } : {}),
+              ...(saleMode === "weight" ? { saleMode } : {}),
+              ...(estimatedGrams ? { estimatedGrams } : {}),
+            },
+          ];
+      linesRef.current = nextLines;
+      setLines(nextLines);
+      if (!opts?.silent)
+        toast.success(
+          cfg
+            ? `${p.name}: ≈${formatGrams(Math.min(inCart + increment, limit) * cfg.stepGrams)} (peso estimado) no carrinho`
+            : `${p.name}${variant ? ` (${variant.name})` : ""} adicionado ao carrinho`,
+          { duration: 1500 },
+        );
+      return nextQty - inCart;
     },
     [],
   );
@@ -429,9 +446,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
       remove,
       setQty,
       clear: () => {
-        // Limpar (ex.: após o pedido) NÃO é desfazível de propósito.
+        // Limpar tudo NÃO é desfazível de propósito.
         setLastRemoved(null);
+        linesRef.current = [];
         setLines([]);
+        setCouponCodeState(null);
+        try {
+          localStorage.removeItem("nexxa-coupon-code");
+        } catch {
+          /* ignore */
+        }
+      },
+      clearOrdered: (orderedKeys: Iterable<string>) => {
+        // Só o que entrou no pedido sai; indisponível fica (promessa da UI).
+        setLastRemoved(null);
+        const next = removeOrderedCartLines(linesRef.current, orderedKeys);
+        linesRef.current = next;
+        setLines(next);
         setCouponCodeState(null);
         try {
           localStorage.removeItem("nexxa-coupon-code");

@@ -21,6 +21,12 @@ import {
   unknownStockSignature,
 } from "@/lib/checkout-stock";
 import { loyaltyBaseBRL } from "@/lib/loyalty-checkout";
+import { cartLineKey } from "@/lib/cart-core";
+import {
+  priceChangeAdjustment,
+  serverPriceChanges,
+  type ServerPriceChange,
+} from "@/lib/checkout-core";
 import { isCompleteCep, readStoredCep, storeCep, subscribeStoredCep } from "@/lib/cep-storage";
 import { useDeliveryConfig } from "@/lib/catalog";
 import { getSlotAvailability } from "@/lib/catalog.functions";
@@ -170,7 +176,8 @@ export function CheckoutScheduler({
   onSent: (o: PlacedOrder) => void;
   onFulfillmentChange?: (f: Fulfillment) => void;
 }) {
-  const { items, unavailable, notices, clear, subtotal, couponCode, acknowledgePrices } = useCart();
+  const { items, unavailable, notices, clearOrdered, subtotal, couponCode, acknowledgePrices } =
+    useCart();
   const removeWithUndo = useRemoveWithUndo();
   const coupon = useCouponEstimate();
   const estimatedDiscount = coupon.totalDiscountCents / 100;
@@ -223,6 +230,9 @@ export function CheckoutScheduler({
   >(null);
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
   const [priceChangedPending, setPriceChangedPending] = useState(false);
+  // Problems price_changed do servidor (expected -> current): a revisão
+  // mostra linha a linha e os totais já ajustados antes da reconfirmação.
+  const [serverChanges, setServerChanges] = useState<ServerPriceChange[]>([]);
   const [reconfirmed, setReconfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -317,7 +327,33 @@ export function CheckoutScheduler({
   const loyaltyDisabled =
     !!loyaltyProgram && (!loyaltySettings.enabled || !loyaltySettings.redemptionEnabled);
   const chosenReward = loyaltyRewards.find((r) => r.id === rewardId) ?? null;
-  const deliveryFee = fulfillment === "pickup" ? 0 : calcDelivery(subtotal, cfg, form.cep);
+  // Subtotal exibido = catálogo local + delta que o servidor informou no
+  // price_changed. Frete recalcula sobre o subtotal ajustado (limiar de
+  // frete grátis pode mudar); desconto/pontos seguem estimativa e o
+  // servidor confirma no fechamento.
+  const priceAdjustment = priceChangeAdjustment(
+    serverChanges,
+    items.map((i) => ({
+      productId: i.product.id,
+      ...(i.variantId ? { variantId: i.variantId } : {}),
+      qty: i.qty,
+      saleMode: i.saleMode,
+    })),
+  );
+  const adjustedSubtotal = Math.max(
+    0,
+    Math.round((subtotal + priceAdjustment.deltaCents / 100) * 100) / 100,
+  );
+  const displayLineTotal = (i: (typeof items)[number]) => {
+    const delta = priceAdjustment.lines
+      .filter(
+        (l) =>
+          l.productId === i.product.id && (l.variantId ?? undefined) === (i.variantId ?? undefined),
+      )
+      .reduce((acc, l) => acc + l.deltaCents, 0);
+    return Math.round((i.lineTotal + delta / 100) * 100) / 100;
+  };
+  const deliveryFee = fulfillment === "pickup" ? 0 : calcDelivery(adjustedSubtotal, cfg, form.cep);
   const remainingDeliveryFee = Math.max(0, deliveryFee - coupon.shippingDiscountCents / 100);
   // Pontos e recompensa podem ir juntos (RPC soma o custo): o teto de
   // pontos diretos considera o que sobra do saldo após a recompensa.
@@ -389,7 +425,7 @@ export function CheckoutScheduler({
     return () => window.clearTimeout(t);
   }, [form.cep, fulfillment]);
 
-  const errors = validateCheckout(form, date, slotId, new Date(), cfg, subtotal);
+  const errors = validateCheckout(form, date, slotId, new Date(), cfg, adjustedSubtotal);
   if (date && slotId && left(date, slotId) === 0) errors.slot = "Esta faixa está lotada.";
   if (fulfillment === "pickup") {
     // Retirada não pede CEP nem endereço.
@@ -402,7 +438,10 @@ export function CheckoutScheduler({
   const slot = cfg.slots.find((s) => s.id === slotId);
   const priceNotices = notices.filter((n) => n.kind === "price");
   const couponBlocked = !!couponCode && coupon.state.status === "rejected";
-  const estimatedTotal = Math.max(0, subtotal + deliveryFee - estimatedDiscount - loyaltyEstimate);
+  const estimatedTotal = Math.max(
+    0,
+    adjustedSubtotal + deliveryFee - estimatedDiscount - loyaltyEstimate,
+  );
   const paymentLabel = paymentMethods.find((p) => p.id === payment)?.label ?? null;
   const paymentSelectionValid =
     payment == null || paymentMethods.some((method) => method.id === payment);
@@ -636,7 +675,7 @@ export function CheckoutScheduler({
           expectedUnitPrice: i.unitPrice,
           expectedLineTotal: i.lineTotal,
         })),
-        expectedSubtotal: subtotal,
+        expectedSubtotal: adjustedSubtotal,
         expectedDeliveryFee: deliveryFee,
         expectedDiscount: estimatedDiscount,
         expectedTotal: estimatedTotal,
@@ -644,13 +683,18 @@ export function CheckoutScheduler({
           ? { unavailableProductIds: unavailable.map((i) => i.product.id) }
           : {}),
       };
+      const orderedKeys = items.map((i) =>
+        cartLineKey({ id: i.product.id, variantId: i.variantId, saleMode: i.saleMode }),
+      );
       const res = await submit({ data: payload as unknown as PlaceOrderInput });
       if (!res.ok) {
         const code = (res as { error?: string }).error ?? "unavailable";
         if (code === "slot_full" || code === "closed_day") refreshAvailability();
         if (code === "price_changed") {
-          // Preço mudou no servidor: volta à revisão e exige reconfirmação
-          // explícita antes de qualquer nova tentativa.
+          // Preço mudou no servidor: volta à revisão, mostra expected ->
+          // current linha a linha com totais ajustados e exige
+          // reconfirmação explícita antes de qualquer nova tentativa.
+          setServerChanges(serverPriceChanges(res.problems));
           setPriceChangedPending(true);
           setReconfirmed(false);
           setFailure(
@@ -741,10 +785,13 @@ export function CheckoutScheduler({
           : {}),
         ...(res.rewardId !== undefined ? { rewardId: res.rewardId } : {}),
       };
+      setServerChanges([]);
       setReceipt(placed);
       goTo(5);
       onSent(placed);
-      clear(); // só depois do pedido registrado
+      // Só depois do pedido registrado — e só as linhas pedidas: item
+      // esgotado que ficou fora do pedido continua no carrinho.
+      clearOrdered(orderedKeys);
     } catch {
       setFailure(
         "Não conseguimos registrar seu pedido agora (falha de conexão). Seu carrinho e seus dados foram mantidos — tente novamente.",
@@ -799,8 +846,17 @@ export function CheckoutScheduler({
         <dt className="text-muted-foreground">
           Subtotal{items.some((i) => i.saleMode === "weight") ? " estimado" : ""}
         </dt>
-        <dd className="font-medium">{formatBRL(subtotal)}</dd>
+        <dd className="font-medium">{formatBRL(adjustedSubtotal)}</dd>
       </div>
+      {priceAdjustment.deltaCents !== 0 && (
+        <div className="flex justify-between">
+          <dt className="text-muted-foreground">Ajuste de preços informado pelo servidor</dt>
+          <dd className="font-medium">
+            {priceAdjustment.deltaCents > 0 ? "+" : "−"}
+            {formatBRL(Math.abs(priceAdjustment.deltaCents) / 100)}
+          </dd>
+        </div>
+      )}
       {offersSavings > 0 && (
         <div className="flex justify-between">
           <dt className="text-muted-foreground">
@@ -974,7 +1030,7 @@ export function CheckoutScheduler({
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
-                  <span className="font-semibold">{formatBRL(i.lineTotal)}</span>
+                  <span className="font-semibold">{formatBRL(displayLineTotal(i))}</span>
                   <button
                     type="button"
                     onClick={() => removeWithUndo(i)}
@@ -1033,7 +1089,7 @@ export function CheckoutScheduler({
           {errors.minimum && (
             <p role="alert" className="text-xs text-destructive">
               Pedido mínimo de {formatBRL(cfg.minOrder)} — faltam{" "}
-              {formatBRL(cfg.minOrder - subtotal)}.
+              {formatBRL(cfg.minOrder - adjustedSubtotal)}.
             </p>
           )}
           {totals}
@@ -1650,7 +1706,30 @@ export function CheckoutScheduler({
               className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm"
             >
               <p className="font-semibold text-destructive">Reconfirme os preços antes de enviar</p>
-              {priceNotices.length > 0 ? (
+              {priceAdjustment.lines.length > 0 && (
+                <ul className="mt-1 space-y-0.5">
+                  {priceAdjustment.lines.map((l, idx) => {
+                    const item = items.find(
+                      (i) =>
+                        i.product.id === l.productId &&
+                        (i.variantId ?? undefined) === (l.variantId ?? undefined),
+                    );
+                    return (
+                      <li key={`${l.productId}-${l.variantId ?? ""}-${idx}`}>
+                        {item?.product.name ?? "Produto"}
+                        {item?.variant ? ` · ${item.variant.name}` : ""}
+                        {l.qty > 1 ? ` (${l.qty}×)` : ""}:{" "}
+                        <span className="line-through">
+                          {formatBRL(l.expectedUnitPriceCents / 100)}
+                        </span>{" "}
+                        → <strong>{formatBRL(l.currentUnitPriceCents / 100)}</strong>
+                        {item?.saleMode === "weight" ? " (pacote estimado)" : ""}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {priceNotices.length > 0 && (
                 <ul className="mt-1 space-y-0.5">
                   {priceNotices.map((n) => (
                     <li key={n.id}>
@@ -1659,12 +1738,18 @@ export function CheckoutScheduler({
                     </li>
                   ))}
                 </ul>
-              ) : (
+              )}
+              {priceAdjustment.lines.length === 0 && priceNotices.length === 0 && (
                 <p className="mt-1 text-muted-foreground">
-                  O servidor avisou que um preço mudou. Os valores abaixo são os atuais do catálogo;
+                  O servidor avisou que um preço mudou. Confira os totais atualizados abaixo e
                   confirme para tentar de novo.
                 </p>
               )}
+              <p className="mt-1 text-xs text-muted-foreground">
+                Subtotal atualizado: <strong>{formatBRL(adjustedSubtotal)}</strong> · total
+                estimado: <strong>{formatBRL(estimatedTotal)}</strong> (desconto/pontos são
+                estimativa; o servidor confirma no fechamento). Nada foi cobrado.
+              </p>
               <label className="mt-2 flex min-h-11 items-start gap-2">
                 <input
                   type="checkbox"
@@ -1718,7 +1803,7 @@ export function CheckoutScheduler({
                     {i.variant ? ` · ${i.variant.name}` : ""}
                   </span>
                   <span className="shrink-0 font-medium text-foreground">
-                    {formatBRL(i.lineTotal)}
+                    {formatBRL(displayLineTotal(i))}
                   </span>
                 </li>
               ))}

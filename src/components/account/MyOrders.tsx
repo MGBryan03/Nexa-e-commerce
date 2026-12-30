@@ -1899,12 +1899,14 @@ function RepurchasePanel({ order, onClose }: { order: CustomerOrder; onClose: ()
       if (!l.cartLine) continue;
       const product = byId(l.cartLine.id);
       if (!product) continue;
-      add(product, {
+      // Conta só o que entrou de fato (teto de estoque/carrinho pode barrar).
+      const addedQty = add(product, {
         ...(l.cartLine.variantId ? { variantId: l.cartLine.variantId } : {}),
         ...(l.cartLine.saleMode ? { saleMode: l.cartLine.saleMode } : {}),
         qty: l.cartLine.qty,
+        silent: true,
       });
-      added++;
+      if (addedQty > 0) added++;
     }
     if (!added) {
       toast.error("Nenhum item disponível para adicionar agora.");

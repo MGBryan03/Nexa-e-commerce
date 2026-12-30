@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { redactForLog } from "@/lib/security-core";
 import { z } from "zod";
 import {
   checkoutFingerprint,
@@ -182,8 +183,10 @@ export type PlaceOrderResult =
       substitutionPreference: SubstitutionPreference;
       /**
        * Token de acompanhamento do visitante, devolvido UMA vez (só o
-       * SHA-256 fica no banco). Ausente p/ cliente logado, em retry
-       * idempotente e sem a migration 0014.
+       * SHA-256 fica no banco). Ausente p/ cliente logado e sem a
+       * migration 0014. Em retry idempotente com fingerprint igual, a
+       * RPC rotaciona o hash p/ o token desta chamada (0034) e ele é
+       * emitido aqui — o token da tentativa original morre.
        */
       guestToken?: string;
       /** false = pedido caiu no fluxo legado (0014 ainda não aplicada). */
@@ -246,7 +249,7 @@ export const getCheckoutPaymentMethods = createServerFn({ method: "GET" }).handl
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { rows, error } = await loadPaymentMethodConfig(supabaseAdmin);
     if (error) {
-      console.error("[checkout] payment methods", error.code, error.message);
+      console.error("[checkout] payment methods", error.code, redactForLog(error.message));
       return {
         ok: false,
         methods: [],
@@ -315,7 +318,7 @@ export const placeOrder = createServerFn({ method: "POST" })
           console.error(
             "[checkout] payment config",
             paymentConfig.error.code,
-            paymentConfig.error.message,
+            redactForLog(paymentConfig.error.message),
           );
           return {
             ok: false,
@@ -541,7 +544,7 @@ export const placeOrder = createServerFn({ method: "POST" })
           message: couponErrorMessage(reason),
         } as PlaceOrderResult;
       }
-      console.error("place_order failed", error?.code, error?.message);
+      console.error("place_order failed", error?.code, redactForLog(error?.message));
       throw new Error("Não foi possível registrar o pedido agora.");
     }
     const r = res as Record<string, unknown>;
@@ -618,9 +621,13 @@ export const placeOrder = createServerFn({ method: "POST" })
       fulfillmentType: (r["fulfillment_type"] as FulfillmentType | undefined) ?? fulfillmentType,
       deliveryInstructions: data.deliveryInstructions,
       substitutionPreference: data.substitutionPreference,
-      // Token uma única vez: só pedido novo, visitante e com a 0014
-      // gravando o hash. Retry/legado nunca (re)emite.
-      ...(guestToken && !duplicate && checkoutMigrationApplied && r["guest_token_set"] === true
+      // Token uma única vez por emissão: pedido novo ou duplicate com
+      // rotação confirmada pela RPC (fingerprint igual, 0034) — nunca
+      // em duplicate sem rotação nem no fluxo legado.
+      ...(guestToken &&
+      checkoutMigrationApplied &&
+      r["guest_token_set"] === true &&
+      (!duplicate || r["guest_token_rotated"] === true)
         ? { guestToken }
         : {}),
       checkoutMigrationApplied,

@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
@@ -99,7 +100,7 @@ export async function getCatalog(): Promise<Catalog> {
   // Falhas passageiras do servidor de dados (reinício, cache de tabelas): tenta de novo antes de desistir.
   let [cats, prods, st, sl, zn, cl] = await load();
   for (let attempt = 1; attempt <= 2 && (cats.error || prods.error); attempt++) {
-    console.error("getCatalog tentativa", attempt, cats.error ?? prods.error);
+    console.error("getCatalog tentativa", attempt, redactForLog(cats.error ?? prods.error));
     await new Promise((r) => setTimeout(r, 400 * attempt));
     [cats, prods, st, sl, zn, cl] = await load();
   }
@@ -110,13 +111,16 @@ export async function getCatalog(): Promise<Catalog> {
   if (prods.error && !cats.error) {
     const legacy = await loadProducts(PRODUCT_SELECT_LEGACY);
     if (!legacy.error) {
-      console.error("getCatalog: usando select legado (migration 0008 pendente?)", prods.error);
+      console.error(
+        "getCatalog: usando select legado (migration 0008 pendente?)",
+        redactForLog(prods.error),
+      );
       prods = legacy;
       fase17 = false;
     }
   }
   if (cats.error || prods.error) {
-    console.error("getCatalog", cats.error ?? prods.error);
+    console.error("getCatalog", redactForLog(cats.error ?? prods.error));
     return { products: [], categories: [], error: true };
   }
 
@@ -141,13 +145,13 @@ export async function getCatalog(): Promise<Catalog> {
         .eq("active", true)
         .maybeSingle(),
     ]);
-    if (vars.error) console.error("getCatalog variações", vars.error);
+    if (vars.error) console.error("getCatalog variações", redactForLog(vars.error));
     for (const v of vars.data ?? []) {
       const list = variantsByProduct.get(v.product_id) ?? [];
       list.push(mapVariant(v));
       variantsByProduct.set(v.product_id, list);
     }
-    if (storeRow.error) console.error("getCatalog loja", storeRow.error);
+    if (storeRow.error) console.error("getCatalog loja", redactForLog(storeRow.error));
     if (storeRow.data) store = mapStoreBranding(storeRow.data);
   }
 
@@ -162,7 +166,7 @@ export async function getCatalog(): Promise<Catalog> {
   // Falha aqui não derruba o catálogo: a vitrine abre sem o ranking.
   try {
     const { data: best, error: bestError } = await db.rpc("best_sellers", { _limit: 24 });
-    if (bestError) console.error("getCatalog best_sellers", bestError);
+    if (bestError) console.error("getCatalog best_sellers", redactForLog(bestError));
     else if (best?.length) {
       const quantityById = new Map(best.map((r) => [r.product_id, Number(r.quantity)]));
       for (const p of products) {
@@ -171,7 +175,7 @@ export async function getCatalog(): Promise<Catalog> {
       }
     }
   } catch (e) {
-    console.error("getCatalog best_sellers", e);
+    console.error("getCatalog best_sellers", redactForLog(e));
   }
   // Ordena IDs numericamente para manter a ordem original da vitrine.
   products.sort((a, b) => Number(a.id) - Number(b.id) || a.id.localeCompare(b.id));
@@ -210,7 +214,7 @@ export async function getCatalog(): Promise<Catalog> {
   if (!delivery)
     console.error(
       "getCatalog: configuração de entrega indisponível",
-      st.error ?? sl.error ?? zn.error ?? cl.error,
+      redactForLog(st.error ?? sl.error ?? zn.error ?? cl.error),
     );
 
   return {
@@ -234,7 +238,7 @@ export const getSlotAvailability = createServerFn({ method: "GET" })
       _to: data.to,
     });
     if (error) {
-      console.error("slot_availability", error);
+      console.error("slot_availability", redactForLog(error));
       return { remaining: null as Record<string, number> | null };
     }
     const remaining: Record<string, number> = {};
@@ -270,7 +274,7 @@ async function variantsFor(db: Db, productIds: string[]) {
     .in("product_id", productIds)
     .order("name")
     .limit(2000);
-  if (error) console.error("variantsFor", error);
+  if (error) console.error("variantsFor", redactForLog(error));
   for (const v of data ?? []) {
     const list = map.get(v.product_id) ?? [];
     list.push(mapVariant(v));
@@ -310,7 +314,7 @@ export const getProductsByIds = createServerFn({ method: "GET" })
       if (!legacy.error) result = legacy;
     }
     if (result.error) {
-      console.error("getProductsByIds", result.error);
+      console.error("getProductsByIds", redactForLog(result.error));
       return { products: [] };
     }
     const products = await mapRowsWithVariants(db, result.data as CatalogProductRow[]);
@@ -344,7 +348,7 @@ export const getProductBySlug = createServerFn({ method: "GET" })
       if (!legacy.error) result = legacy;
     }
     if (result.error) {
-      console.error("getProductBySlug", result.error);
+      console.error("getProductBySlug", redactForLog(result.error));
       return { product: null, related: [] };
     }
     if (!result.data) return { product: null, related: [] };
@@ -388,7 +392,7 @@ export const getCatalogFacets = createServerFn({ method: "GET" }).handler(
       .eq("status", "active")
       .limit(5000);
     if (error) {
-      console.error("getCatalogFacets", error);
+      console.error("getCatalogFacets", redactForLog(error));
       return { brands: [], subcats: [], units: [] };
     }
     const uniq = (vals: (string | null)[]) =>
@@ -452,7 +456,7 @@ export const getCatalogLight = createServerFn({ method: "GET" }).handler(
       if (!legacy.error) offerRows = legacy;
     }
     if (cats.error || offerRows.error) {
-      console.error("getCatalogLight", cats.error ?? offerRows.error);
+      console.error("getCatalogLight", redactForLog(cats.error ?? offerRows.error));
       return { products: [], categories: [], error: true, light: true };
     }
     let rows = (offerRows.data ?? []) as CatalogProductRow[];
@@ -477,7 +481,7 @@ export const getCatalogLight = createServerFn({ method: "GET" }).handler(
         }
       }
     } catch (e) {
-      console.error("getCatalogLight best_sellers", e);
+      console.error("getCatalogLight best_sellers", redactForLog(e));
     }
     const products = await mapRowsWithVariants(db, rows);
     return finishLight(db, cats.data, products, st, sl, zn, cl, storeRow, counts);
@@ -584,8 +588,8 @@ export async function loadSitemapCatalogServer(): Promise<{
       .eq("status", "active")
       .not("old_price", "is", null),
   ]);
-  if (prods.error) console.error("sitemap produtos", prods.error);
-  if (cats.error) console.error("sitemap categorias", cats.error);
+  if (prods.error) console.error("sitemap produtos", redactForLog(prods.error));
+  if (cats.error) console.error("sitemap categorias", redactForLog(cats.error));
   return {
     products: (prods.data ?? [])
       .filter((r): r is { slug: string; updated_at: string } => !!r.slug)

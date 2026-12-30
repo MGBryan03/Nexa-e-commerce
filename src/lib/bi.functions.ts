@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Json } from "@/integrations/supabase/types";
@@ -93,7 +94,7 @@ export const getBiReport = createServerFn({ method: "GET" })
     });
     if (res.error) {
       // Só código+mensagem do banco no log (sem filtro/dado de cliente).
-      console.error("[bi] bi_report", res.error.code ?? "", res.error.message ?? "");
+      console.error("[bi] bi_report", res.error.code ?? "", redactForLog(res.error.message ?? ""));
       if (isMissingBiMigrationError(res.error)) throw new Error(BI_MIGRATION_MESSAGE);
       if ((res.error.message ?? "").includes("bi_forbidden"))
         throw new Error("Você não tem permissão para ver relatórios.");

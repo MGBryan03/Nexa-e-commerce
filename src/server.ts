@@ -7,7 +7,7 @@ import { pwaIconPng } from "./lib/pwa-icon";
 import { SITE_URL, STORE_COLORS, STORE_DESCRIPTION, STORE_NAME } from "./config/store";
 import { contentEtag, legacyRedirect, robotsTxt, sitemapXml, type SitemapEntry } from "./lib/seo";
 import { recipes } from "./data/recipes";
-import { withSecurityHeaders } from "./lib/security-core";
+import { redactForLog, withSecurityHeaders } from "./lib/security-core";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -34,7 +34,9 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   const body = await response.clone().text();
   if (!isH3SwallowedErrorBody(body)) return response;
 
-  console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
+  console.error(
+    redactForLog(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`)),
+  );
   return new Response(renderErrorPage(), {
     status: 500,
     headers: { "content-type": "text/html; charset=utf-8" },
@@ -75,7 +77,7 @@ async function handleFetch(request: Request, env: unknown, ctx: unknown): Promis
     } else {
       const { loadSitemapCatalogServer } = await import("./lib/catalog.functions");
       const catalog = await loadSitemapCatalogServer().catch((e) => {
-        console.error("sitemap", e);
+        console.error("sitemap", redactForLog(e instanceof Error ? e.message : e));
         return { products: [], categories: [], hasOffers: false };
       });
       const entries: SitemapEntry[] = [
@@ -152,7 +154,7 @@ async function handleFetch(request: Request, env: unknown, ctx: unknown): Promis
     const response = await handler.fetch(request, env, ctx);
     return await normalizeCatastrophicSsrResponse(response);
   } catch (error) {
-    console.error(error);
+    console.error(redactForLog(error instanceof Error ? error.message : error));
     return new Response(renderErrorPage(), {
       status: 500,
       headers: { "content-type": "text/html; charset=utf-8" },
@@ -160,16 +162,51 @@ async function handleFetch(request: Request, env: unknown, ctx: unknown): Promis
   }
 }
 
+/**
+ * Check leve de banco do /healthz: 1 leitura mínima (head/count) com
+ * timeout curto e cache breve por isolate (monitor não vira carga no
+ * banco). Resposta só ok true/false — nenhum detalhe de erro vaza.
+ */
+let healthCache: { ok: boolean; at: number } | null = null;
+const HEALTH_CACHE_MS = 10_000;
+const HEALTH_TIMEOUT_MS = 1_500;
+
+async function databaseOk(): Promise<boolean> {
+  if (healthCache && Date.now() - healthCache.at < HEALTH_CACHE_MS) return healthCache.ok;
+  let ok = false;
+  try {
+    const { publicDb } = await import("./lib/catalog.functions");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+    try {
+      const { error } = await publicDb()
+        .from("stores")
+        .select("id", { count: "exact", head: true })
+        .abortSignal(controller.signal);
+      ok = !error;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    ok = false;
+  }
+  healthCache = { ok, at: Date.now() };
+  return ok;
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     // Fase 38: health sem dados sensíveis p/ monitoramento de disponibilidade.
-    if (new URL(request.url).pathname === "/healthz")
+    if (new URL(request.url).pathname === "/healthz") {
+      const ok = await databaseOk();
       return withSecurityHeaders(
-        new Response(JSON.stringify({ ok: true }), {
+        new Response(JSON.stringify({ ok }), {
+          status: ok ? 200 : 503,
           headers: { "content-type": "application/json", "cache-control": "no-store" },
         }),
         request.url,
       );
+    }
     return withSecurityHeaders(await handleFetch(request, env, ctx), request.url);
   },
 };

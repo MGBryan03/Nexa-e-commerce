@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Json } from "@/integrations/supabase/types";
@@ -169,7 +170,7 @@ const RPC_ERROR_MESSAGES: Record<string, string> = {
 };
 
 function fail(where: string, error: DbError, fallback: string): never {
-  console.error(`[crm] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[crm] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   if (isMissingCrmMigrationError(error)) throw new Error(CRM_MIGRATION_MESSAGE);
   const message = error.message ?? "";
   for (const [code, text] of Object.entries(RPC_ERROR_MESSAGES))

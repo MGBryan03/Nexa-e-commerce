@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -191,7 +192,7 @@ const RPC_ERRORS: Record<string, [MyOrdersErrorCode, string]> = {
 };
 
 function rpcFail<T>(where: string, error: DbError, fallback: string): MyOrdersResult<T> {
-  console.error(`[my-orders] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[my-orders] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   if (isMissingMyOrdersMigrationError(error))
     return fail("migration_unavailable", MY_ORDERS_MIGRATION_MESSAGE);
   const message = error.message ?? "";

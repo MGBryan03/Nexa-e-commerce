@@ -757,6 +757,38 @@ function gateReason(
   return null;
 }
 
+/**
+ * Elegibilidade "de vitrine" de UMA promoção, sem carrinho: janela completa
+ * (starts/ends + dias da semana + horário no timezone da promoção),
+ * audiência (primeira compra / cliente específico) e limites de uso quando
+ * o chamador informa `usage`. Pedido mínimo NÃO entra (depende do carrinho;
+ * a condição é exibida). `isFirstPurchase`/`customerId` desconhecidos
+ * (visitante) devem ser omitidos pelo chamador só quando ele quer tratar
+ * como inelegível; para visitante que ainda pode qualificar, filtre antes.
+ */
+export function promotionGateReason(
+  p: Promotion,
+  input: {
+    now?: Date | string | number | undefined;
+    customerId?: string | undefined;
+    isFirstPurchase?: boolean | undefined;
+    usage?: PromoUsage | undefined;
+  } = {},
+): PromoRejectReason | null {
+  return gateReason(
+    p,
+    {
+      lines: [],
+      promotions: [p],
+      ...(input.customerId ? { customerId: input.customerId } : {}),
+      ...(input.isFirstPurchase !== undefined ? { isFirstPurchase: input.isFirstPurchase } : {}),
+      ...(input.usage ? { usage: { [p.id]: input.usage } } : {}),
+    },
+    toTime(input.now) ?? Date.now(),
+    Number.MAX_SAFE_INTEGER,
+  );
+}
+
 export function evaluatePromotions(input: EvaluatePromotionsInput): EvaluatePromotionsResult {
   const lines = sanitizeLines(input?.lines);
   const subtotalCents = lines.reduce((a, l) => a + l.totalCents, 0);

@@ -10,6 +10,8 @@ import {
   isReconfirmationRequired,
   isValidCep,
   normalizeInstructions,
+  priceChangeAdjustment,
+  serverPriceChanges,
   resolveIdempotencyKey,
   resolveSubstitutionPreference,
   validateCheckoutDraft,
@@ -379,5 +381,52 @@ describe("carrinho abandonado — consentimento e opt-out", () => {
     const maxed = abandonmentEligibility({ ...base, remindersSent: 2 });
     expect(maxed.reasons).toContain("max_reminders_reached");
     expect(maxed.nextEligibleAt).toBeNull();
+  });
+});
+
+describe("price_changed do servidor (expected -> current)", () => {
+  it("extrai só problems price_changed bem-formados", () => {
+    expect(
+      serverPriceChanges([
+        {
+          product_id: "a",
+          reason: "price_changed",
+          expected_unit_price_cents: 1000,
+          current_unit_price_cents: 1250,
+        },
+        { product_id: "b", reason: "out_of_stock" },
+        { product_id: "c", reason: "price_changed", expected_unit_price_cents: 500 },
+      ]),
+    ).toEqual([{ productId: "a", expectedUnitPriceCents: 1000, currentUnitPriceCents: 1250 }]);
+    expect(serverPriceChanges(undefined)).toEqual([]);
+  });
+
+  it("ajusta subtotal por quantidade; peso conta 1 pacote; linha fora ignora", () => {
+    const changes = serverPriceChanges([
+      {
+        product_id: "a",
+        reason: "price_changed",
+        expected_unit_price_cents: 1000,
+        current_unit_price_cents: 1250,
+      },
+      {
+        product_id: "w",
+        reason: "price_changed",
+        expected_unit_price_cents: 2000,
+        current_unit_price_cents: 1800,
+      },
+      {
+        product_id: "gone",
+        reason: "price_changed",
+        expected_unit_price_cents: 100,
+        current_unit_price_cents: 999,
+      },
+    ]);
+    const adj = priceChangeAdjustment(changes, [
+      { productId: "a", qty: 3 },
+      { productId: "w", qty: 5, saleMode: "weight" },
+    ]);
+    expect(adj.deltaCents).toBe(250 * 3 - 200);
+    expect(adj.lines).toHaveLength(2);
   });
 });

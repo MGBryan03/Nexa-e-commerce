@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -55,7 +56,7 @@ function dbFail(
   error: { code?: string; message?: string },
   userMessage: string,
 ): never {
-  console.error(`[media] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[media] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   throw new Error(userMessage);
 }
 
@@ -541,7 +542,11 @@ export const deleteMedia = createServerFn({ method: "POST" })
     const paths = [media.path, ...variantPaths];
     const { error: storageError } = await db.storage.from(MEDIA_BUCKET).remove(paths);
     if (storageError)
-      console.error("[media] deleteStorage", storageError.name ?? "", storageError.message ?? "");
+      console.error(
+        "[media] deleteStorage",
+        storageError.name ?? "",
+        redactForLog(storageError.message ?? ""),
+      );
     return {
       ok: true,
       bucket: MEDIA_BUCKET,

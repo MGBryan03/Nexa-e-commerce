@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -443,7 +444,7 @@ export type ReconciliationReportInput = z.input<typeof reconciliationReportSchem
 // ---------------------------------------------------------------------------
 
 function dbFail(where: string, error: DbError, userMessage: string): never {
-  console.error(`[payment] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[payment] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   if (isMissingPaymentMigrationError(error)) throw new Error(PAYMENT_MIGRATION_MESSAGE);
   if (error.code === "23505") {
     throw new Error("Registro duplicado: esta operação já foi registrada (idempotência).");
@@ -462,7 +463,7 @@ function rpcResultOrThrow(where: string, result: unknown, fallback: string): Rec
   const row = (result ?? {}) as Record<string, Json>;
   if (row["ok"] === true) return row;
   const code = typeof row["error"] === "string" ? row["error"] : "";
-  console.error(`[payment] ${where}`, code);
+  console.error(`[payment] ${where}`, redactForLog(code));
   const messages: Record<string, string> = {
     forbidden: "Acesso restrito a administradores.",
     invalid_manual_confirmation:
@@ -621,7 +622,7 @@ async function recordAuditEvent(event: {
     details: event.details,
   });
   if (error) {
-    console.error("[payment] audit", error.code ?? "", error.message ?? "");
+    console.error("[payment] audit", error.code ?? "", redactForLog(error.message ?? ""));
     return false;
   }
   return true;

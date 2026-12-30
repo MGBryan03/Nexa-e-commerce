@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -182,7 +183,7 @@ export interface OrderLoyaltyRedemptionRow {
 
 /** Toda função administrativa valida o papel no servidor; o banco reforça via RLS. */
 function dbFail(where: string, error: DbError, userMessage: string): never {
-  console.error(`[loyalty-admin] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[loyalty-admin] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   if (isMissingLoyaltyMigrationError(error)) throw new Error(LOYALTY_MIGRATION_MESSAGE);
   if (error.code === "23505") {
     throw new Error("Já existe um registro com este nome/identificador.");

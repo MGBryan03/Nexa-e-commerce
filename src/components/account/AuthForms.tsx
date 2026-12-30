@@ -45,7 +45,7 @@ export function AuthForms() {
         if (name.trim().length < 2) return setError("Informe seu nome.");
         const pw = passwordProblem(password);
         if (pw) return setError(pw);
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
           options: {
@@ -58,9 +58,16 @@ export function AuthForms() {
           },
         });
         if (error) return setError(authErrorMessage(error));
-        setSent(
-          `Enviamos um link de confirmação para ${email.trim()}. Clique nele para ativar sua conta.`,
-        );
+        // Confirmação de e-mail desligada no Supabase: signUp já abre sessão
+        // e nenhum link é enviado — a mensagem precisa dizer a verdade.
+        if (data.session) {
+          // AuthProvider troca o formulário pelo painel da conta.
+          toast.success(`Conta criada! Bem-vindo à loja ${STORE_NAME}.`);
+        } else {
+          setSent(
+            `Enviamos um link de confirmação para ${email.trim()}. Clique nele para ativar sua conta.`,
+          );
+        }
       } else {
         const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
           redirectTo: `${window.location.origin}/reset-password`,
@@ -144,7 +151,7 @@ export function AuthForms() {
               <input
                 type="password"
                 required
-                minLength={10}
+                {...(mode === "signup" ? { minLength: 10 } : {})}
                 autoComplete={mode === "signup" ? "new-password" : "current-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

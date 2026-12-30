@@ -73,6 +73,7 @@ function ResetPasswordPage() {
                 type="password"
                 autoComplete="new-password"
                 required
+                minLength={10}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Nova senha"
@@ -83,6 +84,7 @@ function ResetPasswordPage() {
                 type="password"
                 autoComplete="new-password"
                 required
+                minLength={10}
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
                 placeholder="Repita a nova senha"

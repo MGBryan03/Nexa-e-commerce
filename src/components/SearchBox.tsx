@@ -69,6 +69,8 @@ export function SearchBox({
   const [added, setAdded] = useState<string | null>(null);
   const [results, setResults] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
   const [popular, setPopular] = useState<string[]>([]);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -107,13 +109,14 @@ export function SearchBox({
 
   useEffect(() => setActive(-1), [value]);
 
-  // Autocomplete em tempo real: debounce + sequência (resposta obsoleta é descartada);
-  // se o servidor falhar, cai para a busca local sobre o catálogo já carregado.
+  // Autocomplete em tempo real: debounce + sequência (resposta obsoleta é
+  // descartada); falha do servidor mostra erro + retry, nunca 0 resultados.
   useEffect(() => {
     if (!searching) {
       seqRef.current += 1;
       setResults([]);
       setLoading(false);
+      setSearchFailed(false);
       return;
     }
     const seq = ++seqRef.current;
@@ -133,22 +136,23 @@ export function SearchBox({
       searchPage({ data: { ...filters, page: 1, pageSize: MAX_RESULTS } })
         .then((page) => {
           if (seqRef.current !== seq) return;
-          // source "fallback" também traz página real do servidor; só erro cai p/ local.
+          // source "fallback" também traz página real do servidor.
           registerProducts(page.products);
+          setSearchFailed(false);
           setResults(page.products.slice(0, MAX_RESULTS));
         })
         .catch(() => {
           if (seqRef.current !== seq) return;
-          setResults(searchCatalog(products, query, categories).slice(0, MAX_RESULTS));
+          // Falha de busca não é "nenhum produto": mostra erro + retry.
+          setResults([]);
+          setSearchFailed(true);
         })
         .finally(() => {
           if (seqRef.current === seq) setLoading(false);
         });
     }, DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-    // products/categories entram só no fallback; não redisparam a busca do servidor.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, searching, searchPage]);
+  }, [query, searching, searchPage, retryNonce]);
 
   const loadShortcuts = () => {
     setHistory(listSearchHistory());
@@ -182,7 +186,7 @@ export function SearchBox({
   const handleAdd = (i: number) => {
     const p = results[i];
     if (!p || !isAvailable(p)) return;
-    add(p);
+    if (add(p) === 0) return;
     setAdded(p.id);
     window.setTimeout(() => setAdded((cur) => (cur === p.id ? null : cur)), 1200);
   };
@@ -220,9 +224,11 @@ export function SearchBox({
   const statusText = loading
     ? "Buscando produtos…"
     : showResults
-      ? results.length === 0
-        ? `Nenhum produto encontrado para “${query}”.`
-        : `${results.length} produto(s) sugerido(s).`
+      ? searchFailed
+        ? "Falha na busca. Tente de novo."
+        : results.length === 0
+          ? `Nenhum produto encontrado para “${query}”.`
+          : `${results.length} produto(s) sugerido(s).`
       : "";
 
   return (
@@ -360,7 +366,20 @@ export function SearchBox({
                   ))}
                 </div>
               )}
-              {results.length === 0 && !loading ? (
+              {searchFailed && !loading ? (
+                <div role="alert" className="px-4 py-6 text-center text-sm">
+                  <p className="text-muted-foreground">
+                    Não conseguimos buscar agora — não é falta de produtos.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setRetryNonce((n) => n + 1)}
+                    className="mt-2 font-semibold text-primary underline"
+                  >
+                    Tentar de novo
+                  </button>
+                </div>
+              ) : results.length === 0 && !loading ? (
                 <p className="px-4 py-6 text-center text-sm text-muted-foreground">
                   Nenhum produto encontrado para “{query}”.
                 </p>

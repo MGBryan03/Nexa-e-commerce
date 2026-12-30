@@ -62,7 +62,10 @@ function FavoritosPage() {
   });
 
   const addToCart = (product: Product) => {
-    add(product, { saleMode: getSaleMode(product) });
+    if (add(product, { saleMode: getSaleMode(product), silent: true }) === 0) {
+      toast.error(`${product.name} não pôde ser adicionado agora.`);
+      return;
+    }
     toast.success(`${product.name} adicionado ao carrinho.`, {
       action: { label: "Ver carrinho", onClick: () => setDrawerOpen(true) },
     });
@@ -80,8 +83,8 @@ function FavoritosPage() {
         skipped.push(`${product.name} (escolha a opção na página do produto)`);
         continue;
       }
-      add(product, { saleMode: getSaleMode(product) });
-      added++;
+      if (add(product, { saleMode: getSaleMode(product), silent: true }) > 0) added++;
+      else skipped.push(`${product.name} (limite do carrinho/estoque)`);
     }
     toast[added ? "success" : "info"](
       added

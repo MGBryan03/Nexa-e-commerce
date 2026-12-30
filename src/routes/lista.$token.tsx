@@ -58,8 +58,14 @@ function SharedListPage() {
       else if (getVariants(p).length > 0 || getSaleMode(p) === "weight")
         skipped.push(`${name} (escolha opção/peso na página do produto)`);
       else {
-        add(p, { qty: p.stock == null ? i.quantity : Math.min(i.quantity, p.stock) });
-        added.push(name);
+        if (
+          add(p, {
+            qty: p.stock == null ? i.quantity : Math.min(i.quantity, p.stock),
+            silent: true,
+          }) > 0
+        )
+          added.push(name);
+        else skipped.push(`${name} (limite do carrinho/estoque)`);
       }
     }
     setReport(

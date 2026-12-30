@@ -120,7 +120,7 @@ const STATUS_TEXT: Record<RecipeLine["status"], string> = {
 function RecipePage() {
   const { slug } = Route.useLoaderData();
   const recipe = findRecipe(slug)!;
-  const { add, setQty, items, setDrawerOpen } = useCart();
+  const { add, setDrawerOpen } = useCart();
   const { byId, ready } = useCatalog();
   useEnsureProducts([...recipe.ingredients.map((i) => i.productId), ...recipe.related]);
   const pantry = usePantry();
@@ -152,18 +152,18 @@ function RecipePage() {
     setOpen(true);
   };
 
-  const addLine = (product: Product, packs: number) => {
-    const inCart = items.find((i) => i.product.id === product.id)?.qty ?? 0;
-    add(product);
-    if (packs > 1) setQty(product.id, inCart + packs);
-  };
+  const addLine = (product: Product, packs: number) =>
+    add(product, { qty: Math.max(1, packs), silent: true }) > 0;
 
   const confirm = () => {
-    for (const l of chosen) if (l.product) addLine(l.product, l.packs);
+    let added = 0;
+    for (const l of chosen) if (l.product && addLine(l.product, l.packs)) added++;
     setOpen(false);
-    toast.success(`${chosen.length} produto(s) da receita adicionados ao carrinho.`, {
-      action: { label: "Ver carrinho", onClick: () => setDrawerOpen(true) },
-    });
+    if (added > 0)
+      toast.success(`${added} produto(s) da receita adicionados ao carrinho.`, {
+        action: { label: "Ver carrinho", onClick: () => setDrawerOpen(true) },
+      });
+    else toast.error("Nenhum item da receita pôde ser adicionado agora.");
   };
 
   return (

@@ -1,3 +1,4 @@
+import { redactForLog } from "@/lib/security-core";
 import { createServerFn } from "@tanstack/react-start";
 import { assertPermission } from "@/lib/rbac-server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -292,7 +293,7 @@ const RPC_ERROR_LABELS: Record<string, string> = {
  * RPC (P0001) é traduzido pelo mapa acima.
  */
 function dbFail(where: string, error: DbError, userMessage: string): never {
-  console.error(`[stock] ${where}`, error.code ?? "", error.message ?? "");
+  console.error(`[stock] ${where}`, error.code ?? "", redactForLog(error.message ?? ""));
   if (isMissingStockMigrationError(error)) throw new Error(STOCK_MIGRATION_MESSAGE);
   const label = error.message ? RPC_ERROR_LABELS[error.message.trim()] : undefined;
   if (label) throw new Error(label);
@@ -361,7 +362,7 @@ async function fetchProducts(db: Db, ids: readonly string[]): Promise<Map<string
       )
       .in("id", unique.slice(i, i + 500));
     if (error) {
-      console.error("[stock] productsJoin", error.code ?? "", error.message ?? "");
+      console.error("[stock] productsJoin", error.code ?? "", redactForLog(error.message ?? ""));
       break;
     }
     for (const p of data ?? []) map.set(p.id, p);
@@ -524,7 +525,7 @@ export const getStockOverview = createServerFn({ method: "GET" })
       console.error(
         "[stock] overviewVariants",
         variantError.code ?? "",
-        variantError.message ?? "",
+        redactForLog(variantError.message ?? ""),
       );
     const variants = variantRows ?? [];
     const productById = new Map(products.map((p) => [p.id, p]));
@@ -1474,7 +1475,7 @@ interface ReservationOwnerRow {
 /** Admin continua podendo operar qualquer reserva; cliente, só a sua. */
 async function isAdmin(db: Db, userId: string): Promise<boolean> {
   const { data, error } = await db.rpc("has_role", { _user_id: userId, _role: "admin" });
-  if (error) console.error("[stock] isAdmin", error.code ?? "", error.message ?? "");
+  if (error) console.error("[stock] isAdmin", error.code ?? "", redactForLog(error.message ?? ""));
   return !error && !!data;
 }
 

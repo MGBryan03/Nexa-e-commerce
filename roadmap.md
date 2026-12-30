@@ -1,8 +1,8 @@
-# Estado atual — Mercado Matos (30/12/2026, commit `101a57c`)
+# Estado atual — Mercado Matos (30/12/2026, auditoria final `0034`)
 
 > Este bloco é a fonte do estado atual. As seções por fase abaixo são
 > histórico: títulos antigos como "migration não aplicada" valiam na
-> época e estão superados — migrations `0000`–`0033` estão aplicadas no
+> época e estão superados — migrations `0000`–`0034` estão aplicadas no
 > projeto Supabase do mercado. Documentação completa em
 > [`docs/README.md`](docs/README.md) (técnica, manuais, manutenção).
 
@@ -23,8 +23,11 @@
       RBAC/funcionários/auditoria, configurações
 - [x] Favoritos/listas compartilháveis, Minha Despensa 2.0, assistente
       de compras determinístico, hardening/LGPD (MFA, direitos, retenção)
-- [x] Auditorias Fase 39 e regressão global com correções aplicadas
-      (`0032`, `0033`); suíte 90 arquivos/1266 testes na regressão
+- [x] Auditorias Fase 39, regressão global e final de homologação com
+      correções aplicadas (`0032`–`0034`): substituição/peso/pagamento
+      presencial destravados; veredito REPROVADO PARA PRODUÇÃO hoje
+      pelo checklist do proprietário em
+      `docs/AUDITORIA-FINAL-HOMOLOGACAO.md`
 
 ## Parcial (código pronto, ativação pendente)
 
